@@ -12,7 +12,16 @@
                 <div class="flex items-start justify-between gap-2">
                     <div>
                         <div class="font-bold text-base text-black">Explore repositories</div>
-                        <p class="text-xs text-slate-500">Repositories created in the selected date range, ranked by total stars.</p>
+                        <p class="text-xs text-slate-500">
+                            @if (Model.Sort == ExploreSorts.Rising)
+                            {
+                                <span>Repositories created in the selected range, ranked by <b>stars gained per day</b> since creation.</span>
+                            }
+                            else
+                            {
+                                <span>Repositories created in the selected range, ranked by <b>total stars</b>.</span>
+                            }
+                        </p>
                     </div>
                     <ion-icon name="compass-outline" class="text-lg text-slate-500"></ion-icon>
                 </div>
@@ -62,6 +71,22 @@
                     }
                     <span class="text-slate-500">Showing @Model.RangeInDays days (@Model.From.ToString("dd/MM/yyyy") – @Model.To.ToString("dd/MM/yyyy"))</span>
                 </div>
+
+                <div class="flex flex-wrap items-center gap-2 mt-2 text-xs">
+                    <span class="text-slate-500">Rank by</span>
+                    @{
+                        var sortFrom = Model.From.ToString("yyyy-MM-dd");
+                        var sortTo = Model.To.ToString("yyyy-MM-dd");
+                    }
+                    <a href="@Url.Action("Index", "Explore", new { from = sortFrom, to = sortTo, language = Model.Language, sort = ExploreSorts.MostStars })"
+                       class="px-2.5 py-1 rounded-full border1 @(Model.Sort == ExploreSorts.MostStars ? "bg-primary text-white" : "bg-slate-100 text-slate-700")">
+                        Most stars
+                    </a>
+                    <a href="@Url.Action("Index", "Explore", new { from = sortFrom, to = sortTo, language = Model.Language, sort = ExploreSorts.Rising })"
+                       class="px-2.5 py-1 rounded-full border1 @(Model.Sort == ExploreSorts.Rising ? "bg-primary text-white" : "bg-slate-100 text-slate-700")">
+                        Rising fast
+                    </a>
+                </div>
             </div>
 
             @if (TempData["ExploreError"] is string exploreError)
@@ -100,6 +125,10 @@
                     @if (Model.Items.Count > 0)
                     {
                         <span>Top @Model.Items.Count of <b>@Model.TotalCount.ToString("N0")</b> matching repositories</span>
+                        @if (Model.Sort == ExploreSorts.Rising)
+                        {
+                            <span class="text-slate-500"> — ranked inside the @Model.CandidatePool most-starred of the range</span>
+                        }
                     }
                     else
                     {
@@ -155,6 +184,9 @@
                                     <div class="flex flex-wrap items-center gap-3 mt-2 text-xs text-slate-500">
                                         <span class="flex items-center gap-1 font-semibold text-slate-800">
                                             <ion-icon name="star-outline" style="font-size:13px"></ion-icon>@repo.Stars.ToString("N0")
+                                        </span>
+                                        <span class="px-2 py-1 rounded-full bg-slate-100 text-slate-700" title="Average stars gained per day since the repo was created">
+                                            +@repo.StarsPerDay.ToString("N1") ★/day
                                         </span>
                                         <span class="flex items-center gap-1">
                                             <ion-icon name="git-branch-outline" style="font-size:13px"></ion-icon>@repo.Forks.ToString("N0")
@@ -216,6 +248,7 @@
                     <h3 class="font-semibold text-sm mb-2">How it works</h3>
                     <ul class="text-xs text-slate-500 space-y-2 list-disc pl-4">
                         <li>Data comes from the GitHub Search API, filtered by <b>repository creation date</b> — not by when it was starred.</li>
+                        <li><b>Rising fast</b> ranks by stars per day since creation (stars ÷ days alive) — an estimate, because GitHub has no API for real star growth over a period.</li>
                         <li>Repositories created before your range will not appear, even if they are trending this month.</li>
                         <li>Results are cached for 15 minutes to protect the GitHub quota.</li>
                         <li>GitHub returns at most 1,000 results per query, so this is the top of the list, not everything.</li>

@@ -29,6 +29,88 @@
 
                 </form>
             </div>
+            @* GitHub account *@
+            @{
+                var githubLanguages = ViewBag.Languages as List<UserLanguage> ?? new List<UserLanguage>();
+            }
+            <div class="px-6 pb-5">
+                <div class="border1 rounded-xl p-4 bg-slate-100 text-black">
+                    <div class="flex items-start justify-between gap-3">
+                        <div>
+                            <div class="font-semibold text-sm text-black flex items-center gap-2">
+                                <ion-icon name="logo-github" class="text-lg"></ion-icon> GitHub profile
+                            </div>
+                            @if (!string.IsNullOrEmpty(Model.GitHubLogin))
+                            {
+                                <p class="text-xs text-slate-500 mt-1">
+                                    Linked to
+                                    <a href="https://github.com/@Model.GitHubLogin" target="_blank" rel="noopener noreferrer"
+                                       class="font-semibold text-black">@@@Model.GitHubLogin</a>
+                                    @if (Model.GitHubSyncedAt.HasValue)
+                                    {
+                                        <span> · synced @Model.GitHubSyncedAt.Value.ToString("dd/MM/yyyy HH:mm")</span>
+                                    }
+                                </p>
+                            }
+                            else
+                            {
+                                <p class="text-xs text-slate-500 mt-1">Link your GitHub username to show your stack and get matched with developers who use the same languages.</p>
+                            }
+                        </div>
+
+                        @if (!string.IsNullOrEmpty(Model.GitHubLogin))
+                        {
+                            <form asp-controller="Settings" asp-action="UnlinkGitHub" method="post">
+                                @Html.AntiForgeryToken()
+                                <button type="submit" class="text-xs font-medium px-2.5 py-1 rounded-full border1 bg-white text-slate-700">Unlink</button>
+                            </form>
+                        }
+                    </div>
+
+                    @if (githubLanguages.Count > 0)
+                    {
+                        <div class="flex flex-wrap items-center gap-1 mt-3">
+                            @foreach (var language in githubLanguages)
+                            {
+                                <span class="text-xs px-2 py-1 rounded-full bg-white text-slate-700 border1">
+                                    @language.Language <span class="text-slate-400">@language.RepoCount</span>
+                                </span>
+                            }
+                        </div>
+                    }
+
+                    <div class="flex flex-wrap items-center gap-2 mt-3">
+                        <a asp-controller="Settings" asp-action="ConnectGitHub"
+                           class="text-sm font-medium px-4 py-2 rounded-lg bg-slate-900 text-white flex items-center gap-2">
+                            <ion-icon name="logo-github" class="text-lg"></ion-icon>
+                            @(string.IsNullOrEmpty(Model.GitHubLogin) ? "Connect with GitHub" : "Reconnect with GitHub")
+                        </a>
+                        <span class="text-xs text-slate-500">or enter a username manually</span>
+                    </div>
+
+                    <form asp-controller="Settings" asp-action="LinkGitHub" method="post" class="flex flex-wrap items-end gap-2 mt-2">
+                        @Html.AntiForgeryToken()
+                        <label class="flex flex-col gap-1 text-xs font-medium text-slate-700 flex-1 min-w-[180px]">
+                            @(string.IsNullOrEmpty(Model.GitHubLogin) ? "GitHub username" : "Refresh or change username")
+                            <input type="text" name="githubLogin" value="@Model.GitHubLogin" placeholder="e.g. torvalds"
+                                   class="border1 rounded-lg px-2 py-1.5 text-sm bg-white text-black" />
+                        </label>
+                        <button type="submit" class="text-sm font-medium px-4 py-2 rounded-lg bg-slate-900 text-white">
+                            @(string.IsNullOrEmpty(Model.GitHubLogin) ? "Connect" : "Refresh")
+                        </button>
+                    </form>
+
+                    @if (TempData["GitHubError"] != null)
+                    {
+                        <div class="text-xs text-red-600 mt-2 font-medium">@TempData["GitHubError"]</div>
+                    }
+                    @if (TempData["GitHubOk"] != null)
+                    {
+                        <div class="text-xs text-green-700 mt-2 font-medium">@TempData["GitHubOk"]</div>
+                    }
+                </div>
+            </div>
+
             @* tabs *@
             <div class="relative border-b">
                 <nav class="nav__underline px-6 p-0 border-transparent -mb-px">

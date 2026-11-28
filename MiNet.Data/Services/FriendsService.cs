@@ -32,6 +32,12 @@ namespace MiNet.Data.Services
                 .ToListAsync();
 
             //get suggeted friends
+            // Users sharing a GitHub language with the viewer are ranked first
+            var myLanguages = await _context.UserLanguages
+                .Where(l => l.UserId == userId)
+                .Select(l => l.Language)
+                .ToListAsync();
+
             var suggestedFriends = await _context.Users
                 .Where(n => n.Id != userId &&
                 !existingFriendIds.Contains(n.Id) &&
@@ -40,8 +46,12 @@ namespace MiNet.Data.Services
                 {
                     User = u,
                     FriendsCount = _context.Friendships
-                        .Count(f => f.SenderId == u.Id || f.ReceiverId == u.Id)
+                        .Count(f => f.SenderId == u.Id || f.ReceiverId == u.Id),
+                    SharedLanguages = _context.UserLanguages
+                        .Count(l => l.UserId == u.Id && myLanguages.Contains(l.Language))
                 })
+                .OrderByDescending(n => n.SharedLanguages)
+                .ThenByDescending(n => n.FriendsCount)
                 .Take(5)
                 .ToListAsync();
 

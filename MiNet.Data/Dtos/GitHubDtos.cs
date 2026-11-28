@@ -20,6 +20,22 @@ namespace MiNet.Data.Dtos
         public string? OwnerLogin { get; set; }
         public string? OwnerAvatarUrl { get; set; }
         public List<string> Topics { get; set; } = new List<string>();
+
+        /// <summary>
+        /// Average stars gained per day since the repository was created.
+        /// Derived value for the Explore ranking — it is not part of the GitHub payload,
+        /// so it is never written back into the cached response.
+        /// </summary>
+        [JsonIgnore]
+        public double StarsPerDay
+        {
+            get
+            {
+                var ageInDays = (DateTime.Now - CreatedAt).TotalDays;
+                if (ageInDays < 0.5) ageInDays = 0.5;   // a repo created a few hours ago
+                return Stars / ageInDays;
+            }
+        }
     }
 
     /// <summary>
@@ -37,6 +53,39 @@ namespace MiNet.Data.Dtos
         // Rate limit values from the response headers (null when not available)
         public int? RemainingRequests { get; set; }
         public DateTimeOffset? RateLimitResetAt { get; set; }
+    }
+
+    // ===== User stack (languages) derived from their public repos =====
+
+    /// <summary>Result of reading a user's public repositories to derive their tech stack.</summary>
+    public class GitHubUserLanguagesResult
+    {
+        public string? Login { get; set; }
+        public int PublicRepoCount { get; set; }
+        public List<GitHubUserLanguageDto> Languages { get; set; } = new List<GitHubUserLanguageDto>();
+        public string? Error { get; set; }
+    }
+
+    public class GitHubUserLanguageDto
+    {
+        public string Language { get; set; } = string.Empty;
+        public int RepoCount { get; set; }
+        public int Stars { get; set; }
+    }
+
+    internal class GitHubUserRepoItem
+    {
+        [JsonPropertyName("name")]
+        public string? Name { get; set; }
+
+        [JsonPropertyName("language")]
+        public string? Language { get; set; }
+
+        [JsonPropertyName("stargazers_count")]
+        public int StargazersCount { get; set; }
+
+        [JsonPropertyName("fork")]
+        public bool Fork { get; set; }
     }
 
     // ===== Raw GitHub Search API payload (snake_case) =====

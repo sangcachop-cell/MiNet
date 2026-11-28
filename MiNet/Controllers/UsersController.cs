@@ -42,7 +42,8 @@ namespace MiNet.Controllers
                 User = user,
                 Posts = userPosts,
                 Roles = roles,
-                Friends = friendsList
+                Friends = friendsList,
+                Languages = await _userService.GetUserLanguagesAsync(userId)
             };
 
             return View(userProfileVM);

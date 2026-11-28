@@ -14,6 +14,7 @@ namespace MiNet.Data.Services
     public class GitHubService : IGitHubService
     {
         private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(15);
+        private static readonly TimeSpan UserLanguagesCacheDuration = TimeSpan.FromHours(6);
         private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
         {
             PropertyNameCaseInsensitive = true
@@ -111,6 +112,93 @@ namespace MiNet.Data.Services
                 result.Items = payload.Items.Select(MapToDto).ToList();
 
                 _cache.Set(cacheKey, result, CacheDuration);
+                return result;
+            }
+        }
+
+        /// <summary>
+        /// Fetches the user's 100 most recently updated public repos and derives their top 3 languages.
+        /// Forks are ignored so other people's code does not skew the stack.
+        /// </summary>
+        public async Task<GitHubUserLanguagesResult> GetUserLanguagesAsync(string login)
+        {
+            login = (login ?? string.Empty).Trim().TrimStart('@');
+            if (string.IsNullOrWhiteSpace(login))
+                return new GitHubUserLanguagesResult { Error = "Enter a GitHub username." };
+
+            var cacheKey = $"github-user-languages:{login.ToLowerInvariant()}";
+
+            if (_cache.TryGetValue(cacheKey, out GitHubUserLanguagesResult? cached) && cached != null)
+            {
+                return new GitHubUserLanguagesResult
+                {
+                    Login = cached.Login,
+                    PublicRepoCount = cached.PublicRepoCount,
+                    Languages = cached.Languages,
+                    Error = cached.Error
+                };
+            }
+
+            HttpResponseMessage response;
+            try
+            {
+                response = await _httpClient.GetAsync(
+                    $"users/{Uri.EscapeDataString(login)}/repos?per_page=100&sort=updated&type=owner");
+            }
+            catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException)
+            {
+                return new GitHubUserLanguagesResult
+                {
+                    Error = "Could not reach GitHub. Check your network connection and try again."
+                };
+            }
+
+            using (response)
+            {
+                if (response.StatusCode == HttpStatusCode.NotFound)
+                    return new GitHubUserLanguagesResult { Error = $"GitHub user '{login}' was not found." };
+
+                if (response.StatusCode == HttpStatusCode.Forbidden || response.StatusCode == HttpStatusCode.TooManyRequests)
+                    return new GitHubUserLanguagesResult { Error = "GitHub rate limit reached. Try again in a few minutes." };
+
+                if (!response.IsSuccessStatusCode)
+                    return new GitHubUserLanguagesResult { Error = $"GitHub returned error {(int)response.StatusCode}." };
+
+                List<GitHubUserRepoItem>? repos;
+                try
+                {
+                    repos = await response.Content.ReadFromJsonAsync<List<GitHubUserRepoItem>>(JsonOptions);
+                }
+                catch (JsonException)
+                {
+                    return new GitHubUserLanguagesResult { Error = "Could not read the response returned by GitHub." };
+                }
+
+                if (repos == null)
+                    return new GitHubUserLanguagesResult { Error = "GitHub returned an empty response." };
+
+                var languages = repos
+                    .Where(r => !r.Fork && !string.IsNullOrWhiteSpace(r.Language))
+                    .GroupBy(r => r.Language!)
+                    .Select(g => new GitHubUserLanguageDto
+                    {
+                        Language = g.Key,
+                        RepoCount = g.Count(),
+                        Stars = g.Sum(r => r.StargazersCount)
+                    })
+                    .OrderByDescending(l => l.RepoCount)
+                    .ThenByDescending(l => l.Stars)
+                    .Take(3)
+                    .ToList();
+
+                var result = new GitHubUserLanguagesResult
+                {
+                    Login = login,
+                    PublicRepoCount = repos.Count,
+                    Languages = languages
+                };
+
+                _cache.Set(cacheKey, result, UserLanguagesCacheDuration);
                 return result;
             }
         }

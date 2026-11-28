@@ -17,7 +17,16 @@
                         @user.FullName
                     </h4>
                 </a>
-                <div class="side-list-info">@user.FriendsCountDisplay</div>
+                <div class="side-list-info">
+                    @if (user.SharedLanguagesDisplay != null)
+                    {
+                        <span class="text-primary font-medium">@user.SharedLanguagesDisplay</span>
+                    }
+                    else
+                    {
+                        <span>@user.FriendsCountDisplay</span>
+                    }
+                </div>
             </div>
             <form asp-controller="Friends" asp-action="SendFriendRequest" method="post">
                 <input type="hidden" name="receiverId" value="@user.UserId" />

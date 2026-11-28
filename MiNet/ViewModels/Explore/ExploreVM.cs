@@ -7,6 +7,12 @@ namespace MiNet.ViewModels.Explore
         public DateTime From { get; set; }
         public DateTime To { get; set; }
         public string? Language { get; set; }
+
+        // "stars" = total stars (default), "rising" = stars per day since creation
+        public string Sort { get; set; } = ExploreSorts.MostStars;
+
+        // Number of candidates fetched from GitHub before ranking (the API max per page)
+        public int CandidatePool { get; set; }
         public List<GitHubRepoDto> Items { get; set; } = new List<GitHubRepoDto>();
         public int TotalCount { get; set; }
         public bool RateLimited { get; set; }

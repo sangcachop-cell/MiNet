@@ -24,7 +24,8 @@ namespace CircleApp.ViewComponents
                 UserId = n.User.Id,
                 FullName = n.User.Name,
                 ProfilePictureUrl = n.User.ProfilePictureUrl,
-                FriendsCount = n.FriendsCount
+                FriendsCount = n.FriendsCount,
+                SharedLanguages = n.SharedLanguages
             }).ToList();
 
             return View(suggestedFriendsVM);

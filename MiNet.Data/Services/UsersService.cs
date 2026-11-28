@@ -1,4 +1,5 @@
-﻿using MiNet.Data.Models;
+﻿using MiNet.Data.Dtos;
+using MiNet.Data.Models;
 using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections.Generic;
@@ -47,6 +48,70 @@ namespace MiNet.Data.Services
                 .ToListAsync();
 
             return allPosts;
+        }
+
+        public async Task<List<UserLanguage>> GetUserLanguagesAsync(int userId)
+        {
+            return await _appDbContext.UserLanguages
+                .Where(l => l.UserId == userId)
+                .OrderByDescending(l => l.RepoCount)
+                .ToListAsync();
+        }
+
+        public async Task UpdateGitHubProfileAsync(int userId, string login, long? githubId, List<GitHubUserLanguageDto> languages)
+        {
+            var user = await _appDbContext.Users
+                .Include(u => u.Languages)
+                .FirstOrDefaultAsync(u => u.Id == userId);
+
+            if (user == null) return;
+
+            user.GitHubLogin = login;
+            user.GitHubId = githubId;
+            user.GitHubSyncedAt = DateTime.Now;
+
+            _appDbContext.UserLanguages.RemoveRange(user.Languages);
+
+            user.Languages = languages
+                .Where(l => !string.IsNullOrWhiteSpace(l.Language))
+                .Select(l => new UserLanguage
+                {
+                    UserId = userId,
+                    Language = l.Language,
+                    RepoCount = l.RepoCount
+                })
+                .ToList();
+
+            _appDbContext.Users.Update(user);
+            await _appDbContext.SaveChangesAsync();
+        }
+
+        public async Task UnlinkGitHubAsync(int userId)
+        {
+            var user = await _appDbContext.Users
+                .Include(u => u.Languages)
+                .FirstOrDefaultAsync(u => u.Id == userId);
+
+            if (user == null) return;
+
+            user.GitHubLogin = null;
+            user.GitHubId = null;
+            user.GitHubSyncedAt = null;
+
+            _appDbContext.UserLanguages.RemoveRange(user.Languages);
+
+            _appDbContext.Users.Update(user);
+            await _appDbContext.SaveChangesAsync();
+        }
+
+        public async Task<User?> GetUserByGitHubLoginAsync(string login)
+        {
+            if (string.IsNullOrWhiteSpace(login)) return null;
+
+            var normalized = login.Trim().ToLower();
+
+            return await _appDbContext.Users
+                .FirstOrDefaultAsync(u => u.GitHubLogin != null && u.GitHubLogin.ToLower() == normalized);
         }
     }
 }

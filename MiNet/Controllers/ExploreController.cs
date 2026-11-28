@@ -15,6 +15,13 @@ namespace MiNet.Controllers
         private const int DefaultRangeInDays = 7;
         private const int MaxRangeInDays = 366;
 
+        // Cards shown on the page
+        private const int DisplayCount = 25;
+
+        // Candidates pulled from GitHub before ranking. The Search API caps per_page at 100,
+        // so "rising" is ranked within the 100 most-starred repos of the selected window.
+        private const int CandidatePoolSize = 100;
+
         // GitHub opened in Oct 2007; block earlier dates so the query is meaningful
         private static readonly DateTime EarliestDate = new DateTime(2007, 10, 1);
 
@@ -34,12 +41,18 @@ namespace MiNet.Controllers
             _repoBookmarksService = repoBookmarksService;
         }
 
-        public async Task<IActionResult> Index(DateTime? from, DateTime? to, string? language)
+        public async Task<IActionResult> Index(DateTime? from, DateTime? to, string? language, string? sort)
         {
             var (rangeFrom, rangeTo) = NormalizeRange(from, to);
             var selectedLanguage = string.IsNullOrWhiteSpace(language) ? null : language.Trim();
+            var selectedSort = ExploreSorts.IsValid(sort) ? sort! : ExploreSorts.MostStars;
 
-            var result = await _gitHubService.SearchTopReposAsync(rangeFrom, rangeTo, selectedLanguage);
+            var result = await _gitHubService.SearchTopReposAsync(rangeFrom, rangeTo, selectedLanguage, CandidatePoolSize);
+
+            // "rising" ranks by stars per day since creation; "stars" keeps the GitHub order
+            var ranked = selectedSort == ExploreSorts.Rising
+                ? result.Items.OrderByDescending(r => r.StarsPerDay).Take(DisplayCount).ToList()
+                : result.Items.Take(DisplayCount).ToList();
 
             // Repos saved by the current user, so each card can render Save/Saved correctly
             var savedRepos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -55,7 +68,9 @@ namespace MiNet.Controllers
                 From = rangeFrom,
                 To = rangeTo,
                 Language = selectedLanguage,
-                Items = result.Items,
+                Sort = selectedSort,
+                CandidatePool = result.Items.Count,
+                Items = ranked,
                 TotalCount = result.TotalCount,
                 RateLimited = result.RateLimited,
                 FromCache = result.FromCache,

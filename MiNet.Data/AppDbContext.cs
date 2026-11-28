@@ -28,6 +28,7 @@ namespace MiNet.Data
         public DbSet<Message> Messages { get; set; }
         public DbSet<PostRepoShare> PostRepoShares { get; set; }
         public DbSet<RepoBookmark> RepoBookmarks { get; set; }
+        public DbSet<UserLanguage> UserLanguages { get; set; }
 
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -161,6 +162,17 @@ namespace MiNet.Data
 
             modelBuilder.Entity<RepoBookmark>()
                 .HasIndex(b => new { b.UserId, b.RepoFullName })
+                .IsUnique();
+
+            // Languages taken from the user's GitHub repositories
+            modelBuilder.Entity<UserLanguage>()
+                .HasOne(l => l.User)
+                .WithMany(u => u.Languages)
+                .HasForeignKey(l => l.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<UserLanguage>()
+                .HasIndex(l => new { l.UserId, l.Language })
                 .IsUnique();
 
             // Conversation configurations
