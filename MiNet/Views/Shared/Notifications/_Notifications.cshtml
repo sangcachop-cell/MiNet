@@ -20,6 +20,7 @@
         NotificationType.Comment => "chatbubbles-outline",
         NotificationType.FriendRequest => "person-add-outline",
         NotificationType.FriendRequestApproved => "person-outline",
+        NotificationType.WeeklyDigest => "sparkles-outline",
         _ => "notifications-outline"
     };
 
@@ -27,6 +28,7 @@
     {
         NotificationType.FriendRequest => Url.Action("Index", "Friends"),
         NotificationType.FriendRequestApproved => Url.Action("Index", "Friends"),
+        NotificationType.WeeklyDigest => Url.Action("Index", "Explore"),
         _ => Url.Action("Details", "Home", new { postId = notification.PostId })
     };
 

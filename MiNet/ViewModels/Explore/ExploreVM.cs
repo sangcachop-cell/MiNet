@@ -24,6 +24,12 @@ namespace MiNet.ViewModels.Explore
         // Repos the current user has already saved (full names) — used to render the Save/Saved state
         public HashSet<string> SavedRepos { get; set; } = new HashSet<string>();
 
+        // Highlighted repo for today (30-day window, deterministic per day)
+        public GitHubRepoDto? RepoOfTheDay { get; set; }
+
+        // Repo full name -> number of people in the viewer's network who shared it
+        public Dictionary<string, int> NetworkShareCounts { get; set; } = new Dictionary<string, int>();
+
         // Number of days in the selected range — used to highlight the preset button
         public int RangeInDays => (To.Date - From.Date).Days + 1;
 

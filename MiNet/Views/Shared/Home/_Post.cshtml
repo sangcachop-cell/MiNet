@@ -1,4 +1,4 @@
-@using System.Security.Claims;
+﻿@using System.Security.Claims;
 @model Post
 
 @{
@@ -18,7 +18,7 @@
     bool isEdited = (Model.DateUpdate - Model.DateCreated) > TimeSpan.FromSeconds(1);
 }
 
-<div id="post-@Model.Id" class="bg-white rounded-xl shadow-sm text-sm font-medium text-black border1">
+<div id="post-@Model.Id" class="bg-white rounded-xl shadow-sm text-sm font-medium text-black border1" data-post-content="@Model.Content">
     @* post heading *@
     <div class="flex gap-3 sm:p-4 p-2.5 text-sm font-medium">
         <a asp-controller="Users" asp-action="Details" asp-route-userId="@Model.UserId">
@@ -40,9 +40,15 @@
                             _ => "Just now"
                         };
                     }
-                <div class="text-xs text-gray-500/80" title="@Model.DateCreated.ToString("dd/MM/yyyy HH:mm")">
-                    @displayTime@if (isEdited)
-                    {<span title="Edited @Model.DateUpdate.ToString("dd/MM/yyyy HH:mm")"> · Edited</span>}
+                <div class="flex items-center gap-2 text-xs text-gray-500/80" title="@Model.DateCreated.ToString("dd/MM/yyyy HH:mm")">
+                    <span>
+                        @displayTime@if (isEdited)
+                        {<span title="Edited @Model.DateUpdate.ToString("dd/MM/yyyy HH:mm")"> · Edited</span>}
+                    </span>
+                    @if (!string.IsNullOrWhiteSpace(Model.Language))
+                    {
+                        <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">@PostLanguage.Label(Model.Language)</span>
+                    }
                 </div>
             </a>
         </div>
@@ -86,10 +92,8 @@
     @* post content (optional when the post is a repo share) *@
     @if (!string.IsNullOrWhiteSpace(Model.Content))
     {
-        <div class="sm:px-4 p-2.5 pt-0 w-full">
-            <p class="font-normal" id="post-content-@Model.Id">
-                @Model.Content
-            </p>
+        <div class="sm:px-4 p-2.5 pt-0 w-full" id="post-content-@Model.Id">
+            <partial name="Home/_PostContent" model="Model.Content" />
         </div>
     }
 

@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="~/css/style.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/tailwind.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/MiNet.styles.css" asp-append-version="true" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css" />
 </head>
 <body>
 
@@ -48,6 +49,32 @@
     @* Ion Icon *@
     <script type="module" src="https://unpkg.com/ionicons@5.5.2/dist/ionicons/ionicons.esm.js"></script>
     <script nomodule src="https://unpkg.com/ionicons@5.5.2/dist/ionicons/ionicons.js"></script>
+
+    @* Syntax highlighting for ``` fenced code blocks in posts *@
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            if (!window.hljs) return;
+
+            function highlight(scope) {
+                (scope || document).querySelectorAll('pre.post-code code:not([data-highlighted])').forEach(function (block) {
+                    hljs.highlightElement(block);
+                });
+            }
+
+            highlight();
+
+            // Posts are re-rendered via fetch (like/comment/edit) — highlight new blocks too
+            var container = document.getElementById('posts-container') || document.body;
+            new MutationObserver(function (mutations) {
+                mutations.forEach(function (mutation) {
+                    mutation.addedNodes.forEach(function (node) {
+                        if (node.nodeType === 1) highlight(node);
+                    });
+                });
+            }).observe(container, { childList: true, subtree: true });
+        });
+    </script>
 
     @if (User.Identity.IsAuthenticated)
     {

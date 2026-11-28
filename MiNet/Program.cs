@@ -28,6 +28,12 @@ builder.Services.AddScoped<IFriendsService, FriendsService>();
 builder.Services.AddScoped<IAdminService, AdminService>();
 builder.Services.AddScoped<IChatService, ChatService>();
 builder.Services.AddScoped<IRepoBookmarksService, RepoBookmarksService>();
+builder.Services.AddScoped<IDigestService, DigestService>();
+
+// Background workers
+builder.Services.Configure<MiNet.Services.WeeklyDigestOptions>(
+    builder.Configuration.GetSection(MiNet.Services.WeeklyDigestOptions.SectionName));
+builder.Services.AddHostedService<MiNet.Services.WeeklyDigestWorker>();
 
 
 //Identity configuration

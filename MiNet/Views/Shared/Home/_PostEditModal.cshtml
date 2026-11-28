@@ -29,9 +29,10 @@
             if (openDropdown) UIkit.dropdown(openDropdown).hide();
         }
 
-        var contentEl = document.getElementById('post-content-' + postId);
+        // Edit works on the raw text (fences included), not on the rendered markup
+        var postEl = document.getElementById('post-' + postId);
         document.getElementById('editPostId').value = postId;
-        document.getElementById('editPostContent').value = contentEl ? contentEl.innerText.trim() : '';
+        document.getElementById('editPostContent').value = postEl ? (postEl.dataset.postContent || '') : '';
 
         UIkit.modal('#postEditModal').show();
     }

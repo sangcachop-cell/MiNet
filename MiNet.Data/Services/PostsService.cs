@@ -1,5 +1,6 @@
 ﻿using MiNet.Data.Models;
 using MiNet.Data.Dtos;
+using MiNet.Data.Helpers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using System;
@@ -22,10 +23,11 @@ namespace MiNet.Data.Services
             _notificationService = notificationService;
         }
 
-        public async Task<List<Post>> GetAllPostsAsync(int loggedInUserId)
+        public async Task<List<Post>> GetAllPostsAsync(int loggedInUserId, string? language = null)
         {
             var allPosts = await _context.Posts
                 .Where(n => (!n.IsPrivate || n.UserId == loggedInUserId) && n.Reports.Count < 5 && !n.IsDeleted)
+                .Where(n => language == null || n.Language == language)
                 .Include(n => n.User)
                 .Include(n => n.Likes)
                 .Include(n => n.Favorites)
@@ -36,7 +38,33 @@ namespace MiNet.Data.Services
                 .ToListAsync();
 
             return allPosts;
-        }   
+        }
+
+        /// <summary>
+        /// Languages visible in the feed (with post counts), for the filter pills. Uses the same
+        /// visibility rules as GetAllPostsAsync so the counts match what the user can actually see.
+        /// </summary>
+        public async Task<List<PostLanguageFacet>> GetFeedLanguagesAsync(int loggedInUserId)
+        {
+            var rows = await _context.Posts
+                .Where(n => (!n.IsPrivate || n.UserId == loggedInUserId)
+                            && n.Reports.Count < 5
+                            && !n.IsDeleted
+                            && n.Language != null)
+                .GroupBy(n => n.Language!)
+                .Select(g => new { Language = g.Key, Count = g.Count() })
+                .OrderByDescending(x => x.Count)
+                .ThenBy(x => x.Language)
+                .ToListAsync();
+
+            return rows.Select(r => new PostLanguageFacet
+            {
+                Language = r.Language,
+                Label = PostLanguage.Label(r.Language),
+                Count = r.Count
+            }).ToList();
+        }
+
         public async Task<Post> GetPostByIdAsync(int postId)
         {
             var postDb = await _context.Posts
@@ -72,6 +100,10 @@ namespace MiNet.Data.Services
 
         public async Task<Post> CreatePostAsync(Post post) 
         {
+            // A post that contains a fenced code block is tagged with that language,
+            // so the feed can be filtered by "only C#" and similar
+            post.Language = PostLanguage.DetectFromContent(post.Content);
+
             await _context.Posts.AddAsync(post);
             await _context.SaveChangesAsync();
 
@@ -94,12 +126,43 @@ namespace MiNet.Data.Services
                 return await GetPostByIdAsync(postId);
 
             post.Content = newContent;
+            post.Language = PostLanguage.DetectFromContent(newContent);
             post.DateUpdate = DateTime.Now;
 
             _context.Posts.Update(post);
             await _context.SaveChangesAsync();
 
             return await GetPostByIdAsync(postId);
+        }
+
+        /// <summary>
+        /// Counts, per repo, how many distinct users from the viewer's network shared it.
+        /// One grouped query for the whole page (max 25 repos).
+        /// </summary>
+        public async Task<Dictionary<string, int>> GetRepoShareCountsAsync(IEnumerable<string> repoFullNames,
+            IReadOnlyCollection<int> networkUserIds)
+        {
+            var names = repoFullNames
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (names.Count == 0 || networkUserIds.Count == 0)
+                return new Dictionary<string, int>();
+
+            var ids = networkUserIds.ToList();
+
+            return await _context.PostRepoShares
+                .Where(r => names.Contains(r.RepoFullName)
+                            && ids.Contains(r.Post.UserId)
+                            && !r.Post.IsDeleted)
+                .GroupBy(r => r.RepoFullName)
+                .Select(g => new
+                {
+                    Repo = g.Key,
+                    Count = g.Select(x => x.Post.UserId).Distinct().Count()
+                })
+                .ToDictionaryAsync(x => x.Repo, x => x.Count);
         }
 
         /// <summary>
@@ -113,6 +176,7 @@ namespace MiNet.Data.Services
             var post = new Post
             {
                 Content = comment?.Trim() ?? string.Empty,
+                Language = PostLanguage.Normalize(repo.Language),
                 DateCreated = now,
                 DateUpdate = now,
                 NrOfReports = 0,

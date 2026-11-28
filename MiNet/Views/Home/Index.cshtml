@@ -11,6 +11,30 @@
                 <div class="md:max-w-[580px] mx-auto mb-3 rounded-xl border1 bg-slate-100 text-slate-700 p-3 text-sm font-semibold">@feedOk</div>
             }
 
+            @* language filter pills *@
+            @{
+                var languageFacets = ViewBag.Languages as List<MiNet.Data.Dtos.PostLanguageFacet>
+                                     ?? new List<MiNet.Data.Dtos.PostLanguageFacet>();
+                var selectedLanguage = ViewBag.SelectedLanguage as string;
+            }
+            @if (languageFacets.Count > 0)
+            {
+                <div class="md:max-w-[580px] mx-auto flex gap-2 overflow-x-auto pb-1 mb-3" style="scrollbar-width:none">
+                    <a asp-action="Index"
+                       class="px-3 py-1.5 rounded-full text-xs font-semibold border1 whitespace-nowrap @(selectedLanguage == null ? "bg-slate-900 text-white" : "bg-white text-slate-700")">
+                        All posts
+                    </a>
+                    @foreach (var facet in languageFacets)
+                    {
+                        <a asp-action="Index" asp-route-language="@facet.Language"
+                           class="px-3 py-1.5 rounded-full text-xs font-semibold border1 whitespace-nowrap @(selectedLanguage == facet.Language ? "bg-slate-900 text-white" : "bg-white text-slate-700")">
+                            @facet.Label
+                            <span class="opacity-60">@facet.Count</span>
+                        </a>
+                    }
+                </div>
+            }
+
             @* status *@
             <div class="md:max-w-[580px] mx-auto flex-1 xl:space-y-6 space-y-3">
                 <div class="bg-white rounded-xl shadow-sm md:p-4 p-2 space-y-4 text-sm font-medium border1">

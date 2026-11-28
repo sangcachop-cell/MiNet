@@ -23,6 +23,23 @@ form > button.icon-link, button.icon-link, button.delete-post-btn{
     form > button.icon-link > ion-icon, button.icon-link > ion-icon, button.delete-post-btn > ion-icon{
         margin-right: 8px; /* Adds space between the icon and text */
     }
+/* Code blocks inside posts */
+.post-code {
+    background: #0b1220;
+    color: #e6edf3;
+    padding: 12px 14px;
+    overflow-x: auto;
+    font-size: 12.5px;
+    line-height: 1.55;
+}
+
+    .post-code code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+        white-space: pre;
+        background: transparent;
+        color: inherit;
+    }
+
 /* Admin Dashboard Styling */
 .admin-card {
     background: white;

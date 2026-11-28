@@ -326,6 +326,10 @@ namespace MiNet.Migrations
                     b.Property<bool>("IsPrivate")
                         .HasColumnType("bit");
 
+                    b.Property<string>("Language")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
                     b.Property<int>("NrOfReports")
                         .HasColumnType("int");
 

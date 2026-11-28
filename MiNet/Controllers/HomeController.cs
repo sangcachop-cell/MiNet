@@ -1,8 +1,9 @@
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using MiNet.Controllers.Base;
-using MiNet.Data.Helpers.Constants;
+using MiNet.Data.Helpers.Constants;
+using MiNet.Data.Helpers;
 using MiNet.Data.Helpers.Enums;
 using MiNet.Data.Models;
 using MiNet.ViewModels.Home;
@@ -32,13 +33,19 @@ namespace MiNet.Controllers
             _notificationsService = notificationsService;
         }
 
-        public async Task<IActionResult> Index()
+        public async Task<IActionResult> Index(string? language)
         {
             //get the loggedin User Id
             var loggedInUserId = GetUserId();
             if (loggedInUserId == null) return RedirectToLogin();
 
-            var allPosts = await _postsService.GetAllPostsAsync(loggedInUserId.Value);
+            // Unknown/empty values fall back to "All"
+            var selectedLanguage = PostLanguage.Normalize(language);
+
+            var allPosts = await _postsService.GetAllPostsAsync(loggedInUserId.Value, selectedLanguage);
+
+            ViewBag.Languages = await _postsService.GetFeedLanguagesAsync(loggedInUserId.Value);
+            ViewBag.SelectedLanguage = selectedLanguage;
 
             return View(allPosts);
         }

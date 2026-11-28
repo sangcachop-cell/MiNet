@@ -16,12 +16,17 @@ namespace MiNet.Controllers
         private readonly IAdminService _adminService;
         private readonly UserManager<User> _userManager;
         private readonly AppDbContext _context;
+        private readonly IGitHubService _gitHubService;
+        private readonly IDigestService _digestService;
 
-        public AdminController(IAdminService adminService, UserManager<User> userManager, AppDbContext context)
+        public AdminController(IAdminService adminService, UserManager<User> userManager, AppDbContext context,
+            IGitHubService gitHubService, IDigestService digestService)
         {
             _adminService = adminService;
             _userManager = userManager;
-            _context = context;  
+            _context = context;
+            _gitHubService = gitHubService;
+            _digestService = digestService;
         }
 
         // ==================== Dashboard ====================
@@ -128,7 +133,25 @@ namespace MiNet.Controllers
                 TopPosts = await _adminService.GetTopPostsAsync(10)
             };
             ViewBag.stats = stats;
+            ViewBag.Languages = await _gitHubService.GetLanguageMomentumAsync(DateTime.Today);
             return View();
+        }
+
+        /// <summary>
+        /// Manual trigger for the weekly digest (the same code the background worker runs on Monday
+        /// 08:00). Users who already received a digest in the last 6 days are skipped.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> SendWeeklyDigest()
+        {
+            var sent = await _digestService.SendWeeklyDigestsAsync(DateTime.Now);
+
+            TempData["SuccessMessage"] = sent == 0
+                ? "Weekly digest: nobody is due right now (everyone already received one this week)."
+                : $"Weekly digest sent to {sent} user(s).";
+
+            return RedirectToAction(nameof(Analytics));
         }
 
     }

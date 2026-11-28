@@ -118,7 +118,7 @@ namespace MiNet.Controllers
         }
 
         [HttpPost]
-        [IgnoreAntiforgeryToken]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> UploadAttachment(IFormFile file)
         {
             if (file == null || file.Length == 0)
@@ -131,6 +131,11 @@ namespace MiNet.Controllers
             {
                 var fileUrl = await _filesService.UploadFileAsync(file, "attachments/chat");
                 return Ok(new { url = fileUrl });
+            }
+            catch (ArgumentException ex)
+            {
+                // Invalid extension / size — the client shows this message
+                return BadRequest(ex.Message);
             }
             catch (System.Exception ex)
             {

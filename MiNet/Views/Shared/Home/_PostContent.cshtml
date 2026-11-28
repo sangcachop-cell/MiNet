@@ -1,0 +1,20 @@
+@model string
+@using MiNet.Data.Helpers
+
+@* Renders a post body: plain text (line breaks preserved) + ``` fenced code blocks.
+   Code text is always output through Razor encoding, never Html.Raw. *@
+@{
+    var segments = CodeBlockParser.Parse(Model);
+}
+
+@foreach (var segment in segments)
+{
+    if (segment.IsCode)
+    {
+        <pre class="post-code border1 rounded-xl mt-2"><code class="@(segment.Language != null ? "language-" + segment.Language : "")">@segment.Text</code></pre>
+    }
+    else
+    {
+        <p class="font-normal" style="white-space:pre-wrap">@segment.Text</p>
+    }
+}

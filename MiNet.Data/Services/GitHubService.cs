@@ -203,6 +203,79 @@ namespace MiNet.Data.Services
             }
         }
 
+        /// <summary>
+        /// One repo per day: the 50 most-starred repos created in the last 30 days are ordered by
+        /// name and the day's date seed picks one. Ordering by name keeps the choice stable for the
+        /// whole day even when GitHub reshuffles the star ranking.
+        /// </summary>
+        public async Task<GitHubRepoDto?> GetRepoOfTheDayAsync(DateTime today)
+        {
+            var to = today.Date;
+            var from = to.AddDays(-29);
+
+            // Reuses the regular search, so it also hits the 15-minute cache
+            var result = await SearchTopReposAsync(from, to, null, 50);
+            if (result.Items.Count == 0) return null;
+
+            var ordered = result.Items
+                .OrderBy(r => r.FullName, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var hash = 17;
+            foreach (var c in to.ToString("yyyyMMdd"))
+                hash = unchecked(hash * 31 + c) & 0x7fffffff;
+
+            return ordered[hash % ordered.Count];
+        }
+
+        /// <summary>
+        /// Compares how many repos of each language were created in the current window vs the previous
+        /// one. Five languages × two windows = ten search requests, so the whole result is cached 6h.
+        /// A language whose query fails (rate limit) is returned with Available=false.
+        /// </summary>
+        public async Task<List<LanguageMomentumDto>> GetLanguageMomentumAsync(DateTime today, int windowDays = 30)
+        {
+            var to = today.Date;
+            var currentFrom = to.AddDays(-(windowDays - 1));
+            var previousTo = currentFrom.AddDays(-1);
+            var previousFrom = previousTo.AddDays(-(windowDays - 1));
+
+            var cacheKey = $"github-language-momentum:{to:yyyyMMdd}:{windowDays}";
+            if (_cache.TryGetValue(cacheKey, out List<LanguageMomentumDto>? cached) && cached != null)
+                return cached;
+
+            var languages = new[] { "C#", "JavaScript", "TypeScript", "Python", "Rust" };
+            var result = new List<LanguageMomentumDto>();
+
+            foreach (var language in languages)
+            {
+                var current = await SearchTopReposAsync(currentFrom, to, language, 1);
+                var previous = await SearchTopReposAsync(previousFrom, previousTo, language, 1);
+
+                // Stop early when GitHub starts rate limiting — the remaining languages stay "n/a"
+                var available = string.IsNullOrWhiteSpace(current.Error) && string.IsNullOrWhiteSpace(previous.Error);
+
+                result.Add(new LanguageMomentumDto
+                {
+                    Language = language,
+                    CurrentCount = current.TotalCount,
+                    PreviousCount = previous.TotalCount,
+                    Available = available
+                });
+
+                if (!available && (current.RateLimited || previous.RateLimited))
+                {
+                    foreach (var rest in languages.SkipWhile(l => l != language).Skip(1))
+                        result.Add(new LanguageMomentumDto { Language = rest, Available = false });
+
+                    break;
+                }
+            }
+
+            _cache.Set(cacheKey, result, UserLanguagesCacheDuration);
+            return result;
+        }
+
         private static GitHubRepoDto MapToDto(GitHubSearchItem item)
         {
             return new GitHubRepoDto

@@ -8,6 +8,11 @@ namespace MiNet.Data.Models
         public int Id { get; set; }
         public String Content { get; set; }
         public String? ImageUrl { get; set; }
+
+        // Canonical language tag ("csharp", "python"...): from the code fence the post holds
+        // or from the GitHub repo it shares. Null when the post has neither.
+        [MaxLength(30)]
+        public string? Language { get; set; }
         public int NrOfReports { get; set; }
         public bool IsPrivate { get; set; }
         public DateTime DateCreated { get; set; }

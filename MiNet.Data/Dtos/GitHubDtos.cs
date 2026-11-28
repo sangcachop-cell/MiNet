@@ -73,6 +73,18 @@ namespace MiNet.Data.Dtos
         public int Stars { get; set; }
     }
 
+    /// <summary>How many repos of a language were created in the current vs the previous window.</summary>
+    public class LanguageMomentumDto
+    {
+        public string Language { get; set; } = string.Empty;
+        public int CurrentCount { get; set; }
+        public int PreviousCount { get; set; }
+        public bool Available { get; set; } = true;
+
+        public double? ChangePercent =>
+            PreviousCount <= 0 ? null : (CurrentCount - PreviousCount) * 100.0 / PreviousCount;
+    }
+
     internal class GitHubUserRepoItem
     {
         [JsonPropertyName("name")]

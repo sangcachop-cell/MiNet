@@ -13,5 +13,6 @@ namespace MiNet.Data.Helpers.Constants
         public const string Favorite = "Favorite";
         public const string FriendRequest = "FriendRequest";
         public const string FriendRequestApproved = "FriendRequestApproved";
+        public const string WeeklyDigest = "WeeklyDigest";
     }
 }

@@ -31,14 +31,17 @@ namespace MiNet.Controllers
         private readonly IGitHubService _gitHubService;
         private readonly IPostsService _postsService;
         private readonly IRepoBookmarksService _repoBookmarksService;
+        private readonly IFriendsService _friendsService;
 
         public ExploreController(IGitHubService gitHubService,
             IPostsService postsService,
-            IRepoBookmarksService repoBookmarksService)
+            IRepoBookmarksService repoBookmarksService,
+            IFriendsService friendsService)
         {
             _gitHubService = gitHubService;
             _postsService = postsService;
             _repoBookmarksService = repoBookmarksService;
+            _friendsService = friendsService;
         }
 
         public async Task<IActionResult> Index(DateTime? from, DateTime? to, string? language, string? sort)
@@ -56,12 +59,27 @@ namespace MiNet.Controllers
 
             // Repos saved by the current user, so each card can render Save/Saved correctly
             var savedRepos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var networkUserIds = new List<int>();
             var loggedInUserId = GetUserId();
+
             if (loggedInUserId.HasValue)
             {
                 var bookmarks = await _repoBookmarksService.GetUserBookmarksAsync(loggedInUserId.Value);
                 savedRepos = new HashSet<string>(bookmarks.Select(b => b.RepoFullName), StringComparer.OrdinalIgnoreCase);
+
+                var friendships = await _friendsService.GetFriendsAsync(loggedInUserId.Value);
+                networkUserIds = friendships
+                    .Select(f => f.SenderId == loggedInUserId.Value ? f.ReceiverId : f.SenderId)
+                    .Distinct()
+                    .ToList();
             }
+
+            var repoOfTheDay = await _gitHubService.GetRepoOfTheDayAsync(DateTime.Today);
+
+            // "N in your network shared this" — one grouped query for the visible cards
+            var pageRepoNames = ranked.Select(r => r.FullName).ToList();
+            if (repoOfTheDay != null) pageRepoNames.Add(repoOfTheDay.FullName);
+            var networkShareCounts = await _postsService.GetRepoShareCountsAsync(pageRepoNames, networkUserIds);
 
             var viewModel = new ExploreVM
             {
@@ -70,6 +88,8 @@ namespace MiNet.Controllers
                 Language = selectedLanguage,
                 Sort = selectedSort,
                 CandidatePool = result.Items.Count,
+                RepoOfTheDay = repoOfTheDay,
+                NetworkShareCounts = networkShareCounts,
                 Items = ranked,
                 TotalCount = result.TotalCount,
                 RateLimited = result.RateLimited,

@@ -18,13 +18,18 @@ namespace MiNet.Data.Services
 
         public async Task AddNewNotificationAsync(int userId, string notificationType, string userFullName, int? postId)
         {
+            await AddCustomNotificationAsync(userId, notificationType, GetPostMessage(notificationType, userFullName), postId);
+        }
+
+        public async Task AddCustomNotificationAsync(int userId, string notificationType, string message, int? postId = null)
+        {
             var newNotification = new Notification()
             {
                 UserId = userId,
-                Message = GetPostMessage(notificationType, userFullName),
+                Message = message,
                 Type = notificationType,
                 IsRead = false,
-                PostId = postId.HasValue ? postId.Value : null,
+                PostId = postId,
                 DateCreated = DateTime.Now,
                 DateUpdated = DateTime.Now
             };

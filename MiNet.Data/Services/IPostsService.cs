@@ -1,4 +1,5 @@
 ﻿using MiNet.Data.Dtos;
+using MiNet.Data.Dtos;
 using MiNet.Data.Models;
 using Microsoft.AspNetCore.Http;
 using System;
@@ -11,13 +12,22 @@ namespace MiNet.Data.Services
 {
     public interface IPostsService
     {
-        Task<List<Post>> GetAllPostsAsync(int loggedInUserId);
+        Task<List<Post>> GetAllPostsAsync(int loggedInUserId, string? language = null);
+
+        /// <summary>Languages visible in the feed with post counts, for the filter pills.</summary>
+        Task<List<PostLanguageFacet>> GetFeedLanguagesAsync(int loggedInUserId);
         Task<Post> GetPostByIdAsync(int postId);
         Task<List<Post>> GetAllFavoritedPostsAsync(int loggedInUserId);
         Task<Post> CreatePostAsync(Post post);
         Task<Post?> UpdatePostContentAsync(int postId, int userId, string? content);
         Task<Post> CreateRepoSharePostAsync(int userId, GitHubRepoDto repo, string? comment);
         Task<bool> HasUserSharedRepoSinceAsync(int userId, string repoFullName, DateTime since);
+
+        /// <summary>
+        /// For each repo, how many distinct users from <paramref name="networkUserIds"/> have shared it
+        /// on the feed. Used for the "N in your network" hint on Explore cards.
+        /// </summary>
+        Task<Dictionary<string, int>> GetRepoShareCountsAsync(IEnumerable<string> repoFullNames, IReadOnlyCollection<int> networkUserIds);
         Task<Post> RemovePostAsync(int postId);
 
         Task AddPostCommentAsync(Comment comment);
