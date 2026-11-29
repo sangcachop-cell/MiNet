@@ -19,11 +19,17 @@ namespace MiNet.Data.Services
         public async Task<List<Conversation>> GetUserConversationsAsync(int userId)
         {
             return await _context.Conversations
+                .AsNoTracking()
                 .Where(c => c.Members.Any(m => m.UserId == userId))
                 .Include(c => c.Members)
                     .ThenInclude(m => m.User)
-                .Include(c => c.Messages.OrderByDescending(m => m.DateSent).Take(1))
+                .Include(c => c.Messages
+                    .OrderByDescending(m => m.DateSent)
+                    .ThenByDescending(m => m.Id)
+                    .Take(1))
+                    .ThenInclude(m => m.Sender)
                 .OrderByDescending(c => c.Messages.Any() ? c.Messages.Max(m => m.DateSent) : c.DateCreated)
+                .ThenByDescending(c => c.Id)
                 .ToListAsync();
         }
 
@@ -31,38 +37,42 @@ namespace MiNet.Data.Services
         {
             // Verify user is a member
             var isMember = await _context.ConversationMembers
+                .AsNoTracking()
                 .AnyAsync(cm => cm.ConversationId == conversationId && cm.UserId == userId);
 
             if (!isMember) return null;
 
             return await _context.Conversations
+                .AsNoTracking()
                 .Include(c => c.Members)
                     .ThenInclude(m => m.User)
+                .Include(c => c.Messages
+                    .OrderByDescending(m => m.DateSent)
+                    .ThenByDescending(m => m.Id)
+                    .Take(1))
+                    .ThenInclude(m => m.Sender)
                 .FirstOrDefaultAsync(c => c.Id == conversationId);
         }
 
         public async Task<Conversation> CreateConversationAsync(List<int> memberUserIds, string? title = null)
         {
-            var isGroup = memberUserIds.Count > 2 || !string.IsNullOrEmpty(title);
+            var distinctMemberIds = memberUserIds.Distinct().ToList();
+            var isGroup = distinctMemberIds.Count > 2 || !string.IsNullOrEmpty(title);
+            var now = DateTime.Now;
 
             var conversation = new Conversation
             {
                 Title = title,
                 IsGroup = isGroup,
-                DateCreated = DateTime.Now
+                DateCreated = now,
+                Members = distinctMemberIds.Select(userId => new ConversationMember
+                {
+                    UserId = userId,
+                    JoinedDate = now
+                }).ToList()
             };
 
             await _context.Conversations.AddAsync(conversation);
-            await _context.SaveChangesAsync();
-
-            var members = memberUserIds.Select(userId => new ConversationMember
-            {
-                ConversationId = conversation.Id,
-                UserId = userId,
-                JoinedDate = DateTime.Now
-            }).ToList();
-
-            await _context.ConversationMembers.AddRangeAsync(members);
             await _context.SaveChangesAsync();
 
             return conversation;
@@ -91,38 +101,45 @@ namespace MiNet.Data.Services
 
         public async Task<List<Message>> GetMessageHistoryAsync(int conversationId, int skip = 0, int take = 50)
         {
-            return await _context.Messages
+            if (skip < 0) skip = 0;
+            if (take < 1) take = 50;
+            if (take > 100) take = 100;
+
+            var page = await _context.Messages
+                .AsNoTracking()
                 .Include(m => m.Sender)
                 .Where(m => m.ConversationId == conversationId)
                 .OrderByDescending(m => m.DateSent)
+                .ThenByDescending(m => m.Id)
                 .Skip(skip)
                 .Take(take)
-                .OrderBy(m => m.DateSent)
                 .ToListAsync();
+
+            return page
+                .OrderBy(m => m.DateSent)
+                .ThenBy(m => m.Id)
+                .ToList();
         }
 
         public async Task<bool> LeaveConversationAsync(int userId, int conversationId)
         {
-            var member = await _context.ConversationMembers
-                .FirstOrDefaultAsync(cm => cm.ConversationId == conversationId && cm.UserId == userId);
+            var deleted = await _context.ConversationMembers
+                .Where(cm => cm.ConversationId == conversationId && cm.UserId == userId)
+                .ExecuteDeleteAsync();
 
-            if (member == null) return false;
+            if (deleted == 0)
+                return false;
 
-            _context.ConversationMembers.Remove(member);
-            await _context.SaveChangesAsync();
+            // Delete the conversation only when no members remain (idempotent under concurrent leaves)
+            var hasRemainingMembers = await _context.ConversationMembers
+                .AsNoTracking()
+                .AnyAsync(cm => cm.ConversationId == conversationId);
 
-            // If it was a 1-on-1 and someone leaves, or if no one is left in a group, 
-            // the conversation persists but is hidden from the user who left.
-            // If it's a group chat and no members are left, we could optionally delete it.
-            var remainingMembers = await _context.ConversationMembers.AnyAsync(cm => cm.ConversationId == conversationId);
-            if (!remainingMembers)
+            if (!hasRemainingMembers)
             {
-                var conversation = await _context.Conversations.FindAsync(conversationId);
-                if (conversation != null)
-                {
-                    _context.Conversations.Remove(conversation);
-                    await _context.SaveChangesAsync();
-                }
+                await _context.Conversations
+                    .Where(c => c.Id == conversationId && !c.Members.Any())
+                    .ExecuteDeleteAsync();
             }
 
             return true;
@@ -132,9 +149,132 @@ namespace MiNet.Data.Services
         {
             // Find a non-group conversation where both users are members
             return await _context.Conversations
+                .AsNoTracking()
                 .Where(c => !c.IsGroup)
                 .Where(c => c.Members.Any(m => m.UserId == user1Id) && c.Members.Any(m => m.UserId == user2Id))
+                .OrderBy(c => c.Id)
                 .FirstOrDefaultAsync();
+        }
+
+        public async Task<(Conversation Conversation, bool Created)> GetOrCreatePrivateConversationAsync(int user1Id, int user2Id)
+        {
+            if (user1Id <= 0 || user2Id <= 0 || user1Id == user2Id)
+                throw new ArgumentException("Two distinct valid user IDs are required for a private conversation.");
+
+            var lockResource = $"minet:dm:{Math.Min(user1Id, user2Id)}:{Math.Max(user1Id, user2Id)}";
+
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+
+            await _context.Database.ExecuteSqlInterpolatedAsync(
+                $"DECLARE @lockResult INT; EXEC @lockResult = sp_getapplock @Resource = {lockResource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 5000; IF @lockResult < 0 THROW 50001, 'Failed to acquire private conversation lock.', 1;");
+
+            var existing = await _context.Conversations
+                .AsNoTracking()
+                .Where(c => !c.IsGroup)
+                .Where(c => c.Members.Any(m => m.UserId == user1Id) && c.Members.Any(m => m.UserId == user2Id))
+                .OrderBy(c => c.Id)
+                .Include(c => c.Members)
+                    .ThenInclude(m => m.User)
+                .Include(c => c.Messages
+                    .OrderByDescending(m => m.DateSent)
+                    .ThenByDescending(m => m.Id)
+                    .Take(1))
+                    .ThenInclude(m => m.Sender)
+                .FirstOrDefaultAsync();
+
+            if (existing != null)
+            {
+                await transaction.CommitAsync();
+                return (existing, false);
+            }
+
+            var now = DateTime.Now;
+            var conversation = new Conversation
+            {
+                Title = null,
+                IsGroup = false,
+                DateCreated = now,
+                Members = new List<ConversationMember>
+                {
+                    new() { UserId = user1Id, JoinedDate = now },
+                    new() { UserId = user2Id, JoinedDate = now }
+                }
+            };
+
+            await _context.Conversations.AddAsync(conversation);
+            await _context.SaveChangesAsync();
+
+            var created = await _context.Conversations
+                .AsNoTracking()
+                .Include(c => c.Members)
+                    .ThenInclude(m => m.User)
+                .Include(c => c.Messages
+                    .OrderByDescending(m => m.DateSent)
+                    .ThenByDescending(m => m.Id)
+                    .Take(1))
+                    .ThenInclude(m => m.Sender)
+                .FirstAsync(c => c.Id == conversation.Id);
+
+            await transaction.CommitAsync();
+            return (created, true);
+        }
+
+        public async Task<bool> ConversationExistsAsync(int conversationId)
+        {
+            if (conversationId <= 0) return false;
+
+            return await _context.Conversations
+                .AsNoTracking()
+                .AnyAsync(c => c.Id == conversationId);
+        }
+
+        public async Task<bool> IsMemberAsync(int conversationId, int userId)
+        {
+            if (conversationId <= 0 || userId <= 0) return false;
+
+            return await _context.ConversationMembers
+                .AsNoTracking()
+                .AnyAsync(cm => cm.ConversationId == conversationId && cm.UserId == userId);
+        }
+
+        public async Task<bool> IsActiveMemberAsync(int conversationId, int userId)
+        {
+            if (conversationId <= 0 || userId <= 0) return false;
+
+            var nowUtc = DateTimeOffset.UtcNow;
+            return await _context.ConversationMembers
+                .AsNoTracking()
+                .AnyAsync(cm =>
+                    cm.ConversationId == conversationId &&
+                    cm.UserId == userId &&
+                    !cm.User.IsDeleted &&
+                    (cm.User.LockoutEnd == null || cm.User.LockoutEnd <= nowUtc));
+        }
+
+        public async Task<List<int>> GetExistingActiveUserIdsAsync(IEnumerable<int> userIds)
+        {
+            var distinctIds = userIds
+                .Where(id => id > 0)
+                .Distinct()
+                .ToList();
+
+            if (distinctIds.Count == 0)
+                return new List<int>();
+
+            return await _context.Users
+                .AsNoTracking()
+                .Where(u => distinctIds.Contains(u.Id) && !u.IsDeleted)
+                .Select(u => u.Id)
+                .ToListAsync();
+        }
+
+        public async Task<int> GetMessageCountAsync(int conversationId)
+        {
+            if (conversationId <= 0) return 0;
+
+            return await _context.Messages
+                .AsNoTracking()
+                .CountAsync(m => m.ConversationId == conversationId);
         }
     }
 }

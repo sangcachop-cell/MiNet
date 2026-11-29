@@ -29,6 +29,8 @@ namespace MiNet.Data
         public DbSet<PostRepoShare> PostRepoShares { get; set; }
         public DbSet<RepoBookmark> RepoBookmarks { get; set; }
         public DbSet<UserLanguage> UserLanguages { get; set; }
+        public DbSet<RefreshToken> RefreshTokens { get; set; }
+        public DbSet<DeviceToken> DeviceTokens { get; set; }
 
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -200,6 +202,34 @@ namespace MiNet.Data
                 .WithMany()
                 .HasForeignKey(m => m.SenderId)
                 .OnDelete(DeleteBehavior.SetNull);
+
+            // Refresh tokens for API/mobile JWT sessions
+            modelBuilder.Entity<RefreshToken>()
+                .HasOne(rt => rt.User)
+                .WithMany()
+                .HasForeignKey(rt => rt.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<RefreshToken>()
+                .HasIndex(rt => rt.TokenHash)
+                .IsUnique();
+
+            modelBuilder.Entity<RefreshToken>()
+                .HasIndex(rt => rt.UserId);
+
+            // Push notification device tokens (FCM/APNs)
+            modelBuilder.Entity<DeviceToken>()
+                .HasOne(dt => dt.User)
+                .WithMany()
+                .HasForeignKey(dt => dt.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<DeviceToken>()
+                .HasIndex(dt => dt.Token)
+                .IsUnique();
+
+            modelBuilder.Entity<DeviceToken>()
+                .HasIndex(dt => dt.UserId);
         }
     }
 }

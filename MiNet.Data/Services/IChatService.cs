@@ -13,5 +13,11 @@ namespace MiNet.Data.Services
         Task<List<Message>> GetMessageHistoryAsync(int conversationId, int skip = 0, int take = 50);
         Task<bool> LeaveConversationAsync(int userId, int conversationId);
         Task<Conversation?> GetPrivateConversationAsync(int user1Id, int user2Id);
+        Task<(Conversation Conversation, bool Created)> GetOrCreatePrivateConversationAsync(int user1Id, int user2Id);
+        Task<bool> ConversationExistsAsync(int conversationId);
+        Task<bool> IsMemberAsync(int conversationId, int userId);
+        Task<bool> IsActiveMemberAsync(int conversationId, int userId);
+        Task<List<int>> GetExistingActiveUserIdsAsync(IEnumerable<int> userIds);
+        Task<int> GetMessageCountAsync(int conversationId);
     }
 }

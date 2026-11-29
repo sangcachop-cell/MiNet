@@ -40,6 +40,51 @@ namespace MiNet.Data.Services
             return allPosts;
         }
 
+        public async Task<PagedPostsResult> GetFeedPageAsync(
+            int loggedInUserId,
+            string? language = null,
+            int skip = 0,
+            int take = 20)
+        {
+            if (skip < 0) skip = 0;
+            if (take < 1) take = 20;
+            if (take > 50) take = 50;
+
+            var baseQuery = _context.Posts
+                .Where(n => (!n.IsPrivate || n.UserId == loggedInUserId) && n.Reports.Count < 5 && !n.IsDeleted)
+                .Where(n => language == null || n.Language == language);
+
+            var totalCount = await baseQuery.CountAsync();
+            if (totalCount == 0 || skip >= totalCount)
+            {
+                return new PagedPostsResult
+                {
+                    Items = new List<Post>(),
+                    TotalCount = totalCount
+                };
+            }
+
+            var items = await baseQuery
+                .AsNoTracking()
+                .AsSplitQuery()
+                .Include(n => n.User)
+                .Include(n => n.Likes)
+                .Include(n => n.Favorites)
+                .Include(n => n.Comments).ThenInclude(n => n.User)
+                .Include(n => n.RepoShare)
+                .OrderByDescending(n => n.DateCreated)
+                .ThenByDescending(n => n.Id)
+                .Skip(skip)
+                .Take(take)
+                .ToListAsync();
+
+            return new PagedPostsResult
+            {
+                Items = items,
+                TotalCount = totalCount
+            };
+        }
+
         /// <summary>
         /// Languages visible in the feed (with post counts), for the filter pills. Uses the same
         /// visibility rules as GetAllPostsAsync so the counts match what the user can actually see.
@@ -234,6 +279,11 @@ namespace MiNet.Data.Services
             return postDb;
         }
 
+        public async Task<bool> HasUserReportedPostAsync(int postId, int userId)
+        {
+            return await _context.Reports.AnyAsync(r => r.PostId == postId && r.UserId == userId);
+        }
+
         public async Task ReportPostAsync(int postId, int userId)
         {
             var newReport = new Report()
@@ -253,6 +303,14 @@ namespace MiNet.Data.Services
                 _context.Posts.Update(post);
                 await _context.SaveChangesAsync();
             }
+        }
+
+        public async Task<Comment?> GetCommentByIdAsync(int commentId)
+        {
+            return await _context.Comments
+                .Include(c => c.User)
+                .Include(c => c.Post)
+                .FirstOrDefaultAsync(c => c.Id == commentId);
         }
 
         public async Task RemovePostCommentAsync(int commentId)

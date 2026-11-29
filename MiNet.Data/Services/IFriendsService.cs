@@ -17,5 +17,9 @@ namespace MiNet.Data.Services
         Task<List<FriendRequest>> GetSentFriendRequestAsync(int userId);
         Task<List<FriendRequest>> GetReceivedFriendRequestAsync(int userId);
         Task<List<Friendship>> GetFriendsAsync(int userId);
+        Task<FriendRequest?> GetFriendRequestByIdAsync(int requestId);
+        Task<Friendship?> GetFriendshipByIdAsync(int friendshipId);
+        Task<bool> AreFriendsOrPendingAsync(int userIdA, int userIdB);
+        Task<bool> TryTransitionPendingRequestAsync(int requestId, string newStatus);
     }
 }

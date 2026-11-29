@@ -40,6 +40,7 @@ namespace MiNet.Data.Services
 
             var suggestedFriends = await _context.Users
                 .Where(n => n.Id != userId &&
+                !n.IsDeleted &&
                 !existingFriendIds.Contains(n.Id) &&
                 !pendingRequestIds.Contains(n.Id))
                 .Select(u => new UserWithFriendsCountDto()
@@ -148,6 +149,79 @@ namespace MiNet.Data.Services
                 .ToListAsync();
 
             return friends;
+        }
+
+        public async Task<FriendRequest?> GetFriendRequestByIdAsync(int requestId)
+        {
+            return await _context.FriendRequests
+                .Include(r => r.Sender)
+                .Include(r => r.Receiver)
+                .FirstOrDefaultAsync(r => r.Id == requestId);
+        }
+
+        public async Task<Friendship?> GetFriendshipByIdAsync(int friendshipId)
+        {
+            return await _context.Friendships
+                .Include(f => f.Sender)
+                .Include(f => f.Receiver)
+                .FirstOrDefaultAsync(f => f.Id == friendshipId);
+        }
+
+        public async Task<bool> AreFriendsOrPendingAsync(int userIdA, int userIdB)
+        {
+            var isFriend = await _context.Friendships.AnyAsync(f =>
+                (f.SenderId == userIdA && f.ReceiverId == userIdB) ||
+                (f.SenderId == userIdB && f.ReceiverId == userIdA));
+
+            if (isFriend) return true;
+
+            return await _context.FriendRequests.AnyAsync(r =>
+                r.Status == FriendshipStatus.Pending &&
+                ((r.SenderId == userIdA && r.ReceiverId == userIdB) ||
+                 (r.SenderId == userIdB && r.ReceiverId == userIdA)));
+        }
+
+        public async Task<bool> TryTransitionPendingRequestAsync(int requestId, string newStatus)
+        {
+            var now = DateTime.Now;
+            await using var tx = await _context.Database.BeginTransactionAsync();
+
+            var affected = await _context.FriendRequests
+                .Where(r => r.Id == requestId && r.Status == FriendshipStatus.Pending)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(r => r.Status, newStatus)
+                    .SetProperty(r => r.DateUpdated, now));
+
+            if (affected != 1)
+            {
+                await tx.RollbackAsync();
+                return false;
+            }
+
+            if (newStatus == FriendshipStatus.Accepted)
+            {
+                var req = await _context.FriendRequests
+                    .AsNoTracking()
+                    .FirstAsync(r => r.Id == requestId);
+
+                var alreadyFriends = await _context.Friendships.AnyAsync(f =>
+                    (f.SenderId == req.SenderId && f.ReceiverId == req.ReceiverId) ||
+                    (f.SenderId == req.ReceiverId && f.ReceiverId == req.SenderId));
+
+                if (!alreadyFriends)
+                {
+                    await _context.Friendships.AddAsync(new Friendship
+                    {
+                        SenderId = req.SenderId,
+                        ReceiverId = req.ReceiverId,
+                        DateCreated = now
+                    });
+                    await _context.SaveChangesAsync();
+                }
+            }
+
+            await tx.CommitAsync();
+            return true;
         }
     }
 }

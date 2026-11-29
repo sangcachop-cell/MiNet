@@ -1,13 +1,24 @@
+using System.Net.Http.Headers;
+using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.IdentityModel.Tokens;
 using MiNet.Data;
 using MiNet.Data.Models;
 using MiNet.Data.Helpers;
+using MiNet.Data.Helpers.Options;
 using MiNet.Data.Services;
 using MiNet.Data.Hubs;
+using MiNet.Middleware;
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
@@ -27,8 +38,20 @@ builder.Services.AddScoped<IUsersService, UsersService>();
 builder.Services.AddScoped<IFriendsService, FriendsService>();
 builder.Services.AddScoped<IAdminService, AdminService>();
 builder.Services.AddScoped<IChatService, ChatService>();
+builder.Services.AddSingleton<IChatConnectionTracker, ChatConnectionTracker>();
 builder.Services.AddScoped<IRepoBookmarksService, RepoBookmarksService>();
 builder.Services.AddScoped<IDigestService, DigestService>();
+builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
+builder.Services.AddScoped<IDeviceTokensService, DeviceTokensService>();
+builder.Services.AddSingleton<IMobileOAuthCodeStore, MobileOAuthCodeStore>();
+
+// JWT configuration (signing key comes from dotnet user-secrets / environment)
+builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptions.SectionName));
+var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
+
+// Push notifications (FCM) & mobile OAuth deep-link configuration
+builder.Services.Configure<FcmOptions>(builder.Configuration.GetSection(FcmOptions.SectionName));
+builder.Services.Configure<MobileAuthOptions>(builder.Configuration.GetSection(MobileAuthOptions.SectionName));
 
 // Background workers
 builder.Services.Configure<MiNet.Services.WeeklyDigestOptions>(
@@ -71,6 +94,220 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.ClientId = builder.Configuration["Auth:GitHub:ClientId"] ?? "";
         options.ClientSecret = builder.Configuration["Auth:GitHub:ClientSecret"] ?? "";
         options.CallbackPath = "/signin-github";
+        options.Scope.Add("user:email");
+
+        options.Events.OnCreatingTicket = async context =>
+        {
+            if (string.IsNullOrWhiteSpace(context.AccessToken) || context.Identity == null)
+                return;
+
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/user/emails");
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", context.AccessToken);
+                request.Headers.UserAgent.ParseAdd("MiNet-OAuth/1.0");
+                request.Headers.Accept.ParseAdd("application/vnd.github+json");
+
+                using var response = await context.Backchannel.SendAsync(
+                    request,
+                    HttpCompletionOption.ResponseHeadersRead,
+                    context.HttpContext.RequestAborted);
+
+                if (!response.IsSuccessStatusCode)
+                    return;
+
+                await using var stream = await response.Content.ReadAsStreamAsync(context.HttpContext.RequestAborted);
+                using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: context.HttpContext.RequestAborted);
+
+                if (doc.RootElement.ValueKind != JsonValueKind.Array)
+                    return;
+
+                foreach (var item in doc.RootElement.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object)
+                        continue;
+
+                    var isPrimary = item.TryGetProperty("primary", out var primaryEl) &&
+                                    primaryEl.ValueKind == JsonValueKind.True;
+                    var isVerified = item.TryGetProperty("verified", out var verifiedEl) &&
+                                     verifiedEl.ValueKind == JsonValueKind.True;
+
+                    if (!isPrimary || !isVerified)
+                        continue;
+
+                    if (item.TryGetProperty("email", out var emailEl) &&
+                        emailEl.ValueKind == JsonValueKind.String)
+                    {
+                        var verifiedEmail = emailEl.GetString()?.Trim();
+                        if (!string.IsNullOrWhiteSpace(verifiedEmail))
+                        {
+                            context.Identity.AddClaim(new Claim("urn:github:verified_email", verifiedEmail));
+                            break;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Fail-safe so Web Settings GitHub OAuth never crashes if GitHub /user/emails fails
+            }
+        };
+
+        options.Events.OnRemoteFailure = context =>
+        {
+            if (context.Properties?.Items != null &&
+                context.Properties.Items.TryGetValue("mobile_redirect_uri", out var rawRedirect) &&
+                !string.IsNullOrWhiteSpace(rawRedirect) &&
+                rawRedirect.IndexOfAny(new[] { '\r', '\n' }) < 0)
+            {
+                var mobileOpts = context.HttpContext.RequestServices
+                    .GetRequiredService<IOptions<MobileAuthOptions>>().Value;
+
+                var configuredUris = mobileOpts.AllowedRedirectUris;
+                var sourceUris = configuredUris == null || configuredUris.Count == 0
+                    ? new List<string> { "minet://auth/callback" }
+                    : configuredUris;
+
+                var allowedUris = sourceUris
+                    .Where(u => !string.IsNullOrWhiteSpace(u))
+                    .Select(u => u.Trim())
+                    .Where(u =>
+                        u.IndexOfAny(new[] { '\r', '\n', '?', '#' }) < 0 &&
+                        Uri.TryCreate(u, UriKind.Absolute, out var parsed) &&
+                        !string.Equals(parsed.Scheme, "javascript", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(parsed.Scheme, "data", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(parsed.Scheme, "vbscript", StringComparison.OrdinalIgnoreCase) &&
+                        string.IsNullOrEmpty(parsed.Query) &&
+                        string.IsNullOrEmpty(parsed.Fragment))
+                    .ToList();
+
+                var candidate = rawRedirect.Trim();
+                var matched = allowedUris.FirstOrDefault(
+                    allowed => string.Equals(allowed, candidate, StringComparison.Ordinal));
+
+                if (matched != null)
+                {
+                    var target = $"{matched}?error=access_denied";
+                    if (context.Properties.Items.TryGetValue("mobile_state", out var rawState) &&
+                        !string.IsNullOrEmpty(rawState) &&
+                        rawState.Length <= 256 &&
+                        Regex.IsMatch(rawState, @"\A[A-Za-z0-9._\-~]+\z"))
+                    {
+                        target += $"&state={Uri.EscapeDataString(rawState)}";
+                    }
+
+                    context.Response.Redirect(target);
+                    context.HandleResponse();
+                }
+            }
+
+            return Task.CompletedTask;
+        };
+    }).AddJwtBearer(options =>
+    {
+        var hasValidKey = !string.IsNullOrWhiteSpace(jwtOptions.Key) && jwtOptions.Key.Length >= 32;
+        if (!hasValidKey && !builder.Environment.IsDevelopment())
+        {
+            throw new InvalidOperationException(
+                "Jwt:Key must be configured with at least 32 characters in non-Development environments.");
+        }
+
+        if (jwtOptions.AccessTokenMinutes <= 0 || jwtOptions.RefreshTokenDays <= 0)
+        {
+            throw new InvalidOperationException(
+                "Jwt:AccessTokenMinutes and Jwt:RefreshTokenDays must be greater than zero.");
+        }
+
+        var keyBytes = hasValidKey
+            ? Encoding.UTF8.GetBytes(jwtOptions.Key)
+            : System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            ValidIssuer = jwtOptions.Issuer,
+            ValidAudience = jwtOptions.Audience,
+            IssuerSigningKey = new SymmetricSecurityKey(keyBytes),
+            ClockSkew = TimeSpan.FromMinutes(1),
+            NameClaimType = ClaimTypes.Name,
+            RoleClaimType = ClaimTypes.Role
+        };
+
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = ctx =>
+            {
+                // SignalR cannot send custom Authorization headers over WebSockets; read token from query string
+                var accessToken = ctx.Request.Query["access_token"];
+                var path = ctx.HttpContext.Request.Path;
+                if (!string.IsNullOrEmpty(accessToken) &&
+                    (path.StartsWithSegments("/chatHub") || path.StartsWithSegments("/notificationHub")))
+                {
+                    ctx.Token = accessToken;
+                }
+                return Task.CompletedTask;
+            },
+            OnChallenge = async ctx =>
+            {
+                if (ctx.Response.HasStarted)
+                    return;
+
+                var path = ctx.Request.Path;
+                if (!path.StartsWithSegments("/api"))
+                {
+                    // On SignalR hubs with dual Cookie+Bearer schemes, avoid mixed 401 + Location headers:
+                    // if the client did not send a Bearer token or access_token, keep the clean Cookie 302 redirect.
+                    var hasBearerAttempt =
+                        ctx.Request.Headers.Authorization.Any(h => h != null && h.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) ||
+                        !string.IsNullOrEmpty(ctx.Request.Query["access_token"]);
+
+                    if (!hasBearerAttempt && ctx.Response.StatusCode == StatusCodes.Status302Found)
+                    {
+                        ctx.HandleResponse();
+                    }
+                    else if (hasBearerAttempt)
+                    {
+                        ctx.Response.Headers.Remove("Location");
+                    }
+                    return;
+                }
+
+                ctx.HandleResponse();
+                ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                await ctx.Response.WriteAsJsonAsync(
+                    new ProblemDetails
+                    {
+                        Status = StatusCodes.Status401Unauthorized,
+                        Title = "Unauthorized",
+                        Detail = string.IsNullOrWhiteSpace(ctx.ErrorDescription)
+                            ? "A valid Bearer access token is required."
+                            : ctx.ErrorDescription,
+                        Instance = path
+                    },
+                    options: null,
+                    contentType: "application/problem+json");
+            },
+            OnForbidden = async ctx =>
+            {
+                if (!ctx.Request.Path.StartsWithSegments("/api") || ctx.Response.HasStarted)
+                    return;
+
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await ctx.Response.WriteAsJsonAsync(
+                    new ProblemDetails
+                    {
+                        Status = StatusCodes.Status403Forbidden,
+                        Title = "Forbidden",
+                        Detail = "You do not have permission to access this resource.",
+                        Instance = ctx.Request.Path
+                    },
+                    options: null,
+                    contentType: "application/problem+json");
+            }
+        };
     });
 
 builder.Services.AddAuthorization();
@@ -92,6 +329,45 @@ builder.Services.AddHttpClient<IGitHubService, GitHubService>(client =>
         client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", gitHubToken);
 });
 
+// FCM push notification delivery (typed HttpClient; no-op when Fcm:Enabled is false)
+builder.Services.AddHttpClient<IPushNotificationService, FcmPushNotificationService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(10);
+});
+
+// Configurable CORS for mobile/web API & SignalR clients (only emits headers for explicitly configured origins)
+var allowedCorsOrigins = (builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>())
+    .Select(o => o?.Trim() ?? string.Empty)
+    .Where(o =>
+        !string.IsNullOrWhiteSpace(o) &&
+        !o.Contains('*') &&
+        !string.Equals(o, "null", StringComparison.OrdinalIgnoreCase))
+    .Select(o =>
+    {
+        if (!Uri.TryCreate(o, UriKind.Absolute, out var uri))
+            return null;
+        if (uri.Scheme is not ("http" or "https"))
+            return null;
+        if (!string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment) || !string.IsNullOrEmpty(uri.UserInfo))
+            return null;
+        return uri.GetLeftPart(UriPartial.Authority);
+    })
+    .Where(o => !string.IsNullOrEmpty(o))
+    .Select(o => o!)
+    .Distinct(StringComparer.OrdinalIgnoreCase)
+    .ToArray();
+builder.Services.AddCors(options =>
+    options.AddPolicy("MobileApi", policy =>
+    {
+        if (allowedCorsOrigins.Length > 0)
+        {
+            policy.WithOrigins(allowedCorsOrigins)
+                .AllowAnyHeader()
+                .AllowAnyMethod()
+                .AllowCredentials();
+        }
+    }));
+
 var app = builder.Build();
 
 //Seed the Database with initial data
@@ -106,13 +382,25 @@ using(var scope = app.Services.CreateScope())
     await DbInitializer.SeedUsersAndRolesAsync(userManager, roleManager);
 }
 // Configure the HTTP request pipeline.
+app.UseMiddleware<ApiExceptionMiddleware>();
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Home/Error");
 }
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx =>
+    {
+        ctx.Context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        if (ctx.Context.Request.Path.StartsWithSegments("/attachments", StringComparison.OrdinalIgnoreCase))
+        {
+            ctx.Context.Response.Headers["Content-Disposition"] = "attachment";
+        }
+    }
+});
 
 app.UseRouting();
+app.UseCors();
 
 app.UseAuthentication();
 app.UseAuthorization();
@@ -121,7 +409,15 @@ app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Home}/{action=Index}/{id?}");
 
-app.MapHub<NotificationHub>("/notificationHub");
-app.MapHub<ChatHub>("/chatHub");
+var hubAuthPolicy = new AuthorizeAttribute
+{
+    AuthenticationSchemes = $"{IdentityConstants.ApplicationScheme},{JwtBearerDefaults.AuthenticationScheme}"
+};
+app.MapHub<NotificationHub>("/notificationHub")
+    .RequireCors("MobileApi")
+    .RequireAuthorization(hubAuthPolicy);
+app.MapHub<ChatHub>("/chatHub")
+    .RequireCors("MobileApi")
+    .RequireAuthorization(hubAuthPolicy);
 
 app.Run();

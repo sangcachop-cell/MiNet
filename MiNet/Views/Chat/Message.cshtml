@@ -273,6 +273,15 @@
         }
     }
 
+    function escapeHtml(text) {
+        return String(text ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
     function appendMessage(msg) {
         const list = document.querySelector("#messagesList .simplebar-content") || document.querySelector("#messagesList");
         if (!list) {
@@ -287,25 +296,30 @@
         
         let attachmentHtml = "";
         if (msg.type === 1) { // Image
-            attachmentHtml = `<div class="mb-1 -mx-2 -mt-1 rounded-xl overflow-hidden"><img src="/${msg.fileUrl}" class="max-w-full max-h-80 object-cover cursor-zoom-in"></div>`;
+            const safeImgPath = msg.fileUrl ? ('/' + msg.fileUrl.replace(/^\/+/, '')) : '';
+            attachmentHtml = `<div class="mb-1 -mx-2 -mt-1 rounded-xl overflow-hidden"><img src="${escapeHtml(safeImgPath)}" class="max-w-full max-h-80 object-cover cursor-zoom-in"></div>`;
         } else if (msg.type === 2) { // File
-             attachmentHtml = `
+            const fileName = msg.fileUrl ? msg.fileUrl.split('/').pop() : '';
+            attachmentHtml = `
                 <div class="flex items-center gap-3 p-2 bg-black/5 rounded-xl border border-white/10 mb-2">
                     <div class="p-2 bg-blue-500 text-white rounded-lg"><ion-icon name="document-outline" class="text-xl"></ion-icon></div>
                     <div class="min-w-0 flex-1">
                         <p class="text-xs font-bold truncate">File Shared</p>
-                        <p class="text-[10px] opacity-70 truncate text-ellipsis">${msg.fileUrl.split('/').pop()}</p>
+                        <p class="text-[10px] opacity-70 truncate text-ellipsis">${escapeHtml(fileName)}</p>
                     </div>
                 </div>`;
         }
 
+        const safeAvatarPath = msg.senderProfilePicture ? ('/' + msg.senderProfilePicture.replace(/^\/+/, '')) : '/images/avatar/user.png';
+        const safeContent = escapeHtml(msg.content);
+
         messageDiv.innerHTML = `
             <div class="flex ${isMe ? "flex-row-reverse" : "flex-row"} items-end gap-3 max-w-[80%] md:max-w-[70%]">
-                ${!isMe ? `<img src="${msg.senderProfilePicture ? ('/' + msg.senderProfilePicture.replace(/^\/+/, '')) : "/images/avatar/user.png"}" class="w-8 h-8 rounded-lg object-cover flex-shrink-0 shadow-sm ${msg.isDeletedUser ? "grayscale opacity-50" : ""}">` : ''}
+                ${!isMe ? `<img src="${escapeHtml(safeAvatarPath)}" class="w-8 h-8 rounded-lg object-cover flex-shrink-0 shadow-sm ${msg.isDeletedUser ? "grayscale opacity-50" : ""}">` : ''}
                 <div class="flex flex-col gap-1 ${isMe ? "items-end" : "items-start"}">
                     <div class="px-4 py-3 rounded-2xl shadow-sm relative ${isMe ? "bg-blue-600 text-white rounded-tr-none" : "bg-white text-gray-800 rounded-tl-none border border-gray-100"}">
                         ${attachmentHtml}
-                        <p class="text-sm leading-relaxed whitespace-pre-wrap break-words">${msg.content}</p>
+                        <p class="text-sm leading-relaxed whitespace-pre-wrap break-words">${safeContent}</p>
                         <div class="flex items-center justify-end gap-1 mt-1 opacity-50">
                             <span class="text-[9px] font-medium uppercase tracking-tighter">${new Date(msg.dateSent).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
                             ${isMe ? '<ion-icon name="checkmark-done" class="text-[10px]"></ion-icon>' : ''}
