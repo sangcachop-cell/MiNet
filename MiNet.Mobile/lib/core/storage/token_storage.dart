@@ -1,0 +1,149 @@
+import 'dart:convert';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+abstract class TokenStorage {
+  Future<String?> readAccessToken();
+  Future<String?> readRefreshToken();
+  Future<void> saveTokens({required String accessToken, required String refreshToken});
+  Future<void> clearTokens();
+  Future<String?> readBaseUrl();
+  Future<void> saveBaseUrl(String url);
+  Future<void> savePendingPkce({
+    required String verifier,
+    required String state,
+    required DateTime expiresAt,
+  });
+  Future<({String verifier, String state, DateTime expiresAt})?> readPendingPkce();
+  Future<void> clearPendingPkce();
+}
+
+class SecureTokenStorage implements TokenStorage {
+  static const _accessKey = 'minet_access_token';
+  static const _refreshKey = 'minet_refresh_token';
+  static const _baseUrlKey = 'minet_api_base_url';
+  static const _pendingPkceKey = 'minet_pending_pkce';
+
+  final FlutterSecureStorage _storage;
+
+  SecureTokenStorage({FlutterSecureStorage? storage})
+      : _storage = storage ?? const FlutterSecureStorage();
+
+  @override
+  Future<String?> readAccessToken() => _storage.read(key: _accessKey);
+
+  @override
+  Future<String?> readRefreshToken() => _storage.read(key: _refreshKey);
+
+  @override
+  Future<void> saveTokens({required String accessToken, required String refreshToken}) async {
+    await _storage.write(key: _accessKey, value: accessToken);
+    await _storage.write(key: _refreshKey, value: refreshToken);
+  }
+
+  @override
+  Future<void> clearTokens() async {
+    await _storage.delete(key: _accessKey);
+    await _storage.delete(key: _refreshKey);
+  }
+
+  @override
+  Future<String?> readBaseUrl() => _storage.read(key: _baseUrlKey);
+
+  @override
+  Future<void> saveBaseUrl(String url) => _storage.write(key: _baseUrlKey, value: url);
+
+  @override
+  Future<void> savePendingPkce({
+    required String verifier,
+    required String state,
+    required DateTime expiresAt,
+  }) async {
+    final encoded = jsonEncode({
+      'verifier': verifier,
+      'state': state,
+      'expiresAt': expiresAt.toIso8601String(),
+    });
+    await _storage.write(key: _pendingPkceKey, value: encoded);
+  }
+
+  @override
+  Future<({String verifier, String state, DateTime expiresAt})?>
+      readPendingPkce() async {
+    final raw = await _storage.read(key: _pendingPkceKey);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      final verifier = decoded['verifier'];
+      final state = decoded['state'];
+      final expiresAtRaw = decoded['expiresAt'];
+      if (verifier is! String ||
+          verifier.isEmpty ||
+          state is! String ||
+          state.isEmpty ||
+          expiresAtRaw is! String) {
+        return null;
+      }
+      final expiresAt = DateTime.tryParse(expiresAtRaw);
+      if (expiresAt == null) return null;
+      return (verifier: verifier, state: state, expiresAt: expiresAt);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> clearPendingPkce() => _storage.delete(key: _pendingPkceKey);
+}
+
+/// Lightweight in-memory implementation for unit and widget tests.
+class MemoryTokenStorage implements TokenStorage {
+  String? _access;
+  String? _refresh;
+  String? _baseUrl;
+  ({String verifier, String state, DateTime expiresAt})? _pendingPkce;
+
+  @override
+  Future<String?> readAccessToken() async => _access;
+
+  @override
+  Future<String?> readRefreshToken() async => _refresh;
+
+  @override
+  Future<void> saveTokens({required String accessToken, required String refreshToken}) async {
+    _access = accessToken;
+    _refresh = refreshToken;
+  }
+
+  @override
+  Future<void> clearTokens() async {
+    _access = null;
+    _refresh = null;
+  }
+
+  @override
+  Future<String?> readBaseUrl() async => _baseUrl;
+
+  @override
+  Future<void> saveBaseUrl(String url) async {
+    _baseUrl = url;
+  }
+
+  @override
+  Future<void> savePendingPkce({
+    required String verifier,
+    required String state,
+    required DateTime expiresAt,
+  }) async {
+    _pendingPkce = (verifier: verifier, state: state, expiresAt: expiresAt);
+  }
+
+  @override
+  Future<({String verifier, String state, DateTime expiresAt})?>
+      readPendingPkce() async => _pendingPkce;
+
+  @override
+  Future<void> clearPendingPkce() async {
+    _pendingPkce = null;
+  }
+}

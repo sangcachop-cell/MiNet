@@ -8,6 +8,7 @@ using MiNet.Data.Helpers.Constants;
 using MiNet.Data.Helpers.Enums;
 using MiNet.Data.Models;
 using MiNet.Data.Services;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace MiNet.Controllers.Api
@@ -53,17 +54,75 @@ namespace MiNet.Controllers.Api
         }
 
         [HttpPost("posts")]
-        [Consumes("application/json")]
-        public async Task<ActionResult<PostApiDto>> CreatePostJson([FromBody] CreatePostRequestDto request)
+        [RequestSizeLimit(12 * 1024 * 1024)]
+        public async Task<ActionResult<PostApiDto>> CreatePost()
         {
             var userId = GetUserId();
             if (!userId.HasValue)
                 return ApiProblem(StatusCodes.Status401Unauthorized, "Unauthorized", "Invalid user token.");
 
+            if (Request.HasFormContentType)
+            {
+                var form = await Request.ReadFormAsync(HttpContext.RequestAborted);
+                var trimmedContent = form["content"].ToString().Trim();
+                if (trimmedContent.Length > 10000)
+                    return ApiProblem(StatusCodes.Status400BadRequest, "Bad Request", "Post content exceeds the 10,000 character limit.");
+
+                var image = form.Files.GetFile("image");
+                string? uploadedPath = null;
+                if (image != null && image.Length > 0)
+                {
+                    if (image.Length > 10 * 1024 * 1024)
+                        return ApiProblem(StatusCodes.Status413PayloadTooLarge, "Payload Too Large", "Image exceeds the 10 MB upload limit.");
+
+                    try
+                    {
+                        uploadedPath = await _filesService.UploadImageAsync(image, ImageFileType.PostImage);
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        return ApiProblem(StatusCodes.Status400BadRequest, "Invalid Image", ex.Message);
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(trimmedContent) && string.IsNullOrWhiteSpace(uploadedPath))
+                    return ApiProblem(StatusCodes.Status400BadRequest, "Bad Request", "Post content or an image is required.");
+
+                return await CreatePostCoreAsync(userId.Value, trimmedContent, uploadedPath);
+            }
+
+            if (Request.ContentType == null ||
+                !Request.ContentType.Contains("application/json", StringComparison.OrdinalIgnoreCase))
+            {
+                return ApiProblem(
+                    StatusCodes.Status415UnsupportedMediaType,
+                    "Unsupported Media Type",
+                    "Content-Type must be application/json or multipart/form-data.");
+            }
+
+            CreatePostRequestDto? request;
+            try
+            {
+                request = await Request.ReadFromJsonAsync<CreatePostRequestDto>(HttpContext.RequestAborted);
+            }
+            catch (JsonException)
+            {
+                return ApiProblem(StatusCodes.Status400BadRequest, "Bad Request", "Invalid JSON payload.");
+            }
+
+            if (request == null)
+                return ApiProblem(StatusCodes.Status400BadRequest, "Bad Request", "Request body is required.");
+
             var content = request.Content?.Trim() ?? string.Empty;
+            if (content.Length > 10000)
+                return ApiProblem(StatusCodes.Status400BadRequest, "Bad Request", "Post content exceeds the 10,000 character limit.");
+
             string? imageUrl = null;
             if (!string.IsNullOrWhiteSpace(request.ImageUrl))
             {
+                if (request.ImageUrl.Length > 500)
+                    return ApiProblem(StatusCodes.Status400BadRequest, "Invalid ImageUrl", "ImageUrl exceeds the 500 character limit.");
+
                 var normalized = ApiUrlHelper.NormalizeRelativePath(request.ImageUrl);
                 if (normalized == null ||
                     normalized.Contains("..") ||
@@ -81,37 +140,6 @@ namespace MiNet.Controllers.Api
                 return ApiProblem(StatusCodes.Status400BadRequest, "Bad Request", "Post content or an image is required.");
 
             return await CreatePostCoreAsync(userId.Value, content, imageUrl);
-        }
-
-        [HttpPost("posts")]
-        [Consumes("multipart/form-data")]
-        public async Task<ActionResult<PostApiDto>> CreatePostForm([FromForm] string? content, [FromForm] IFormFile? image)
-        {
-            var userId = GetUserId();
-            if (!userId.HasValue)
-                return ApiProblem(StatusCodes.Status401Unauthorized, "Unauthorized", "Invalid user token.");
-
-            var trimmedContent = content?.Trim() ?? string.Empty;
-            if (trimmedContent.Length > 10000)
-                return ApiProblem(StatusCodes.Status400BadRequest, "Bad Request", "Post content exceeds the 10,000 character limit.");
-
-            string? uploadedPath = null;
-            if (image != null && image.Length > 0)
-            {
-                try
-                {
-                    uploadedPath = await _filesService.UploadImageAsync(image, ImageFileType.PostImage);
-                }
-                catch (ArgumentException ex)
-                {
-                    return ApiProblem(StatusCodes.Status400BadRequest, "Invalid Image", ex.Message);
-                }
-            }
-
-            if (string.IsNullOrWhiteSpace(trimmedContent) && string.IsNullOrWhiteSpace(uploadedPath))
-                return ApiProblem(StatusCodes.Status400BadRequest, "Bad Request", "Post content or an image is required.");
-
-            return await CreatePostCoreAsync(userId.Value, trimmedContent, uploadedPath);
         }
 
         [HttpPut("posts/{id:int}")]

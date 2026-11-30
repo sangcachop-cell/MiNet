@@ -396,6 +396,18 @@ app.UseStaticFiles(new StaticFileOptions
         {
             ctx.Context.Response.Headers["Content-Disposition"] = "attachment";
         }
+        else if (allowedCorsOrigins.Length > 0 &&
+            ctx.Context.Request.Path.StartsWithSegments("/images", StringComparison.OrdinalIgnoreCase))
+        {
+            var origin = ctx.Context.Request.Headers.Origin.ToString();
+            var matchedOrigin = allowedCorsOrigins.FirstOrDefault(
+                o => string.Equals(o, origin, StringComparison.OrdinalIgnoreCase));
+            if (matchedOrigin != null)
+            {
+                ctx.Context.Response.Headers["Access-Control-Allow-Origin"] = matchedOrigin;
+                ctx.Context.Response.Headers.Append("Vary", "Origin");
+            }
+        }
     }
 });
 
