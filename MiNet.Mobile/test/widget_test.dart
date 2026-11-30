@@ -20,6 +20,7 @@ void main() {
       MiNetApp(
         tokenStorage: MemoryTokenStorage(),
         enableDeepLinks: false,
+        enablePushNotifications: false,
       ),
     );
     await tester.pumpAndSettle();

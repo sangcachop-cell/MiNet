@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'core/network/api_client.dart';
+import 'core/realtime/push_notification_service.dart';
 import 'core/realtime/signalr_service.dart';
 import 'core/storage/token_storage.dart';
 import 'core/theme/app_theme.dart';
@@ -24,11 +25,13 @@ import 'features/social/services/social_repository.dart';
 class MiNetApp extends StatefulWidget {
   final TokenStorage? tokenStorage;
   final bool enableDeepLinks;
+  final bool enablePushNotifications;
 
   const MiNetApp({
     super.key,
     this.tokenStorage,
     this.enableDeepLinks = true,
+    this.enablePushNotifications = true,
   });
 
   @override
@@ -41,6 +44,8 @@ class _MiNetAppState extends State<MiNetApp> {
   late final TokenStorage _tokenStorage;
   late final ApiClient _apiClient;
   late final SignalRService _signalRService;
+  late final SocialRepository _socialRepository;
+  late final PushNotificationService _pushNotificationService;
 
   late final AuthProvider _authProvider;
   late final FeedProvider _feedProvider;
@@ -49,6 +54,7 @@ class _MiNetAppState extends State<MiNetApp> {
   late final SocialProvider _socialProvider;
 
   StreamSubscription<Uri>? _deepLinkSub;
+  StreamSubscription<PushNotificationPayload>? _pushForegroundSub;
   String? _lastHandledLink;
   DateTime? _lastHandledLinkAt;
   AuthStatus _lastAuthStatus = AuthStatus.initializing;
@@ -61,6 +67,18 @@ class _MiNetAppState extends State<MiNetApp> {
     _signalRService = SignalRService(
       tokenStorage: _tokenStorage,
       onTokenRefresh: _apiClient.refreshSessionIfNeeded,
+    );
+    _socialRepository = SocialRepository(apiClient: _apiClient);
+    _pushNotificationService = PushNotificationService(
+      registerToken: (token, platform, deviceName) async {
+        await _socialRepository.registerDeviceToken(
+          token: token,
+          platform: platform,
+          deviceName: deviceName,
+        );
+      },
+      unregisterToken: _socialRepository.unregisterDeviceToken,
+      enabled: widget.enablePushNotifications,
     );
 
     _authProvider = AuthProvider(
@@ -80,12 +98,25 @@ class _MiNetAppState extends State<MiNetApp> {
       signalR: _signalRService,
     );
     _socialProvider = SocialProvider(
-      repository: SocialRepository(apiClient: _apiClient),
+      repository: _socialRepository,
       signalR: _signalRService,
+    );
+
+    _pushForegroundSub = _pushNotificationService.onForegroundMessage.listen(
+      (_) {
+        if (_authProvider.isAuthenticated &&
+            !(_authProvider.currentUser?.isAdmin ?? false)) {
+          unawaited(_socialProvider.loadNotifications(silent: true));
+        }
+      },
     );
 
     _authProvider.addListener(_onAuthStateChanged);
     unawaited(_authProvider.initialize());
+
+    if (widget.enablePushNotifications) {
+      unawaited(_pushNotificationService.initialize());
+    }
 
     if (widget.enableDeepLinks) {
       _initDeepLinks();
@@ -94,8 +125,15 @@ class _MiNetAppState extends State<MiNetApp> {
 
   void _onAuthStateChanged() {
     final current = _authProvider.status;
-    if (_lastAuthStatus == AuthStatus.authenticated &&
+    if (_lastAuthStatus != AuthStatus.authenticated &&
+        current == AuthStatus.authenticated) {
+      final user = _authProvider.currentUser;
+      if (user != null && !user.isAdmin) {
+        unawaited(_syncPushTokenForAuthenticatedUser());
+      }
+    } else if (_lastAuthStatus == AuthStatus.authenticated &&
         current == AuthStatus.unauthenticated) {
+      unawaited(_pushNotificationService.clearLocalTokenState());
       _feedProvider.reset();
       _exploreProvider.reset();
       _chatProvider.reset();
@@ -103,6 +141,14 @@ class _MiNetAppState extends State<MiNetApp> {
       _navigatorKey.currentState?.popUntil((route) => route.isFirst);
     }
     _lastAuthStatus = current;
+  }
+
+  Future<void> _syncPushTokenForAuthenticatedUser() async {
+    final token =
+        await _pushNotificationService.syncDeviceTokenForCurrentUser();
+    if (token != null && mounted && _authProvider.isAuthenticated) {
+      unawaited(_socialProvider.loadDevices());
+    }
   }
 
   void _initDeepLinks() {
@@ -140,11 +186,13 @@ class _MiNetAppState extends State<MiNetApp> {
   void dispose() {
     _authProvider.removeListener(_onAuthStateChanged);
     unawaited(_deepLinkSub?.cancel());
+    unawaited(_pushForegroundSub?.cancel());
     _feedProvider.dispose();
     _exploreProvider.dispose();
     _chatProvider.dispose();
     _socialProvider.dispose();
     _authProvider.dispose();
+    unawaited(_pushNotificationService.dispose());
     unawaited(_signalRService.dispose());
     super.dispose();
   }
@@ -153,6 +201,9 @@ class _MiNetAppState extends State<MiNetApp> {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
+        Provider<PushNotificationService>.value(
+          value: _pushNotificationService,
+        ),
         ChangeNotifierProvider<AuthProvider>.value(value: _authProvider),
         ChangeNotifierProvider<FeedProvider>.value(value: _feedProvider),
         ChangeNotifierProvider<ExploreProvider>.value(value: _exploreProvider),

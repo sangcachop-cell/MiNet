@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/network/api_exception.dart';
+import '../../core/realtime/push_notification_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/user_avatar.dart';
 import '../auth/providers/auth_provider.dart';
@@ -32,13 +33,69 @@ class MainShellScreen extends StatefulWidget {
 class _MainShellScreenState extends State<MainShellScreen> {
   int _selectedIndex = 0;
   int? _bootstrappedUserId;
+  StreamSubscription<PushNotificationPayload>? _pushOpenSub;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _bootstrapUserDataIfNeeded();
+      _bindPushNavigation();
     });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_pushOpenSub?.cancel());
+    super.dispose();
+  }
+
+  void _bindPushNavigation() {
+    if (!mounted || _pushOpenSub != null) return;
+    final pushService = context.read<PushNotificationService>();
+    final pending = pushService.consumePendingOpenedNotification();
+    if (pending != null) {
+      _handlePushPayloadTap(pending);
+    }
+    _pushOpenSub = pushService.onNotificationOpened.listen((payload) {
+      if (!mounted) return;
+      _handlePushPayloadTap(payload);
+    });
+  }
+
+  void _handlePushPayloadTap(PushNotificationPayload payload) {
+    final notificationId = payload.notificationId;
+    if (notificationId != null &&
+        !(context.read<AuthProvider>().currentUser?.isAdmin ?? false)) {
+      unawaited(
+        context
+            .read<SocialProvider>()
+            .markNotificationRead(notificationId)
+            .catchError((_) {}),
+      );
+    }
+
+    if (payload.type == 'FriendRequest' ||
+        payload.type == 'FriendRequestApproved') {
+      _openFriendsScreen();
+      return;
+    }
+
+    if (payload.postId != null ||
+        payload.type == 'Like' ||
+        payload.type == 'Comment' ||
+        payload.type == 'Favorite' ||
+        payload.type == 'WeeklyDigest') {
+      setState(() => _selectedIndex = 0);
+      final feed = context.read<FeedProvider>();
+      if (!feed.isLoading) {
+        unawaited(feed.loadInitial());
+      }
+      return;
+    }
+
+    setState(() => _selectedIndex = 3);
+    unawaited(context.read<SocialProvider>().loadNotifications(silent: true));
   }
 
   void _bootstrapUserDataIfNeeded() {
@@ -200,12 +257,14 @@ class _MainShellScreenState extends State<MainShellScreen> {
   }
 
   Future<void> _handleSignOut() async {
+    final pushService = context.read<PushNotificationService>();
     final feed = context.read<FeedProvider>();
     final explore = context.read<ExploreProvider>();
     final chat = context.read<ChatProvider>();
     final social = context.read<SocialProvider>();
     final auth = context.read<AuthProvider>();
 
+    await pushService.unregisterCurrentDevice();
     await auth.logout();
     feed.reset();
     explore.reset();
