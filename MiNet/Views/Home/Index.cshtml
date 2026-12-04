@@ -10,6 +10,10 @@
             {
                 <div class="md:max-w-[580px] mx-auto mb-3 rounded-xl border1 bg-slate-100 text-slate-700 p-3 text-sm font-semibold">@feedOk</div>
             }
+            @if (TempData["FeedError"] is string feedError)
+            {
+                <div class="md:max-w-[580px] mx-auto mb-3 rounded-xl border border-red-100 bg-red-50 text-red-600 p-3 text-sm font-semibold" role="alert">@feedError</div>
+            }
 
             @* language filter pills *@
             @{
@@ -91,80 +95,3 @@
 
 <partial name="Modals/_CreateStory" model="new StoryVM()"/>
 <partial name="Modals/_CreateStatus" model="new PostVM()" />
-<partial name="Home/_PostDeleteConfirmation" />
-
-<script>
-        function openPostDeleteConfirmation(postId) {
-            UIkit.dropdown('.post-options-dropdown').hide();
-            document.getElementById('deleteConfirmationPostId').value = postId;
-            UIkit.modal('#postDeleteDialog').show();
-        }
-
-        document.addEventListener('DOMContentLoaded', function () {
-            document.getElementById('posts-container').addEventListener('click', function () {
-
-                const button = event.target.closest('.like-button, .favorite-button')
-                if (button) {
-                    event.preventDefault();
-
-                    var form = button.closest('form');
-                    var postId = form.querySelector('input[name="postId"]').value;
-                    var postContainer = document.getElementById('post-' + postId);
-
-                    fetch(form.action, {
-                        method: 'POST',
-                        body: new FormData(form),
-                        headers: {}
-                    })
-                        .then(response => response.text())
-                        .then(html => {
-                            postContainer.innerHTML = html;
-                        })
-                        .catch(error => console.error('Error: ', error));
-                }
-            });
-
-            document.getElementById('posts-container').addEventListener('submit', function () {
-                var form = event.target;
-
-                if (form.classList.contains('add-comment-form')) {
-                    event.preventDefault();
-
-                    var postId = form.querySelector('input[name="postId"]').value;
-                    var postContainer = document.getElementById('post-' + postId);
-
-                    fetch(form.action, {
-                        method: 'POST',
-                        body: new FormData(form),
-                        headers: {}
-                    })
-                        .then(response => response.text())
-                        .then(html => {
-                            postContainer.innerHTML = html;
-                        })
-                        .catch(error => console.error('Error: ', error));
-                }
-
-                if (form.classList.contains('remove-comment-form')) {
-                    event.preventDefault();
-
-                    var postId = form.querySelector('input[name="postId"]').value;
-                    var commentId = form.querySelector('input[name="commentId"]').value;
-
-                    var postContainer = document.getElementById('post-' + postId);
-
-                    fetch(form.action, {
-                        method: 'POST',
-                        body: new FormData(form),
-                        headers: {}
-                    })
-                        .then(response => response.text())
-                        .then(html => {
-                            postContainer.innerHTML = html;
-                        })
-                        .catch(error => console.error('Error: ', error));
-
-                }
-            })
-        })
-</script>

@@ -124,18 +124,17 @@
     <!-- Empty State / Placeholder for main view -->
     <div class="hidden md:flex flex-1 flex-col items-center justify-center bg-white">
         <div class="max-w-md text-center p-8">
-            <div class="relative inline-block mb-8">
-                <div class="absolute -inset-4 bg-blue-100 rounded-full blur-2xl opacity-50 animate-pulse"></div>
-                <img src="~/images/icons/message-placeholder.png" alt="Select chat" class="relative w-48 mx-auto -rotate-12 transition-transform hover:rotate-0 duration-500" 
-                     onerror="this.src='https://cdn-icons-png.flaticon.com/512/3141/3141733.png'">
+            <div class="w-20 h-20 mx-auto mb-6 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                <ion-icon name="chatbubbles-outline" class="text-4xl"></ion-icon>
             </div>
-            <h2 class="text-3xl font-extrabold text-gray-900 mb-3 tracking-tight">Your Inbox</h2>
-            <p class="text-gray-500 text-lg leading-relaxed">
+            <h2 class="text-2xl font-bold text-gray-900 mb-3 tracking-tight">Your Inbox</h2>
+            <p class="text-gray-500 text-base leading-relaxed">
                 Send private photos and messages to a friend or group.
             </p>
-            <button class="mt-8 px-8 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-2xl font-bold shadow-lg shadow-blue-200 hover:shadow-xl hover:scale-105 active:scale-95 transition-all">
+            <a asp-controller="Friends" asp-action="Index"
+               class="inline-flex items-center justify-center mt-6 px-6 py-2.5 bg-blue-600 text-white rounded-xl font-semibold transition-colors">
                 Send Message
-            </button>
+            </a>
         </div>
     </div>
 </main>

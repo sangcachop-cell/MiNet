@@ -11,11 +11,10 @@
                 <div class="flex-shrink-0 mr-4">
                     <div class="relative lg:h-28 lg:w-28 w-28 h-28">
                         <div class="relative overflow-hidden rounded-full md:border-[6px] border-gray-100 shrink-0">
-                            <img src="@(string.IsNullOrEmpty(Model.User.ProfilePictureUrl) ?
-                                Url.Content("~/images/avatar/user.png") :
-                                Url.Content("~" + Model.User.ProfilePictureUrl))" />
+                            <img src="@MediaUrlHelper.Avatar(Model.User.ProfilePictureUrl)" />
                         </div>
                     </div>
+                </div>
                 <div class="flex-1">
                     <div class="flex items-center justify-between">
                         <div>
@@ -65,7 +64,7 @@
             </div>
         </div>
         <div class="flex 2xl:gap-12 gap-10 mt-8 max-lg:flex-col" id="js-oversized">
-            <div class="flex-1 xl:space-y-6 space-y-3">
+            <div id="posts-container" class="flex-1 xl:space-y-6 space-y-3">
                 @foreach (var post in Model.Posts)
                 {
                     <partial name="Home/_Post" model="post"
@@ -80,11 +79,11 @@
                 <div class="lg:space-y-4 lg:pb-8 max-lg:grid sm:grid-cols-2 max-lg:gap-6"
                      uk-sticky="media: 1024; end: #js-oversized; offset: 80">
                     <div class="box p-5 px-6">
-                        <div class="flex items-ce justify-between text-black">
+                        <div class="flex items-center justify-between text-black">
 
                             <h3 class="font-bold text-lg">
                                 Friends
-                                <span class="block text-sm text-gray-500 mt-0. font-normal"> @Model.Friends.Count friends </span>
+                                <span class="block text-sm text-gray-500 mt-0.5 font-normal"> @Model.Friends.Count friends </span>
                             </h3>
 
                         </div>
@@ -95,7 +94,7 @@
                                 <div>
                                     <a asp-controller="Users" asp-action="Details" asp-route-userId="@friend.Id">
                                         <div class="relative w-full aspect-square rounded-lg overflow-hidden">
-                                            <img src="@(string.IsNullOrEmpty(friend.ProfilePictureUrl) ? Url.Content("~/images/avatar/user.png") : Url.Content("~/" + friend.ProfilePictureUrl))" class="object-cover w-full h-full inset-0" />
+                                            <img src="@MediaUrlHelper.Avatar(friend.ProfilePictureUrl)" class="object-cover w-full h-full inset-0" />
                                         </div>
 
                                         <div class="mt-2 line-clamp-1">@friend.Name</div>

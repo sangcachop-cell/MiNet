@@ -3,11 +3,11 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>@ViewData["Title"] - MiNet</title>
+    <title>@(string.IsNullOrWhiteSpace(ViewData["Title"]?.ToString()) ? "MiNet" : $"{ViewData["Title"]} - MiNet")</title>
     <link href="~/images/favicon.png" rel="icon" type="image"/>
-    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/style.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/tailwind.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/MiNet.styles.css" asp-append-version="true" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css" />
 </head>
@@ -15,7 +15,7 @@
 
     <div id="wrapper">
 
-        @if (User.Identity.IsAuthenticated)
+        @if (User.Identity?.IsAuthenticated == true)
         {
             @if (User.IsInRole(AppRoles.User))
             {
@@ -26,14 +26,6 @@
             {
                 <partial name="Navigation/_TopBarAdmin" />
             }
-        }
-        <!-- Admin Menu Item (admins only) -->
-        @if (User.IsInRole("admin"))
-        {
-            <a href="@Url.Action("Index", "Admin")" class="nav-link">
-                <ion-icon name="settings-outline"></ion-icon>
-                Admin
-            </a>
         }
         @RenderBody()
     </div>
@@ -76,9 +68,10 @@
         });
     </script>
 
-    @if (User.Identity.IsAuthenticated)
+    @if (User.Identity?.IsAuthenticated == true)
     {
         <partial name="Home/_PostEditModal" />
+        <partial name="Home/_PostDeleteConfirmation" />
     }
 
     @await RenderSectionAsync("Scripts", required: false)

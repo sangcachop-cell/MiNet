@@ -49,10 +49,13 @@
 
             fetch(form.action, { method: 'POST', body: new FormData(form) })
                 .then(function (response) {
-                    if (!response.ok) throw new Error('HTTP ' + response.status);
+                    if (!response.ok || response.redirected) throw new Error('HTTP ' + response.status);
+                    var contentType = response.headers.get('content-type') || '';
+                    if (contentType.toLowerCase().indexOf('text/html') === -1) throw new Error('Unexpected content-type');
                     return response.text();
                 })
                 .then(function (html) {
+                    if (!html || html.indexOf('id="post-' + postId + '"') === -1) throw new Error('Unexpected response payload');
                     // Replace the whole card (not innerHTML) so the post id is not duplicated
                     if (container) container.outerHTML = html;
                     UIkit.modal('#postEditModal').hide();

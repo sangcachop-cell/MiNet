@@ -5,7 +5,7 @@
     var isLocked = Model.LockoutEnd.HasValue && Model.LockoutEnd > System.DateTimeOffset.UtcNow;
 }
 
-<main id="site__main" class="flex-1 overflow-y-auto">
+<main id="site__main" class="flex-1 overflow-y-auto mt-[--m-top]">
     <div class="p-6 bg-gray-50 min-h-screen">
 
         <!-- Success Message -->
@@ -42,9 +42,7 @@
                     <!-- User Info -->
                     <div class="px-6 pb-6">
                         <div class="flex items-end -mt-16 mb-4">
-                            <img src="@(!string.IsNullOrEmpty(Model.ProfilePictureUrl) ?
-                                                                       Url.Content("~/" + Model.ProfilePictureUrl) :
-                                                                       Url.Content("~/images/avatar/user.png"))"
+                            <img src="@MediaUrlHelper.Avatar(Model.ProfilePictureUrl)"
                                  class="w-32 h-32 rounded-full border-4 border-white" />
                             <div class="ml-4 flex-1">
                                 <h2 class="text-2xl font-bold text-gray-900">@Model.Name</h2>
@@ -128,10 +126,14 @@
                         {
                             @foreach (var post in Model.Posts.OrderByDescending(p => p.DateCreated).Take(5))
                             {
+                                var rawContent = post.Content ?? string.Empty;
+                                var contentPreview = string.IsNullOrWhiteSpace(rawContent)
+                                    ? "(No text)"
+                                    : (rawContent.Length > 100 ? rawContent.Substring(0, 100) + "..." : rawContent);
                                 <div class="p-6 hover:bg-gray-50 transition">
                                     <div class="flex justify-between items-start">
                                         <div class="flex-1">
-                                            <p class="text-gray-800">@post.Content.Substring(0, Math.Min(100, post.Content.Length))...</p>
+                                            <p class="text-gray-800">@contentPreview</p>
                                             <div class="flex gap-4 mt-2 text-xs text-gray-500">
                                                 <span>❤️ @(post.Likes?.Count ?? 0)</span>
                                                 <span>💬 @(post.Comments?.Count ?? 0)</span>
@@ -140,7 +142,7 @@
                                         </div>
                                         <a href="@Url.Action("PostDetails", new { postId = post.Id })"
                                            class="text-blue-600 hover:text-blue-800 font-medium ml-4 whitespace-nowrap">
-                                            👁️ Xem
+                                            View
                                         </a>
                                     </div>
                                 </div>

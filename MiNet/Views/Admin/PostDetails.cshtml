@@ -5,7 +5,7 @@
     var reports = ViewBag.Reports as List<MiNet.Data.Models.Report>;
 }
 
-<main id="site__main" class="flex-1 overflow-y-auto">
+<main id="site__main" class="flex-1 overflow-y-auto mt-[--m-top]">
     <div class="p-6 bg-gray-50 min-h-screen">
 
         <!-- Success Message -->
@@ -36,9 +36,7 @@
                     <div class="p-6 border-b border-gray-200">
                         <div class="flex items-start justify-between">
                             <div class="flex items-center flex-1">
-                                <img src="@(!string.IsNullOrEmpty(Model.User.ProfilePictureUrl) ?
-                                                                               Url.Content("~/" + Model.User.ProfilePictureUrl) :
-                                                                               Url.Content("~/images/avatar/user.png"))"
+                                <img src="@MediaUrlHelper.Avatar(Model.User.ProfilePictureUrl)"
                                      class="w-14 h-14 rounded-full mr-4" />
                                 <div>
                                     <a href="@Url.Action("UserDetails", new { userId = Model.User.Id })"
@@ -62,7 +60,7 @@
                         @if (!string.IsNullOrEmpty(Model.ImageUrl))
                         {
                             <div class="mt-6">
-                                <img src="@Url.Content("~/" + Model.ImageUrl)" class="w-full rounded-lg shadow" />
+                                <img src="@MediaUrlHelper.Asset(Model.ImageUrl)" class="w-full rounded-lg shadow" />
                             </div>
                         }
                     </div>
@@ -139,10 +137,8 @@
                             {
                                 <div class="p-4 border-b border-gray-100 hover:bg-gray-50 transition">
                                     <div class="flex items-start">
-                                        <img src="@(!string.IsNullOrEmpty(report.User.ProfilePictureUrl) ?
-                                                                                               Url.Content("~/" + report.User.ProfilePictureUrl) :
-                                                                                               Url.Content("~/images/avatar/user.png"))"
-                                     class="w-8 h-8 rounded-full mr-3 flex-shrink-0" />
+                                        <img src="@MediaUrlHelper.Avatar(report.User.ProfilePictureUrl)"
+                                             class="w-8 h-8 rounded-full mr-3 flex-shrink-0" />
                                 <div class="flex-1 min-w-0">
                                     <a href="@Url.Action("UserDetails", new { userId = report.User.Id })"
                                        class="text-sm font-medium text-gray-900 hover:text-blue-600">

@@ -4,7 +4,7 @@
     ViewData["Title"] = "User Management";
 }
 
-<main id="site__main" class="flex-1 overflow-y-auto">
+<main id="site__main" class="flex-1 overflow-y-auto mt-[--m-top]">
     <div class="p-6 bg-gray-50 min-h-screen">
 
         <div class="mb-8">
@@ -31,10 +31,8 @@
                             <tr class="border-b border-gray-200 hover:bg-gray-50">
                                 <td class="px-6 py-4">
                                     <div class="flex items-center">
-                                        <img src="@(!string.IsNullOrEmpty(user.ProfilePictureUrl) ?
-                                                                                               Url.Content("~/" + user.ProfilePictureUrl) :
-                                                                                               Url.Content("~/images/avatar/user.png"))"
-                                         class="w-10 h-10 rounded-full mr-3" />
+                                        <img src="@MediaUrlHelper.Avatar(user.ProfilePictureUrl)"
+                                             class="w-10 h-10 rounded-full mr-3" />
                                     <div>
                                         <p class="text-sm font-medium text-gray-900">@user.Name</p>
                                         <p class="text-xs text-gray-500">ID: @user.Id</p>

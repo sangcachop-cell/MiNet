@@ -4,7 +4,7 @@
     var topPosts = stats?.TopPosts as List<MiNet.Data.Models.Post>;
 }
 
-<main id="site__main" class="flex-1 overflow-y-auto">
+<main id="site__main" class="flex-1 overflow-y-auto mt-[--m-top]">
     <div class="p-6 bg-gray-50 min-h-screen">
 
         <!-- Header -->
@@ -126,12 +126,10 @@
                                     </td>
                                     <td class="px-6 py-4">
                                         <div class="flex items-center">
-                                            <img src="@(!string.IsNullOrEmpty(post.User.ProfilePictureUrl) ?
-                                                                                                       Url.Content("~/" + post.User.ProfilePictureUrl) :
-                                                                                                       Url.Content("~/images/avatar/user.png"))"
-                                         class="w-8 h-8 rounded-full mr-3" />
-                                    <span class="text-sm font-medium text-gray-900">@post.User.Name</span>
-                                </div>
+                                            <img src="@MediaUrlHelper.Avatar(post.User?.ProfilePictureUrl)"
+                                                 class="w-8 h-8 rounded-full mr-3" />
+                                            <span class="text-sm font-medium text-gray-900">@(post.User?.Name ?? "User")</span>
+                                        </div>
                             </td>
                             <td class="px-6 py-4">
                                 <p class="text-sm text-gray-700 max-w-xs truncate">@post.Content</p>

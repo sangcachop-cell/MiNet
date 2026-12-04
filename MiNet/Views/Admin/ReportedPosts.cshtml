@@ -4,7 +4,7 @@
     ViewData["Title"] = "Reported Posts";
 }
 
-<main id="site__main" class="flex-1 overflow-y-auto">
+<main id="site__main" class="flex-1 overflow-y-auto mt-[--m-top]">
     <div class="p-6 bg-gray-50 min-h-screen">
 
         <!-- Success Message -->
@@ -41,10 +41,8 @@
                         <div class="p-6 border-b border-gray-200">
                             <div class="flex items-start justify-between">
                                 <div class="flex items-center flex-1">
-                                    <img src="@(!string.IsNullOrEmpty(post.User.ProfilePictureUrl) ?
-                                                                                       Url.Content("~/" + post.User.ProfilePictureUrl) :
-                                                                                       Url.Content("~/images/avatar/user.png"))"
-                                 class="w-14 h-14 rounded-full mr-4" />
+                                    <img src="@MediaUrlHelper.Avatar(post.User.ProfilePictureUrl)"
+                                         class="w-14 h-14 rounded-full mr-4" />
                             <div>
                                 <a href="@Url.Action("UserDetails", new { userId = post.User.Id })"
                                    class="font-semibold text-gray-900 hover:text-blue-600">
@@ -72,7 +70,7 @@
                     @if (!string.IsNullOrEmpty(post.ImageUrl))
                             {
                                 <div class="mt-4">
-                                    <img src="@Url.Content("~/" + post.ImageUrl)" class="w-full max-h-96 object-cover rounded-lg shadow" />
+                                    <img src="@MediaUrlHelper.Asset(post.ImageUrl)" class="w-full max-h-96 object-cover rounded-lg shadow" />
                                 </div>
                             }
 
