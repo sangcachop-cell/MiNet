@@ -250,6 +250,29 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
                 }
                 return Task.CompletedTask;
             },
+            OnTokenValidated = async ctx =>
+            {
+                var rawId = ctx.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+                if (!int.TryParse(rawId, out var userId) || userId <= 0)
+                {
+                    ctx.Fail("Invalid user token.");
+                    return;
+                }
+
+                var userManager = ctx.HttpContext.RequestServices.GetRequiredService<UserManager<User>>();
+                var user = await userManager.FindByIdAsync(userId.ToString());
+                if (user == null || user.IsDeleted)
+                {
+                    ctx.Fail("This account is no longer active.");
+                    return;
+                }
+
+                if (await userManager.IsLockedOutAsync(user))
+                {
+                    ctx.Fail("This account is locked.");
+                    return;
+                }
+            },
             OnChallenge = async ctx =>
             {
                 if (ctx.Response.HasStarted)
@@ -387,26 +410,53 @@ if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Home/Error");
 }
+var safeInlineImageExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+{
+    ".jpg", ".jpeg", ".png", ".gif", ".webp"
+};
+
+void ApplyStaticMediaCorsHeaders(HttpContext httpContext)
+{
+    if (allowedCorsOrigins.Length == 0)
+        return;
+
+    // Always vary by Origin so same-origin requests never poison browser CORS caches.
+    httpContext.Response.Headers.Append("Vary", "Origin");
+    var origin = httpContext.Request.Headers.Origin.ToString();
+    var matchedOrigin = allowedCorsOrigins.FirstOrDefault(
+        o => string.Equals(o, origin, StringComparison.OrdinalIgnoreCase));
+    if (matchedOrigin != null)
+    {
+        httpContext.Response.Headers["Access-Control-Allow-Origin"] = matchedOrigin;
+    }
+}
+
 app.UseStaticFiles(new StaticFileOptions
 {
     OnPrepareResponse = ctx =>
     {
         ctx.Context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-        if (ctx.Context.Request.Path.StartsWithSegments("/attachments", StringComparison.OrdinalIgnoreCase))
+        var path = ctx.Context.Request.Path;
+
+        if (path.StartsWithSegments("/attachments", StringComparison.OrdinalIgnoreCase))
         {
-            ctx.Context.Response.Headers["Content-Disposition"] = "attachment";
-        }
-        else if (allowedCorsOrigins.Length > 0 &&
-            ctx.Context.Request.Path.StartsWithSegments("/images", StringComparison.OrdinalIgnoreCase))
-        {
-            var origin = ctx.Context.Request.Headers.Origin.ToString();
-            var matchedOrigin = allowedCorsOrigins.FirstOrDefault(
-                o => string.Equals(o, origin, StringComparison.OrdinalIgnoreCase));
-            if (matchedOrigin != null)
+            var extension = Path.GetExtension(ctx.File.Name);
+            var isInlineChatImage =
+                path.StartsWithSegments("/attachments/chat", StringComparison.OrdinalIgnoreCase) &&
+                safeInlineImageExtensions.Contains(extension);
+
+            if (isInlineChatImage)
             {
-                ctx.Context.Response.Headers["Access-Control-Allow-Origin"] = matchedOrigin;
-                ctx.Context.Response.Headers.Append("Vary", "Origin");
+                ApplyStaticMediaCorsHeaders(ctx.Context);
             }
+            else
+            {
+                ctx.Context.Response.Headers["Content-Disposition"] = "attachment";
+            }
+        }
+        else if (path.StartsWithSegments("/images", StringComparison.OrdinalIgnoreCase))
+        {
+            ApplyStaticMediaCorsHeaders(ctx.Context);
         }
     }
 });

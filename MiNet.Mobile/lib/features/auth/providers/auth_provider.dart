@@ -101,22 +101,28 @@ class AuthProvider extends ChangeNotifier {
       _safeNotify();
     }
 
-    final savedBaseUrl = await _tokenStorage.readBaseUrl();
-    if (savedBaseUrl != null && savedBaseUrl.trim().isNotEmpty) {
-      _apiClient.updateBaseUrl(savedBaseUrl);
-    }
-
     _apiClient.onSessionExpired = handleSessionExpired;
 
-    var accessToken = await _tokenStorage.readAccessToken();
-    if (accessToken == null || accessToken.isEmpty) {
-      final refreshToken = await _tokenStorage.readRefreshToken();
-      if (refreshToken != null && refreshToken.isNotEmpty) {
-        final refreshed = await _apiClient.refreshSessionIfNeeded();
-        if (refreshed) {
-          accessToken = await _tokenStorage.readAccessToken();
+    String? accessToken;
+    try {
+      final savedBaseUrl = await _tokenStorage.readBaseUrl();
+      if (savedBaseUrl != null && savedBaseUrl.trim().isNotEmpty) {
+        _apiClient.updateBaseUrl(savedBaseUrl);
+      }
+
+      accessToken = await _tokenStorage.readAccessToken();
+      if (accessToken == null || accessToken.isEmpty) {
+        final refreshToken = await _tokenStorage.readRefreshToken();
+        if (refreshToken != null && refreshToken.isNotEmpty) {
+          final refreshed = await _apiClient.refreshSessionIfNeeded();
+          if (refreshed) {
+            accessToken = await _tokenStorage.readAccessToken();
+          }
         }
       }
+    } catch (e) {
+      debugPrint('Auth storage initialization failed: $e');
+      accessToken = null;
     }
 
     if (accessToken == null || accessToken.isEmpty) {
@@ -136,7 +142,11 @@ class AuthProvider extends ChangeNotifier {
       await _connectSignalRBestEffort();
     } on ApiException catch (e) {
       if (e.statusCode == 401 || e.statusCode == 403) {
-        await _tokenStorage.clearTokens();
+        try {
+          await _tokenStorage.clearTokens();
+        } catch (clearError) {
+          debugPrint('Token cleanup failed: $clearError');
+        }
       }
       if (_status == AuthStatus.authenticated) return;
       _currentUser = null;

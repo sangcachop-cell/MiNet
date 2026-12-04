@@ -261,9 +261,13 @@ namespace MiNet.Data.Services
             if (distinctIds.Count == 0)
                 return new List<int>();
 
+            var nowUtc = DateTimeOffset.UtcNow;
             return await _context.Users
                 .AsNoTracking()
-                .Where(u => distinctIds.Contains(u.Id) && !u.IsDeleted)
+                .Where(u =>
+                    distinctIds.Contains(u.Id) &&
+                    !u.IsDeleted &&
+                    (u.LockoutEnd == null || u.LockoutEnd <= nowUtc))
                 .Select(u => u.Id)
                 .ToListAsync();
         }

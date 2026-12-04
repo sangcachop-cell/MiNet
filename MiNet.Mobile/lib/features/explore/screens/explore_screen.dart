@@ -6,6 +6,7 @@ import '../../../core/config/app_config.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/date_formatter.dart';
+import '../../../core/widgets/admin_portal_notice.dart';
 import '../../../core/widgets/language_dot.dart';
 import '../models/explore_models.dart';
 import '../providers/explore_provider.dart';
@@ -47,7 +48,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
   }
 
   void _ensureInitialLoad() {
-    if (!mounted) return;
+    if (!mounted || isAdminSession(context)) return;
     final provider = context.read<ExploreProvider>();
     if (provider.explore == null && !provider.isLoadingExplore) {
       provider.loadExplore();
@@ -142,6 +143,13 @@ class _ExploreScreenState extends State<ExploreScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (isAdminSession(context, listen: true)) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Explore')),
+        body: const AdminPortalNotice.fullTab(sectionName: 'Explore'),
+      );
+    }
+
     final theme = Theme.of(context);
 
     return DefaultTabController(

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/admin_portal_notice.dart';
 import '../models/post_models.dart';
 import '../providers/feed_provider.dart';
 import '../widgets/create_post_sheet.dart';
@@ -30,7 +31,7 @@ class _FeedScreenState extends State<FeedScreen> {
     super.initState();
     _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || isAdminSession(context)) return;
       final provider = context.read<FeedProvider>();
       if (!provider.hasLoaded && !provider.isLoading) {
         provider.loadInitial();
@@ -46,7 +47,7 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   void _onScroll() {
-    if (!_scrollController.hasClients) return;
+    if (isAdminSession(context) || !_scrollController.hasClients) return;
     final position = _scrollController.position;
     if (position.pixels >= position.maxScrollExtent - 320) {
       context.read<FeedProvider>().loadMore();
@@ -204,6 +205,16 @@ class _FeedScreenState extends State<FeedScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isAdmin = isAdminSession(context, listen: true);
+    if (isAdmin) {
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Feed'),
+        ),
+        body: const AdminPortalNotice.fullTab(sectionName: 'Feed'),
+      );
+    }
+
     final provider = context.watch<FeedProvider>();
 
     return Scaffold(

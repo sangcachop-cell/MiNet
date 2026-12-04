@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/date_formatter.dart';
+import '../../../core/widgets/admin_portal_notice.dart';
 import '../models/social_models.dart';
 import '../providers/social_provider.dart';
 
@@ -24,7 +25,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || isAdminSession(context)) return;
       final provider = context.read<SocialProvider>();
       if (!provider.hasLoadedNotifications &&
           !provider.isLoadingNotifications) {
@@ -81,6 +82,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (isAdminSession(context, listen: true)) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Notifications')),
+        body: const AdminPortalNotice.fullTab(sectionName: 'Notifications'),
+      );
+    }
+
     final theme = Theme.of(context);
     final provider = context.watch<SocialProvider>();
     final items = provider.notifications;

@@ -30,6 +30,66 @@ class _StubAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+class _ThrowingTokenStorage implements TokenStorage {
+  final bool throwOnBaseUrl;
+  final bool throwOnAccessToken;
+  final bool throwOnRefreshToken;
+
+  _ThrowingTokenStorage({
+    this.throwOnBaseUrl = true,
+    this.throwOnAccessToken = true,
+    this.throwOnRefreshToken = true,
+  });
+
+  Never _fail() => throw Exception('Keystore unavailable');
+
+  @override
+  Future<String?> readBaseUrl() async {
+    if (throwOnBaseUrl) _fail();
+    return null;
+  }
+
+  @override
+  Future<String?> readAccessToken() async {
+    if (throwOnAccessToken) _fail();
+    return null;
+  }
+
+  @override
+  Future<String?> readRefreshToken() async {
+    if (throwOnRefreshToken) _fail();
+    return null;
+  }
+
+  @override
+  Future<void> saveTokens({
+    required String accessToken,
+    required String refreshToken,
+  }) async =>
+      _fail();
+
+  @override
+  Future<void> clearTokens() async => _fail();
+
+  @override
+  Future<void> saveBaseUrl(String url) async => _fail();
+
+  @override
+  Future<void> savePendingPkce({
+    required String verifier,
+    required String state,
+    required DateTime expiresAt,
+  }) async =>
+      _fail();
+
+  @override
+  Future<({String verifier, String state, DateTime expiresAt})?>
+      readPendingPkce() async => _fail();
+
+  @override
+  Future<void> clearPendingPkce() async => _fail();
+}
+
 void main() {
   group('MemoryTokenStorage PKCE persistence', () {
     test('persists, reads, and clears pending PKCE state', () async {
@@ -163,6 +223,67 @@ void main() {
       expect(validError, isFalse);
       expect(authProvider.errorMessage, 'GitHub sign-in was canceled.');
       expect(await storage.readPendingPkce(), isNull);
+    });
+  });
+
+  group('AuthProvider initialize storage fault tolerance', () {
+    test(
+        'falls back to unauthenticated when readBaseUrl and readAccessToken throw',
+        () async {
+      final storage = _ThrowingTokenStorage();
+      final apiClient = ApiClient(tokenStorage: storage);
+      final signalR = SignalRService(
+        tokenStorage: storage,
+        onTokenRefresh: apiClient.refreshSessionIfNeeded,
+      );
+      final authProvider = AuthProvider(
+        repository: AuthRepository(apiClient: apiClient),
+        tokenStorage: storage,
+        apiClient: apiClient,
+        signalRService: signalR,
+      );
+
+      addTearDown(() async {
+        authProvider.dispose();
+        await signalR.dispose();
+      });
+
+      await authProvider.initialize();
+
+      expect(authProvider.status, AuthStatus.unauthenticated);
+      expect(authProvider.currentUser, isNull);
+      expect(authProvider.errorMessage, isNull);
+    });
+
+    test('falls back to unauthenticated when readAccessToken throws alone',
+        () async {
+      final storage = _ThrowingTokenStorage(
+        throwOnBaseUrl: false,
+        throwOnAccessToken: true,
+        throwOnRefreshToken: false,
+      );
+      final apiClient = ApiClient(tokenStorage: storage);
+      final signalR = SignalRService(
+        tokenStorage: storage,
+        onTokenRefresh: apiClient.refreshSessionIfNeeded,
+      );
+      final authProvider = AuthProvider(
+        repository: AuthRepository(apiClient: apiClient),
+        tokenStorage: storage,
+        apiClient: apiClient,
+        signalRService: signalR,
+      );
+
+      addTearDown(() async {
+        authProvider.dispose();
+        await signalR.dispose();
+      });
+
+      await authProvider.initialize();
+
+      expect(authProvider.status, AuthStatus.unauthenticated);
+      expect(authProvider.currentUser, isNull);
+      expect(authProvider.errorMessage, isNull);
     });
   });
 }

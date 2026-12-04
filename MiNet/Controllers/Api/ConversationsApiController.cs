@@ -58,7 +58,7 @@ namespace MiNet.Controllers.Api
             if (!await _chatService.ConversationExistsAsync(id))
                 return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Conversation was not found.");
 
-            if (!await _chatService.IsMemberAsync(id, userId.Value))
+            if (!await _chatService.IsActiveMemberAsync(id, userId.Value))
                 return ApiProblem(StatusCodes.Status403Forbidden, "Forbidden", "You are not a member of this conversation.");
 
             if (skip < 0) skip = 0;
@@ -98,7 +98,7 @@ namespace MiNet.Controllers.Api
                 return ApiProblem(StatusCodes.Status400BadRequest, "Bad Request", "You cannot start a private conversation with yourself.");
 
             var targetUser = await _userManager.FindByIdAsync(request.TargetUserId.ToString());
-            if (targetUser == null || targetUser.IsDeleted)
+            if (targetUser == null || targetUser.IsDeleted || await _userManager.IsLockedOutAsync(targetUser))
                 return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Target user was not found.");
 
             var isTargetAdmin = await _userManager.IsInRoleAsync(targetUser, AppRoles.Admin);
@@ -176,7 +176,7 @@ namespace MiNet.Controllers.Api
             if (!await _chatService.ConversationExistsAsync(id))
                 return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Conversation was not found.");
 
-            if (!await _chatService.IsMemberAsync(id, userId.Value))
+            if (!await _chatService.IsActiveMemberAsync(id, userId.Value))
                 return ApiProblem(StatusCodes.Status403Forbidden, "Forbidden", "You are not a member of this conversation.");
 
             await _chatService.LeaveConversationAsync(userId.Value, id);

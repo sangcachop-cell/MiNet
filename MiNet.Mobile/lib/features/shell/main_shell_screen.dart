@@ -64,15 +64,19 @@ class _MainShellScreenState extends State<MainShellScreen> {
   }
 
   void _handlePushPayloadTap(PushNotificationPayload payload) {
+    final isAdmin = context.read<AuthProvider>().currentUser?.isAdmin ?? false;
     final notificationId = payload.notificationId;
-    if (notificationId != null &&
-        !(context.read<AuthProvider>().currentUser?.isAdmin ?? false)) {
+    if (notificationId != null && !isAdmin) {
       unawaited(
         context
             .read<SocialProvider>()
             .markNotificationRead(notificationId)
             .catchError((_) {}),
       );
+    }
+
+    if (isAdmin) {
+      return;
     }
 
     if (payload.type == 'FriendRequest' ||
@@ -159,6 +163,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
   }
 
   Future<void> _openFriendsScreen() async {
+    if (context.read<AuthProvider>().currentUser?.isAdmin ?? false) {
+      return;
+    }
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => FriendsScreen(
@@ -169,6 +176,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
   }
 
   void _handleNotificationTap(NotificationItem item) {
+    if (context.read<AuthProvider>().currentUser?.isAdmin ?? false) {
+      return;
+    }
     if (item.type == 'FriendRequest' || item.type == 'FriendRequestApproved') {
       _openFriendsScreen();
       return;
@@ -287,21 +297,23 @@ class _MainShellScreenState extends State<MainShellScreen> {
       );
     }
 
-    final suggestedChatMembers = social.friends
-        .map(
-          (friend) => ConversationMember(
-            userId: friend.user.id,
-            name: friend.user.name,
-            profilePictureUrl: friend.user.profilePictureUrl,
-          ),
-        )
-        .toList(growable: false);
+    final suggestedChatMembers = user.isAdmin
+        ? const <ConversationMember>[]
+        : social.friends
+            .map(
+              (friend) => ConversationMember(
+                userId: friend.user.id,
+                name: friend.user.name,
+                profilePictureUrl: friend.user.profilePictureUrl,
+              ),
+            )
+            .toList(growable: false);
 
     final profileLanguages = user.languages
         .map((lang) => MapEntry<String, int>(lang.language, lang.repoCount))
         .toList(growable: false);
 
-    final unreadCount = social.unreadCount;
+    final unreadCount = user.isAdmin ? 0 : social.unreadCount;
 
     return Scaffold(
       body: Column(
@@ -321,7 +333,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   ExploreScreen(
                     isActive: _selectedIndex == 1,
                     onRepoShared: () {
-                      context.read<FeedProvider>().loadInitial();
+                      if (!user.isAdmin) {
+                        context.read<FeedProvider>().loadInitial();
+                      }
                     },
                   ),
                   ConversationsScreen(
@@ -437,7 +451,7 @@ class _AdminNoticeBanner extends StatelessWidget {
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
-                  'Signed in as administrator. Mobile feed and social actions require a standard User account.',
+                  'Signed in as administrator. Manage MiNet via the Web Admin portal; Chat, Profile, and Devices remain available.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurface,
                     height: 1.35,

@@ -8,6 +8,7 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/code_block_parser.dart';
 import '../../../core/utils/date_formatter.dart';
+import '../../../core/widgets/admin_portal_notice.dart';
 import '../../../core/widgets/language_dot.dart';
 import '../../../core/widgets/user_avatar.dart';
 import '../models/social_models.dart';
@@ -70,9 +71,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _loadProfileDetails({bool force = false}) async {
+    final isAdmin = isAdminSession(context);
     final social = context.read<SocialProvider>();
     final tasks = <Future<void>>[];
-    if (force || (!social.hasLoadedPosts && !social.isLoadingPosts)) {
+    if (!isAdmin &&
+        (force || (!social.hasLoadedPosts && !social.isLoadingPosts))) {
       tasks.add(social.loadMyPosts(widget.userId));
     }
     if (force || (!social.hasLoadedDevices && !social.isLoadingDevices)) {
@@ -94,6 +97,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   void _openFriends() {
+    if (isAdminSession(context)) return;
     if (widget.onOpenFriends != null) {
       widget.onOpenFriends!();
       return;
@@ -186,6 +190,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isAdmin = isAdminSession(context, listen: true);
     final social = context.watch<SocialProvider>();
     final devices = social.devices;
     final posts = social.myPosts;
@@ -194,11 +199,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
       appBar: AppBar(
         title: const Text('Profile'),
         actions: [
-          IconButton(
-            tooltip: 'Friends',
-            onPressed: _openFriends,
-            icon: const Icon(Icons.people_outline),
-          ),
+          if (!isAdmin)
+            IconButton(
+              tooltip: 'Friends',
+              onPressed: _openFriends,
+              icon: const Icon(Icons.people_outline),
+            ),
           if (widget.onSignOut != null)
             IconButton(
               tooltip: 'Sign out',
@@ -213,13 +219,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(AppSpacing.lg),
           children: [
-            _buildDeveloperHeaderCard(theme),
+            _buildDeveloperHeaderCard(theme, isAdmin: isAdmin),
             const SizedBox(height: AppSpacing.lg),
             _buildDevicesCard(theme, social, devices),
             const SizedBox(height: AppSpacing.lg),
-            _buildPostsSectionHeader(theme, posts.length),
+            _buildPostsSectionHeader(theme, posts.length, isAdmin: isAdmin),
             const SizedBox(height: AppSpacing.sm),
-            _buildPostsList(theme, social, posts),
+            if (isAdmin)
+              const AdminPortalNotice.card()
+            else
+              _buildPostsList(theme, social, posts),
             if (widget.onSignOut != null) ...[
               const SizedBox(height: AppSpacing.xl),
               OutlinedButton.icon(
@@ -241,7 +250,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _buildDeveloperHeaderCard(ThemeData theme) {
+  Widget _buildDeveloperHeaderCard(ThemeData theme, {bool isAdmin = false}) {
     final gitHubLogin = widget.gitHubLogin?.trim() ?? '';
     final syncedLabel = DateFormatter.formatRelative(widget.gitHubSyncedAt);
     final bioText = widget.bio?.trim() ?? '';
@@ -382,15 +391,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     .toList(),
               ),
             ],
-            const SizedBox(height: AppSpacing.lg),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: _openFriends,
-                icon: const Icon(Icons.people_outline, size: 18),
-                label: const Text('Friends'),
+            if (!isAdmin) ...[
+              const SizedBox(height: AppSpacing.lg),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _openFriends,
+                  icon: const Icon(Icons.people_outline, size: 18),
+                  label: const Text('Friends'),
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -517,11 +528,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _buildPostsSectionHeader(ThemeData theme, int count) {
+  Widget _buildPostsSectionHeader(
+    ThemeData theme,
+    int count, {
+    bool isAdmin = false,
+  }) {
     return Row(
       children: [
         Text(
-          'Posts ($count)',
+          isAdmin ? 'Posts' : 'Posts ($count)',
           style: theme.textTheme.titleSmall
               ?.merge(AppTheme.tabularStyle)
               .copyWith(fontWeight: FontWeight.w600),

@@ -1,17 +1,63 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 import 'package:minet_mobile/app.dart';
 import 'package:minet_mobile/core/network/api_client.dart';
+import 'package:minet_mobile/core/realtime/push_notification_service.dart';
 import 'package:minet_mobile/core/realtime/signalr_service.dart';
 import 'package:minet_mobile/core/storage/token_storage.dart';
 import 'package:minet_mobile/core/theme/app_theme.dart';
 import 'package:minet_mobile/features/auth/providers/auth_provider.dart';
 import 'package:minet_mobile/features/auth/screens/login_screen.dart';
 import 'package:minet_mobile/features/auth/services/auth_repository.dart';
+import 'package:minet_mobile/features/chat/providers/chat_provider.dart';
+import 'package:minet_mobile/features/chat/services/chat_repository.dart';
+import 'package:minet_mobile/features/explore/providers/explore_provider.dart';
+import 'package:minet_mobile/features/explore/services/explore_repository.dart';
 import 'package:minet_mobile/features/feed/models/post_models.dart';
+import 'package:minet_mobile/features/feed/providers/feed_provider.dart';
+import 'package:minet_mobile/features/feed/services/feed_repository.dart';
 import 'package:minet_mobile/features/feed/widgets/post_card.dart';
+import 'package:minet_mobile/features/shell/main_shell_screen.dart';
+import 'package:minet_mobile/features/social/providers/social_provider.dart';
+import 'package:minet_mobile/features/social/screens/profile_screen.dart';
+import 'package:minet_mobile/features/social/services/social_repository.dart';
+
+class _RecordingStubAdapter implements HttpClientAdapter {
+  final Future<ResponseBody> Function(RequestOptions options) handler;
+
+  _RecordingStubAdapter(this.handler);
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (requestStream != null) {
+      await for (final _ in requestStream) {}
+    }
+    return handler(options);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _NoopSignalRService extends SignalRService {
+  _NoopSignalRService({required super.tokenStorage});
+
+  @override
+  Future<void> connect() async {}
+
+  @override
+  Future<void> disconnect() async {}
+}
 
 void main() {
   testWidgets('MiNetApp routes to LoginScreen when no stored token exists',
@@ -129,5 +175,179 @@ void main() {
     await tester.tap(find.byIcon(Icons.favorite_border));
     await tester.pump();
     expect(liked, isTrue);
+  });
+
+  testWidgets(
+      'MainShellScreen skips User-only API calls and renders calm portal notice for Admin',
+      (WidgetTester tester) async {
+    final storage = MemoryTokenStorage();
+    await storage.saveTokens(
+      accessToken: 'admin-access-token',
+      refreshToken: 'admin-refresh-token',
+    );
+
+    final requestedPaths = <String>[];
+    final dio = Dio(BaseOptions(baseUrl: 'http://localhost:5223'));
+    dio.httpClientAdapter = _RecordingStubAdapter((options) async {
+      requestedPaths.add(options.path);
+      if (options.path == '/api/me') {
+        return ResponseBody.fromString(
+          jsonEncode({
+            'id': 99,
+            'name': 'Site Admin',
+            'email': 'admin@gmail.com',
+            'userName': 'admin.admin',
+            'roles': ['Admin'],
+            'languages': [],
+          }),
+          200,
+          headers: {
+            Headers.contentTypeHeader: ['application/json'],
+          },
+        );
+      }
+      if (options.path == '/api/conversations' ||
+          options.path == '/api/devices') {
+        return ResponseBody.fromString(
+          jsonEncode([]),
+          200,
+          headers: {
+            Headers.contentTypeHeader: ['application/json'],
+          },
+        );
+      }
+
+      return ResponseBody.fromString(
+        jsonEncode({
+          'status': 403,
+          'title': 'Forbidden',
+          'detail': 'You do not have permission to access this resource.',
+        }),
+        403,
+        headers: {
+          Headers.contentTypeHeader: ['application/problem+json'],
+        },
+      );
+    });
+
+    final apiClient = ApiClient(tokenStorage: storage, dio: dio);
+    final signalR = _NoopSignalRService(tokenStorage: storage);
+    final socialRepo = SocialRepository(apiClient: apiClient);
+    final pushService = PushNotificationService(
+      registerToken: (_, _, _) async {},
+      unregisterToken: (_) async {},
+      enabled: false,
+    );
+    final authProvider = AuthProvider(
+      repository: AuthRepository(apiClient: apiClient),
+      tokenStorage: storage,
+      apiClient: apiClient,
+      signalRService: signalR,
+    );
+    final feedProvider = FeedProvider(
+      repository: FeedRepository(apiClient: apiClient),
+    );
+    final exploreProvider = ExploreProvider(
+      repository: ExploreRepository(apiClient: apiClient),
+    );
+    final chatProvider = ChatProvider(
+      repository: ChatRepository(apiClient: apiClient),
+      signalR: signalR,
+    );
+    final socialProvider = SocialProvider(
+      repository: socialRepo,
+      signalR: signalR,
+    );
+
+    addTearDown(() async {
+      feedProvider.dispose();
+      exploreProvider.dispose();
+      chatProvider.dispose();
+      socialProvider.dispose();
+      authProvider.dispose();
+      await pushService.dispose();
+      await signalR.dispose();
+    });
+
+    await tester.runAsync(() => authProvider.initialize());
+    expect(authProvider.isAuthenticated, isTrue);
+    expect(authProvider.currentUser?.isAdmin, isTrue);
+    requestedPaths.clear();
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          Provider<PushNotificationService>.value(value: pushService),
+          ChangeNotifierProvider<AuthProvider>.value(value: authProvider),
+          ChangeNotifierProvider<FeedProvider>.value(value: feedProvider),
+          ChangeNotifierProvider<ExploreProvider>.value(value: exploreProvider),
+          ChangeNotifierProvider<ChatProvider>.value(value: chatProvider),
+          ChangeNotifierProvider<SocialProvider>.value(value: socialProvider),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const MainShellScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Feed tab: renders calm admin notice, hides New post, never shows 403 copy or Retry
+    expect(find.textContaining('Web Admin portal'), findsWidgets);
+    expect(find.text('You do not have permission'), findsNothing);
+    expect(find.textContaining('You do not have permission'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+    expect(find.text('New post'), findsNothing);
+    expect(find.byTooltip('New post'), findsNothing);
+
+    // Switch through Explore, Chat, Alerts, and Profile tabs
+    await tester.tap(find.text('Explore'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('You do not have permission'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+
+    await tester.tap(find.text('Chat'));
+    await tester.pumpAndSettle();
+    expect(find.text('No conversations yet'), findsOneWidget);
+    expect(find.textContaining('You do not have permission'), findsNothing);
+
+    await tester.tap(find.text('Alerts'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('You do not have permission'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+
+    await tester.tap(find.text('Profile'));
+    await tester.pumpAndSettle();
+    expect(find.text('Site Admin'), findsOneWidget);
+    expect(find.text('Devices (0)'), findsOneWidget);
+    expect(find.byTooltip('Sign out'), findsOneWidget);
+    expect(find.text('Friends'), findsNothing);
+    expect(find.byTooltip('Friends'), findsNothing);
+    expect(find.textContaining('You do not have permission'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('Sign out'),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(ProfileScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(find.text('Sign out'), findsOneWidget);
+
+    final forbiddenPaths = requestedPaths.where(
+      (path) =>
+          path.startsWith('/api/feed') ||
+          path.startsWith('/api/explore') ||
+          path.startsWith('/api/bookmarks') ||
+          path.startsWith('/api/notifications') ||
+          path.startsWith('/api/friends') ||
+          RegExp(r'^/api/users/\d+/posts').hasMatch(path),
+    );
+    expect(forbiddenPaths, isEmpty);
+    expect(requestedPaths, contains('/api/conversations'));
+    expect(requestedPaths, contains('/api/devices'));
   });
 }
