@@ -202,9 +202,16 @@ namespace MiNet.Controllers
             if (loggedInUser == null)
                 return RedirectToAction("Login");
 
-            loggedInUser.Name = profileVM.FullName;
-            loggedInUser.UserName = profileVM.UserName;
-            loggedInUser.Bio = profileVM.Bio;
+            if (string.IsNullOrWhiteSpace(profileVM?.FullName) || string.IsNullOrWhiteSpace(profileVM?.UserName))
+            {
+                TempData["UserProfileError"] = "Full name and username are required.";
+                TempData["ActiveTab"] = "Profile";
+                return RedirectToAction("Index", "Settings");
+            }
+
+            loggedInUser.Name = profileVM.FullName.Trim();
+            loggedInUser.UserName = profileVM.UserName.Trim();
+            loggedInUser.Bio = profileVM.Bio?.Trim();
 
             var result = await _userManager.UpdateAsync(loggedInUser);
             if (!result.Succeeded)
@@ -214,6 +221,7 @@ namespace MiNet.Controllers
             }
             else
             {
+                await SyncFullNameClaimAsync(loggedInUser);
                 await _signInManager.RefreshSignInAsync(loggedInUser);
             }
 
@@ -413,6 +421,29 @@ namespace MiNet.Controllers
         {
             Response.StatusCode = StatusCodes.Status403Forbidden;
             return View();
+        }
+
+        private async Task<bool> SyncFullNameClaimAsync(User user)
+        {
+            var fullName = user.Name ?? string.Empty;
+            var existingClaims = (await _userManager.GetClaimsAsync(user))
+                .Where(c => c.Type == CustomClaim.FullName)
+                .ToList();
+
+            if (existingClaims.Count == 1 && string.Equals(existingClaims[0].Value, fullName, StringComparison.Ordinal))
+                return false;
+
+            if (existingClaims.Count == 1)
+            {
+                await _userManager.ReplaceClaimAsync(user, existingClaims[0], new Claim(CustomClaim.FullName, fullName));
+                return true;
+            }
+
+            if (existingClaims.Count > 1)
+                await _userManager.RemoveClaimsAsync(user, existingClaims);
+
+            await _userManager.AddClaimAsync(user, new Claim(CustomClaim.FullName, fullName));
+            return true;
         }
 
         private static string? NormalizeExternalProvider(string? provider)

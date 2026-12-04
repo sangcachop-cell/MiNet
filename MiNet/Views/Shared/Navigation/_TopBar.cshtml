@@ -99,6 +99,7 @@
     document.addEventListener("DOMContentLoaded", () => {
         fetch("/Notifications/GetCount", {
             method: 'GET',
+            cache: 'no-store',
             headers: {
                 'Content-Type':'application/json'
             }
@@ -148,7 +149,7 @@
             })
             .then(html => {
                 document.getElementById('notification-dropdown').innerHTML = html;
-                return fetch('/Notifications/GetCount');
+                return fetch('/Notifications/GetCount', { cache: 'no-store' });
             })
             .then(resp => {
                 if (!resp.ok) throw new Error('HTTP ' + resp.status);
