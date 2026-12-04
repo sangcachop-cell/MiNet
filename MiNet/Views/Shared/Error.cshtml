@@ -1,0 +1,37 @@
+@{
+    ViewData["Title"] = "Error";
+    var isAuthenticated = User.Identity?.IsAuthenticated == true;
+    var isAdmin = User.IsInRole(AppRoles.Admin);
+}
+
+<main id="site__main" class="@(User.IsInRole(AppRoles.User) ? "2xl:ml-[--w-side] xl:ml-[--w-side-sm]" : "") @(isAuthenticated ? "mt-[--m-top] min-h-[calc(100vh-var(--m-top))]" : "min-h-screen") p-6 flex items-center justify-center">
+    <div class="bg-white rounded-xl shadow-sm border1 p-8 max-w-md w-full text-center text-black space-y-4">
+        <div class="w-14 h-14 mx-auto rounded-full bg-red-50 text-red-600 flex items-center justify-center">
+            <ion-icon name="alert-circle-outline" class="text-3xl"></ion-icon>
+        </div>
+        <div class="text-2xl font-bold text-black">Something went wrong</div>
+        <p class="text-sm text-gray-600">
+            An unexpected error occurred while processing your request. Please try again later.
+        </p>
+        <div class="pt-2 flex items-center justify-center gap-3">
+            @if (isAdmin)
+            {
+                <a asp-controller="Admin" asp-action="Index" class="button bg-primary text-white px-5 py-2 rounded-lg text-sm font-semibold">
+                    Go to Admin Dashboard
+                </a>
+            }
+            else if (isAuthenticated)
+            {
+                <a asp-controller="Home" asp-action="Index" class="button bg-primary text-white px-5 py-2 rounded-lg text-sm font-semibold">
+                    Back to Home
+                </a>
+            }
+            else
+            {
+                <a asp-controller="Authentication" asp-action="Login" class="button bg-primary text-white px-5 py-2 rounded-lg text-sm font-semibold">
+                    Sign In
+                </a>
+            }
+        </div>
+    </div>
+</main>

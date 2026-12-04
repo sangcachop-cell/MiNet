@@ -23,14 +23,34 @@ namespace MiNet.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> CreateStory(StoryVM storyVM)
         {
-            //get the loggedin User Id
             var loggedInUserId = GetUserId();
             if (loggedInUserId == null) return RedirectToLogin();
 
-            //Check and save the img url
-            var imageUploadPath = await _filesService.UploadImageAsync(storyVM.Image, ImageFileType.StoryImage);
+            if (storyVM?.Image == null || storyVM.Image.Length == 0)
+            {
+                TempData["FeedError"] = "Please select an image for your story.";
+                return RedirectToAction("Index", "Home");
+            }
+
+            string imageUploadPath;
+            try
+            {
+                imageUploadPath = await _filesService.UploadImageAsync(storyVM.Image, ImageFileType.StoryImage);
+            }
+            catch (ArgumentException ex)
+            {
+                TempData["FeedError"] = ex.Message;
+                return RedirectToAction("Index", "Home");
+            }
+
+            if (string.IsNullOrWhiteSpace(imageUploadPath))
+            {
+                TempData["FeedError"] = "Story image upload failed. Please choose a valid image file.";
+                return RedirectToAction("Index", "Home");
+            }
 
             var newStory = new Story
             {
@@ -40,11 +60,9 @@ namespace MiNet.Controllers
                 UserId = loggedInUserId.Value
             };
 
-
-            //Add story to the database
             await _storiesService.CreateStoryAsync(newStory);
 
-            return RedirectToAction("Index","Home");
+            return RedirectToAction("Index", "Home");
         }
     }
 }

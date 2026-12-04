@@ -117,6 +117,7 @@ namespace MiNet.Data.Services
                .Include(n => n.Likes)
                .Include(n => n.Favorites)
                .Include(n => n.Comments).ThenInclude(n => n.User)
+               .Include(n => n.Reports)
                .Include(n => n.RepoShare)
                .FirstOrDefaultAsync(n => n.Id == postId);
 
@@ -135,7 +136,8 @@ namespace MiNet.Data.Services
                 .Include(f => f.Post.RepoShare)
                     .Where(n => n.UserId == loggedInUserId &&
                     !n.Post.IsDeleted &&
-                    n.Post.Reports.Count < 5)
+                    n.Post.Reports.Count < 5 &&
+                    (!n.Post.IsPrivate || n.Post.UserId == loggedInUserId))
                 .OrderByDescending(f => f.DateCreated)
                 .Select(n => n.Post)
                 .ToListAsync();

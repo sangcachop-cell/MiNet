@@ -118,11 +118,12 @@ namespace MiNet.Data.Services
         public async Task LockUserAsync(int userId)
         {
             var user = await _context.Users.FindAsync(userId);
-            if (user != null)
-            {
-                user.LockoutEnd = DateTimeOffset.UtcNow.AddYears(100); // Permanent lock
-                await _context.SaveChangesAsync();
-            }
+            if (user == null) return;
+
+            user.LockoutEnd = DateTimeOffset.UtcNow.AddYears(100); // Permanent lock
+            await _context.SaveChangesAsync();
+
+            await RevokeUserSessionsAndDevicesAsync(user);
         }
 
         public async Task UnlockUserAsync(int userId)
@@ -219,14 +220,40 @@ namespace MiNet.Data.Services
             // to preserve the "User unavailable" context in lists, but we could if needed.
             // For now, let's keep them as the user record still exists.
 
-            // 13. Soft delete the user
+            // 13. Delete user's GitHub languages
+            var userLanguages = await _context.UserLanguages
+                .Where(ul => ul.UserId == userId)
+                .ToListAsync();
+            _context.UserLanguages.RemoveRange(userLanguages);
+
+            // 14. Soft delete the user and clear GitHub linkage
             user.IsDeleted = true;
             user.Name = "User unavailable";
             user.ProfilePictureUrl = null;
             user.Bio = "This account has been deleted.";
+            user.GitHubLogin = null;
+            user.GitHubId = null;
+            user.GitHubSyncedAt = null;
             
             _context.Users.Update(user);
             await _context.SaveChangesAsync();
+
+            await RevokeUserSessionsAndDevicesAsync(user);
+        }
+
+        private async Task RevokeUserSessionsAndDevicesAsync(User user)
+        {
+            await _userManager.UpdateSecurityStampAsync(user);
+
+            var now = DateTime.Now;
+            await _context.RefreshTokens
+                .Where(rt => rt.UserId == user.Id && rt.RevokedAt == null)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(rt => rt.RevokedAt, now));
+
+            await _context.DeviceTokens
+                .Where(dt => dt.UserId == user.Id)
+                .ExecuteDeleteAsync();
         }
 
         // ==================== Analytics ====================

@@ -34,10 +34,15 @@ namespace MiNet.Data.Services
             }
         }
 
-        public async Task<List<Post>> GetUserPosts(int userId)
+        public async Task<List<Post>> GetUserPosts(int userId, int? viewerUserId = null)
         {
-            var allPosts = await _appDbContext.Posts
-                .Where(n => n.UserId == userId && n.Reports.Count < 5 && !n.IsDeleted)
+            var query = _appDbContext.Posts
+                .Where(n => n.UserId == userId && n.Reports.Count < 5 && !n.IsDeleted);
+
+            if (viewerUserId.HasValue && viewerUserId.Value != userId)
+                query = query.Where(n => !n.IsPrivate);
+
+            var allPosts = await query
                 .Include(n => n.User)
                 .Include(n => n.Likes)
                 .Include(n => n.Favorites)

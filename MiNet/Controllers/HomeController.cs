@@ -52,38 +52,71 @@ namespace MiNet.Controllers
 
         public async Task<IActionResult> Details(int postId)
         {
+            var loggedInUserId = GetUserId();
+            if (loggedInUserId == null) return RedirectToLogin();
+
             var post = await _postsService.GetPostByIdAsync(postId);
+            if (post == null || post.IsDeleted || post.Reports.Count >= 5)
+                return NotFound();
+
+            if (post.IsPrivate && post.UserId != loggedInUserId.Value)
+                return Forbid();
+
             return View(post);
         }
 
         [HttpPost]
-        public async Task<IActionResult> CreatePost(PostVM post) 
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> CreatePost(PostVM post)
         {
-            //get the logged in user
             var loggedInUserId = GetUserId();
             if (loggedInUserId == null) return RedirectToLogin();
 
-            //get the upload img url
-            var imageUploadPath = await _filesService.UploadImageAsync(post.Image,ImageFileType.PostImage);
+            var trimmedContent = post.Content?.Trim() ?? string.Empty;
+            var hasImage = post.Image != null && post.Image.Length > 0;
 
-            //create a new post
+            if (string.IsNullOrWhiteSpace(trimmedContent) && !hasImage)
+            {
+                TempData["FeedError"] = "Post content or an image is required.";
+                return RedirectToAction("Index");
+            }
+
+            string? imageUploadPath = null;
+            if (hasImage)
+            {
+                try
+                {
+                    imageUploadPath = await _filesService.UploadImageAsync(post.Image!, ImageFileType.PostImage);
+                }
+                catch (ArgumentException ex)
+                {
+                    TempData["FeedError"] = ex.Message;
+                    return RedirectToAction("Index");
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(trimmedContent) && string.IsNullOrWhiteSpace(imageUploadPath))
+            {
+                TempData["FeedError"] = "Post content or an image is required.";
+                return RedirectToAction("Index");
+            }
+
+            var now = DateTime.Now;
             var newPost = new Post
             {
-                Content = post.Content,
-                DateCreated = DateTime.Now,
-                DateUpdate = DateTime.Now,
-                ImageUrl = imageUploadPath,
+                Content = trimmedContent,
+                DateCreated = now,
+                DateUpdate = now,
+                ImageUrl = string.IsNullOrWhiteSpace(imageUploadPath) ? null : imageUploadPath,
                 NrOfReports = 0,
                 UserId = loggedInUserId.Value
             };
 
-            //add the post to the database
             await _postsService.CreatePostAsync(newPost);
 
-            //find and store the hashtags
-            await _hashtagsService.ProcessHashtagsForNewPostAsync(post.Content);
+            if (!string.IsNullOrWhiteSpace(trimmedContent))
+                await _hashtagsService.ProcessHashtagsForNewPostAsync(trimmedContent);
 
-            //redirect to the index page
             return RedirectToAction("Index");
         }
 
@@ -91,45 +124,69 @@ namespace MiNet.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> TogglePostLike(PostLikeVM postLikeVM)
         {
-            //get the loggedIn user id
             var userId = GetUserId();
-            var userName = GetUserFullName();
+            var userName = GetUserFullName() ?? "Someone";
             if (userId == null) return RedirectToLogin();
+
+            var existingPost = await _postsService.GetPostByIdAsync(postLikeVM.PostId);
+            if (existingPost == null || existingPost.IsDeleted || existingPost.Reports.Count >= 5)
+                return NotFound();
+
+            if (existingPost.IsPrivate && existingPost.UserId != userId.Value)
+                return Forbid();
 
             var result = await _postsService.TogglePostLikeAsync(postLikeVM.PostId, userId.Value);
 
             var post = await _postsService.GetPostByIdAsync(postLikeVM.PostId);
+            if (post == null || post.IsDeleted)
+                return NotFound();
 
-            if (result.SendNotification && userId != post.UserId)
+            if (result.SendNotification && userId.Value != post.UserId)
                 await _notificationsService.AddNewNotificationAsync(post.UserId, NotificationType.Like, userName, postLikeVM.PostId);
 
             return PartialView("Home/_Post", post);
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> TogglePostFavorite(PostFavoriteVM postFavoriteVM)
         {
-            //get the logged in user
             var userId = GetUserId();
-            var userName = GetUserFullName();
+            var userName = GetUserFullName() ?? "Someone";
             if (userId == null) return RedirectToLogin();
+
+            var existingPost = await _postsService.GetPostByIdAsync(postFavoriteVM.PostId);
+            if (existingPost == null || existingPost.IsDeleted || existingPost.Reports.Count >= 5)
+                return NotFound();
+
+            if (existingPost.IsPrivate && existingPost.UserId != userId.Value)
+                return Forbid();
 
             var result = await _postsService.TogglePostFavoriteAsync(postFavoriteVM.PostId, userId.Value);
 
             var post = await _postsService.GetPostByIdAsync(postFavoriteVM.PostId);
+            if (post == null || post.IsDeleted)
+                return NotFound();
 
-            if (result.SendNotification && userId != post.UserId)
+            if (result.SendNotification && userId.Value != post.UserId)
                 await _notificationsService.AddNewNotificationAsync(post.UserId, NotificationType.Favorite, userName, postFavoriteVM.PostId);
 
             return PartialView("Home/_Post", post);
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> TogglePostVisibility(PostVisibilityVM postVisibilityVM)
         {
-            //get the logged in user
             var loggedInUserId = GetUserId();
             if (loggedInUserId == null) return RedirectToLogin();
+
+            var post = await _postsService.GetPostByIdAsync(postVisibilityVM.PostId);
+            if (post == null || post.IsDeleted)
+                return NotFound();
+
+            if (post.UserId != loggedInUserId.Value)
+                return Forbid();
 
             await _postsService.TogglePostVisibilityAsync(postVisibilityVM.PostId, loggedInUserId.Value);
 
@@ -138,40 +195,64 @@ namespace MiNet.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> AddPostComment(PostCommentVM postCommentVM) 
+        public async Task<IActionResult> AddPostComment(PostCommentVM postCommentVM)
         {
-            //get the logged in user
             var userId = GetUserId();
-            var userName = GetUserFullName();
+            var userName = GetUserFullName() ?? "Someone";
             if (userId == null) return RedirectToLogin();
 
-            //create a comment object
+            var existingPost = await _postsService.GetPostByIdAsync(postCommentVM.PostId);
+            if (existingPost == null || existingPost.IsDeleted || existingPost.Reports.Count >= 5)
+                return NotFound();
+
+            if (existingPost.IsPrivate && existingPost.UserId != userId.Value)
+                return Forbid();
+
+            var content = postCommentVM.Content?.Trim();
+            if (string.IsNullOrWhiteSpace(content))
+                return PartialView("Home/_Post", existingPost);
+
+            var now = DateTime.Now;
             var newComment = new Comment()
             {
                 UserId = userId.Value,
                 PostId = postCommentVM.PostId,
-                Content = postCommentVM.Content,
-                DateCreated = DateTime.Now,
-                DateUpdated = DateTime.Now
+                Content = content,
+                DateCreated = now,
+                DateUpdated = now
             };
 
             await _postsService.AddPostCommentAsync(newComment);
 
             var post = await _postsService.GetPostByIdAsync(postCommentVM.PostId);
+            if (post == null || post.IsDeleted)
+                return NotFound();
 
-            if (userId != post.UserId)
+            if (userId.Value != post.UserId)
                 await _notificationsService.AddNewNotificationAsync(post.UserId, NotificationType.Comment, userName, postCommentVM.PostId);
 
             return PartialView("Home/_Post", post);
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> AddPostReport(PostReportVM postReportVM)
         {
             var loggedInUserId = GetUserId();
             if (loggedInUserId == null) return RedirectToLogin();
 
-            await _postsService.ReportPostAsync(postReportVM.PostId, loggedInUserId.Value);
+            var post = await _postsService.GetPostByIdAsync(postReportVM.PostId);
+            if (post == null || post.IsDeleted || post.Reports.Count >= 5)
+                return NotFound();
+
+            if (post.IsPrivate && post.UserId != loggedInUserId.Value)
+                return Forbid();
+
+            if (post.UserId == loggedInUserId.Value)
+                return Forbid();
+
+            if (!await _postsService.HasUserReportedPostAsync(postReportVM.PostId, loggedInUserId.Value))
+                await _postsService.ReportPostAsync(postReportVM.PostId, loggedInUserId.Value);
 
             return RedirectToAction("Index");
         }
@@ -180,10 +261,27 @@ namespace MiNet.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> RemovePostComment(RemoveCommentVM removeCommentVM)
         {
+            var loggedInUserId = GetUserId();
+            if (loggedInUserId == null) return RedirectToLogin();
+
+            var comment = await _postsService.GetCommentByIdAsync(removeCommentVM.CommentId);
+            if (comment == null)
+                return NotFound();
+
+            var post = await _postsService.GetPostByIdAsync(comment.PostId);
+            if (post == null || post.IsDeleted)
+                return NotFound();
+
+            if (comment.UserId != loggedInUserId.Value && post.UserId != loggedInUserId.Value)
+                return Forbid();
+
             await _postsService.RemovePostCommentAsync(removeCommentVM.CommentId);
 
-            var post = await _postsService.GetPostByIdAsync(removeCommentVM.PostId);
-            return PartialView("Home/_Post", post);
+            var updatedPost = await _postsService.GetPostByIdAsync(comment.PostId);
+            if (updatedPost == null || updatedPost.IsDeleted)
+                return NotFound();
+
+            return PartialView("Home/_Post", updatedPost);
         }
 
         [HttpPost]
@@ -200,12 +298,31 @@ namespace MiNet.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> PostRemove(PostRemoveVM postRemoveVM)
         {
+            var loggedInUserId = GetUserId();
+            if (loggedInUserId == null) return RedirectToLogin();
+
+            var post = await _postsService.GetPostByIdAsync(postRemoveVM.PostId);
+            if (post == null || post.IsDeleted)
+                return NotFound();
+
+            if (post.UserId != loggedInUserId.Value)
+                return Forbid();
+
             var postRemoved = await _postsService.RemovePostAsync(postRemoveVM.PostId);
-            await _hashtagsService.ProcessHashtagsForRemovedPostAsync(postRemoved.Content);
+            if (!string.IsNullOrWhiteSpace(postRemoved?.Content))
+                await _hashtagsService.ProcessHashtagsForRemovedPostAsync(postRemoved.Content);
 
             return RedirectToAction("Index");
+        }
+
+        [AllowAnonymous]
+        [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
+        public IActionResult Error()
+        {
+            return View();
         }
     }
 }

@@ -33,6 +33,7 @@ namespace MiNet.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> Login(LoginVM loginVM)
         {
             if (!ModelState.IsValid)
@@ -56,39 +57,26 @@ namespace MiNet.Controllers
             if (await _userManager.IsLockedOutAsync(existingUser))
             {
                 var lockoutEnd = await _userManager.GetLockoutEndDateAsync(existingUser);
-                if (lockoutEnd.HasValue)
-                {
-                    // Admin-locked accounts have lockout far in the future (100 years)
-                    var timeUntilUnlock = lockoutEnd.Value - DateTimeOffset.UtcNow;
-                    if (timeUntilUnlock.TotalDays > 365)
-                    {
-                        // Admin locked
-                        TempData["LoginError"] = "Your account has been locked by an administrator. Please contact support for assistance.";
-                        TempData["LoginErrorType"] = "admin-locked";
-                    }
-                    else
-                    {
-                        // Auto-lockout from failed attempts
-                        TempData["LoginError"] = "Your account has been temporarily locked due to multiple failed login attempts.";
-                        TempData["LoginErrorType"] = "auto-locked";
-                        TempData["LockoutEnd"] = lockoutEnd.Value.ToUniversalTime().ToString("o");
-                    }
-                }
+                SetLockoutTempData(lockoutEnd);
                 return View(loginVM);
             }
 
-            var existingUserClaims = await _userManager.GetClaimsAsync(existingUser);
-            if (!existingUserClaims.Any(c => c.Type == CustomClaim.FullName))
-                await _userManager.AddClaimAsync(existingUser, new Claim(CustomClaim.FullName, existingUser.Name));
-
-            var result = await _signInManager.PasswordSignInAsync(existingUser.UserName, loginVM.Password, false, true);
+            var userName = existingUser.UserName ?? existingUser.Email ?? string.Empty;
+            var result = await _signInManager.PasswordSignInAsync(userName, loginVM.Password, false, true);
 
             if (result.Succeeded)
             {
-                if (User.IsInRole(AppRoles.Admin))
+                var existingUserClaims = await _userManager.GetClaimsAsync(existingUser);
+                if (!existingUserClaims.Any(c => c.Type == CustomClaim.FullName))
+                {
+                    await _userManager.AddClaimAsync(existingUser, new Claim(CustomClaim.FullName, existingUser.Name ?? string.Empty));
+                    await _signInManager.RefreshSignInAsync(existingUser);
+                }
+
+                if (await _userManager.IsInRoleAsync(existingUser, AppRoles.Admin))
                     return RedirectToAction("Index", "Admin");
-                else
-                    return RedirectToAction("Index", "Home");
+
+                return RedirectToAction("Index", "Home");
             }
 
             if (result.IsLockedOut)
@@ -117,6 +105,7 @@ namespace MiNet.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> Register(RegisterVM registerVM)
         {
             if (!ModelState.IsValid)
@@ -157,6 +146,8 @@ namespace MiNet.Controllers
         }
 
         [HttpPost]
+        [Authorize]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> UpdatePassword(UpdatePasswordVM updatePasswordVM)
         {
             if (updatePasswordVM.NewPassword != updatePasswordVM.ConfirmPassword)
@@ -168,7 +159,12 @@ namespace MiNet.Controllers
             }
 
             var loggedInUser = await _userManager.GetUserAsync(User);
-            var isCurrentPasswordValid = await _userManager.CheckPasswordAsync(loggedInUser, updatePasswordVM.CurrentPassword);
+            if (loggedInUser == null)
+                return RedirectToAction("Login");
+
+            var currentPassword = updatePasswordVM.CurrentPassword ?? string.Empty;
+            var newPassword = updatePasswordVM.NewPassword ?? string.Empty;
+            var isCurrentPasswordValid = await _userManager.CheckPasswordAsync(loggedInUser, currentPassword);
 
             if (!isCurrentPasswordValid)
             {
@@ -177,7 +173,7 @@ namespace MiNet.Controllers
                 return RedirectToAction("Index", "Settings");
             }
 
-            var result = await _userManager.ChangePasswordAsync(loggedInUser, updatePasswordVM.CurrentPassword, updatePasswordVM.NewPassword);
+            var result = await _userManager.ChangePasswordAsync(loggedInUser, currentPassword, newPassword);
 
             if (result.Succeeded)
             {
@@ -185,11 +181,21 @@ namespace MiNet.Controllers
                 TempData["ActiveTab"] = "Password";
                 await _signInManager.RefreshSignInAsync(loggedInUser);
             }
+            else
+            {
+                var errorMessage = string.Join(" ", result.Errors.Select(e => e.Description));
+                TempData["PasswordError"] = string.IsNullOrWhiteSpace(errorMessage)
+                    ? "Password could not be updated."
+                    : errorMessage;
+                TempData["ActiveTab"] = "Password";
+            }
 
             return RedirectToAction("Index", "Settings");
         }
 
         [HttpPost]
+        [Authorize]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> UpdateProfile(UpdateProfileVM profileVM)
         {
             var loggedInUser = await _userManager.GetUserAsync(User);
@@ -206,56 +212,240 @@ namespace MiNet.Controllers
                 TempData["UserProfileError"] = "User profile could not be updated";
                 TempData["ActiveTab"] = "Profile";
             }
+            else
+            {
+                await _signInManager.RefreshSignInAsync(loggedInUser);
+            }
 
-            await _signInManager.RefreshSignInAsync(loggedInUser);
             return RedirectToAction("Index", "Settings");
         }
 
         public IActionResult ExternalLogin(string provider)
         {
+            var normalizedProvider = NormalizeExternalProvider(provider);
+            if (normalizedProvider == null)
+                return RedirectToAction("Login");
+
             var redirectUrl = Url.Action("ExternalLoginCallback", "Authentication");
-            var properties = _signInManager.ConfigureExternalAuthenticationProperties(provider, redirectUrl);
-            return Challenge(properties, provider);
+            var properties = _signInManager.ConfigureExternalAuthenticationProperties(normalizedProvider, redirectUrl);
+            return Challenge(properties, normalizedProvider);
         }
 
         public async Task<IActionResult> ExternalLoginCallback()
         {
-            var info = await HttpContext.AuthenticateAsync(IdentityConstants.ExternalScheme);
-            if (info == null)
-                return RedirectToAction("Login");
-
-            var email = info.Principal.FindFirstValue(ClaimTypes.Email);
-            var user = await _userManager.FindByEmailAsync(email);
-
-            if (user == null)
+            try
             {
-                var newUser = new User()
+                var info = await HttpContext.AuthenticateAsync(IdentityConstants.ExternalScheme);
+                if (info?.Succeeded != true || info.Principal == null)
                 {
-                    Email = email,
-                    UserName = email,
-                    Name = info.Principal.FindFirstValue(ClaimTypes.Name),
-                    EmailConfirmed = true
-                };
-                var result = await _userManager.CreateAsync(newUser);
-                if (result.Succeeded)
-                {
-                    await _userManager.AddToRoleAsync(newUser, AppRoles.User);
-                    await _userManager.AddClaimAsync(newUser, new Claim(CustomClaim.FullName, newUser.Name));
-                    await _signInManager.SignInAsync(newUser, isPersistent: false);
-
-                    return RedirectToAction("Index", "Home");
+                    TempData["LoginError"] = "External authentication failed. Please try again.";
+                    return RedirectToAction("Login");
                 }
-            }
 
-            await _signInManager.SignInAsync(user, isPersistent: false);
-            return RedirectToAction("Index", "Home");
+                string? rawProvider = null;
+                info.Properties?.Items?.TryGetValue("LoginProvider", out rawProvider);
+                rawProvider ??= info.Principal.Identity?.AuthenticationType;
+
+                var provider = NormalizeExternalProvider(rawProvider);
+                var providerKey = info.Principal.FindFirstValue(ClaimTypes.NameIdentifier)?.Trim();
+                if (provider == null || string.IsNullOrWhiteSpace(providerKey))
+                {
+                    TempData["LoginError"] = "External login provider information was invalid.";
+                    return RedirectToAction("Login");
+                }
+
+                // 1. Primary lookup via ASP.NET Core Identity UserLogins
+                var user = await _userManager.FindByLoginAsync(provider, providerKey);
+
+                if (user == null)
+                {
+                    // 2. Fallback lookup only by verified email
+                    var email = string.Equals(provider, "GitHub", StringComparison.Ordinal)
+                        ? info.Principal.FindFirstValue("urn:github:verified_email")?.Trim()
+                        : info.Principal.FindFirstValue(ClaimTypes.Email)?.Trim();
+
+                    if (string.IsNullOrWhiteSpace(email))
+                    {
+                        TempData["LoginError"] = string.Equals(provider, "GitHub", StringComparison.Ordinal)
+                            ? "A verified primary email on your GitHub account is required to sign in."
+                            : "Your external account did not provide a verified email address.";
+                        return RedirectToAction("Login");
+                    }
+
+                    var existingByEmail = await _userManager.FindByEmailAsync(email);
+                    if (existingByEmail != null)
+                    {
+                        if (existingByEmail.IsDeleted)
+                        {
+                            TempData["LoginError"] = "Your account has been suspended. Please contact support for assistance.";
+                            return RedirectToAction("Login");
+                        }
+
+                        if (await _userManager.IsLockedOutAsync(existingByEmail))
+                        {
+                            SetLockoutTempData(await _userManager.GetLockoutEndDateAsync(existingByEmail));
+                            return RedirectToAction("Login");
+                        }
+
+                        if (await _userManager.IsInRoleAsync(existingByEmail, AppRoles.Admin) || !existingByEmail.EmailConfirmed)
+                        {
+                            TempData["LoginError"] = "Automatic external login linking is not permitted for this account. Please sign in with your email and password.";
+                            return RedirectToAction("Login");
+                        }
+
+                        var existingLogins = await _userManager.GetLoginsAsync(existingByEmail);
+                        if (existingLogins.Any(l => string.Equals(l.LoginProvider, provider, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            TempData["LoginError"] = $"This account is already linked to another {provider} login. Please sign in with your email and password.";
+                            return RedirectToAction("Login");
+                        }
+
+                        var addLoginResult = await _userManager.AddLoginAsync(
+                            existingByEmail,
+                            new UserLoginInfo(provider, providerKey, provider));
+                        if (!addLoginResult.Succeeded)
+                        {
+                            TempData["LoginError"] = "Could not link your external account. Please try signing in with your email and password.";
+                            return RedirectToAction("Login");
+                        }
+
+                        user = existingByEmail;
+                    }
+                    else
+                    {
+                        var rawName = string.Equals(provider, "GitHub", StringComparison.Ordinal)
+                            ? (info.Principal.FindFirstValue("urn:github:name") ?? info.Principal.FindFirstValue(ClaimTypes.Name))
+                            : info.Principal.FindFirstValue(ClaimTypes.Name);
+
+                        var displayName = !string.IsNullOrWhiteSpace(rawName)
+                            ? rawName.Trim()
+                            : email.Split('@')[0];
+
+                        if (string.IsNullOrWhiteSpace(displayName))
+                            displayName = "MiNet User";
+
+                        var newUser = new User
+                        {
+                            Email = email,
+                            UserName = email,
+                            Name = displayName,
+                            EmailConfirmed = true
+                        };
+
+                        var createResult = await _userManager.CreateAsync(newUser);
+                        if (!createResult.Succeeded)
+                        {
+                            TempData["LoginError"] = "Could not create your account from external login. Please try again.";
+                            return RedirectToAction("Login");
+                        }
+
+                        var roleResult = await _userManager.AddToRoleAsync(newUser, AppRoles.User);
+                        if (!roleResult.Succeeded)
+                        {
+                            await _userManager.DeleteAsync(newUser);
+                            TempData["LoginError"] = "Could not complete account registration. Please try again.";
+                            return RedirectToAction("Login");
+                        }
+
+                        var claimResult = await _userManager.AddClaimAsync(newUser, new Claim(CustomClaim.FullName, newUser.Name));
+                        if (!claimResult.Succeeded)
+                        {
+                            await _userManager.DeleteAsync(newUser);
+                            TempData["LoginError"] = "Could not complete account registration. Please try again.";
+                            return RedirectToAction("Login");
+                        }
+
+                        var loginResult = await _userManager.AddLoginAsync(
+                            newUser,
+                            new UserLoginInfo(provider, providerKey, provider));
+                        if (!loginResult.Succeeded)
+                        {
+                            await _userManager.DeleteAsync(newUser);
+                            TempData["LoginError"] = "Could not complete account registration. Please try again.";
+                            return RedirectToAction("Login");
+                        }
+
+                        user = newUser;
+                    }
+                }
+
+                if (user.IsDeleted)
+                {
+                    TempData["LoginError"] = "Your account has been suspended. Please contact support for assistance.";
+                    return RedirectToAction("Login");
+                }
+
+                if (await _userManager.IsLockedOutAsync(user))
+                {
+                    SetLockoutTempData(await _userManager.GetLockoutEndDateAsync(user));
+                    return RedirectToAction("Login");
+                }
+
+                var userClaims = await _userManager.GetClaimsAsync(user);
+                if (!userClaims.Any(c => c.Type == CustomClaim.FullName))
+                    await _userManager.AddClaimAsync(user, new Claim(CustomClaim.FullName, user.Name ?? string.Empty));
+
+                await _signInManager.SignInAsync(user, isPersistent: false);
+
+                if (await _userManager.IsInRoleAsync(user, AppRoles.Admin))
+                    return RedirectToAction("Index", "Admin");
+
+                return RedirectToAction("Index", "Home");
+            }
+            finally
+            {
+                await HttpContext.SignOutAsync(IdentityConstants.ExternalScheme);
+            }
         }
 
+        [HttpPost]
         [Authorize]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> Logout()
         {
             await _signInManager.SignOutAsync();
             return RedirectToAction("Login");
+        }
+
+        [HttpGet]
+        [AllowAnonymous]
+        public IActionResult AccessDenied()
+        {
+            Response.StatusCode = StatusCodes.Status403Forbidden;
+            return View();
+        }
+
+        private static string? NormalizeExternalProvider(string? provider)
+        {
+            if (string.Equals(provider, "Google", StringComparison.OrdinalIgnoreCase))
+                return "Google";
+            if (string.Equals(provider, "GitHub", StringComparison.OrdinalIgnoreCase))
+                return "GitHub";
+            return null;
+        }
+
+        private void SetLockoutTempData(DateTimeOffset? lockoutEnd)
+        {
+            if (lockoutEnd.HasValue)
+            {
+                // Admin-locked accounts have lockout far in the future (100 years)
+                var timeUntilUnlock = lockoutEnd.Value - DateTimeOffset.UtcNow;
+                if (timeUntilUnlock.TotalDays > 365)
+                {
+                    TempData["LoginError"] = "Your account has been locked by an administrator. Please contact support for assistance.";
+                    TempData["LoginErrorType"] = "admin-locked";
+                }
+                else
+                {
+                    TempData["LoginError"] = "Your account has been temporarily locked due to multiple failed login attempts.";
+                    TempData["LoginErrorType"] = "auto-locked";
+                    TempData["LockoutEnd"] = lockoutEnd.Value.ToUniversalTime().ToString("o");
+                }
+            }
+            else
+            {
+                TempData["LoginError"] = "Your account is currently locked. Please contact support for assistance.";
+            }
         }
     }
 }

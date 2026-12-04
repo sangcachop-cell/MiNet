@@ -61,6 +61,7 @@ namespace MiNet.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> ApproveReport(int postId)
         {
             await _adminService.ApproveReportAsync(postId);
@@ -69,6 +70,7 @@ namespace MiNet.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> RejectReport(int postId)
         {
             await _adminService.RejectReportAsync(postId);
@@ -101,13 +103,18 @@ namespace MiNet.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> LockUser(int userId)
         {
+            var blockedResult = await ValidateUserMutationTargetAsync(userId);
+            if (blockedResult != null) return blockedResult;
+
             await _adminService.LockUserAsync(userId);
             return RedirectToAction("UserDetails", new { userId });
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> UnlockUser(int userId)
         {
             await _adminService.UnlockUserAsync(userId);
@@ -115,11 +122,33 @@ namespace MiNet.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteUser(int userId)
         {
+            var blockedResult = await ValidateUserMutationTargetAsync(userId);
+            if (blockedResult != null) return blockedResult;
+
             await _adminService.DeleteUserAsync(userId);
             TempData["SuccessMessage"] = "✓ User account and all associated data has been permanently deleted.";
             return RedirectToAction("Users");
+        }
+
+        private async Task<IActionResult?> ValidateUserMutationTargetAsync(int targetUserId)
+        {
+            if (!int.TryParse(_userManager.GetUserId(User), out var currentAdminId))
+                return Forbid();
+
+            if (currentAdminId == targetUserId)
+                return Forbid();
+
+            var targetUser = await _userManager.FindByIdAsync(targetUserId.ToString());
+            if (targetUser == null)
+                return NotFound();
+
+            if (await _userManager.IsInRoleAsync(targetUser, AppRoles.Admin))
+                return Forbid();
+
+            return null;
         }
 
         // ==================== Analytics ====================

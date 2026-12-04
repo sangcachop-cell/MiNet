@@ -82,12 +82,11 @@
                             </div>
                         </a>
                         <hr />
-                        <a asp-controller="Authentication" asp-action="Logout">
-                            <div class="flex items-center gap-2.5 hover:bg-secondery p-2 px-2.5 rounded-md">
+                        <form asp-controller="Authentication" asp-action="Logout" method="post" class="m-0">
+                            <button type="submit" class="w-full text-left flex items-center gap-2.5 hover:bg-secondery p-2 px-2.5 rounded-md cursor-pointer bg-transparent" style="border:0;">
                                 <ion-icon name="exit-outline" class="text-lg"></ion-icon> Log Out
-
-                            </div>
-                        </a>
+                            </button>
+                        </form>
                     </nav>
                 </div>
             </div>
@@ -135,17 +134,31 @@
             .catch((err) => console.warn("Notification hub error: ", err));
     })
     function setNotificationAsRead(notificationId) {
-        console.log('Mark as read => notification => ', notificationId);
+        const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
 
         fetch(`/Notifications/SetNotificationAsRead?notificationId=${notificationId}`, {
             method: 'POST',
             headers: {
-                'Content-Type': 'application/json'
+                'RequestVerificationToken': token
             }
         })
-            .then(resp => resp.text())
+            .then(resp => {
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                return resp.text();
+            })
             .then(html => {
                 document.getElementById('notification-dropdown').innerHTML = html;
+                return fetch('/Notifications/GetCount');
             })
+            .then(resp => {
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                return resp.json();
+            })
+            .then(count => {
+                document.getElementById('notificationsCount').innerHTML = count;
+            })
+            .catch(error => {
+                console.error("Error marking notification as read: ", error);
+            });
     }
 </script>

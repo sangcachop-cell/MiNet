@@ -12,7 +12,7 @@ namespace MiNet.Data.Services
     {
         Task<User> GetUser(int loggedInUserId);
         Task UpdateUserProfilePicture(int loggedInUserId, string profilePictureUrl);
-        Task<List<Post>> GetUserPosts(int userId);
+        Task<List<Post>> GetUserPosts(int userId, int? viewerUserId = null);
 
         /// <summary>Languages found in the user's GitHub repos (empty when not linked).</summary>
         Task<List<UserLanguage>> GetUserLanguagesAsync(int userId);

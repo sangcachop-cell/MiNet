@@ -1,8 +1,12 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Logging;
 using MiNet.Controllers.Base;
+using MiNet.Data.Helpers.Constants;
+using MiNet.Data.Hubs;
 using MiNet.Data.Models;
 using MiNet.Data.Services;
 using MiNet.ViewModels.Chat;
@@ -19,13 +23,26 @@ namespace MiNet.Controllers
         private readonly IFilesService _filesService;
         private readonly IUsersService _usersService;
         private readonly UserManager<User> _userManager;
+        private readonly IHubContext<ChatHub> _hubContext;
+        private readonly IChatConnectionTracker _connectionTracker;
+        private readonly ILogger<ChatController> _logger;
 
-        public ChatController(IChatService chatService, IFilesService filesService, IUsersService usersService, UserManager<User> userManager)
+        public ChatController(
+            IChatService chatService,
+            IFilesService filesService,
+            IUsersService usersService,
+            UserManager<User> userManager,
+            IHubContext<ChatHub> hubContext,
+            IChatConnectionTracker connectionTracker,
+            ILogger<ChatController> logger)
         {
             _chatService = chatService;
             _filesService = filesService;
             _usersService = usersService;
             _userManager = userManager;
+            _hubContext = hubContext;
+            _connectionTracker = connectionTracker;
+            _logger = logger;
         }
 
         public async Task<IActionResult> Index()
@@ -63,57 +80,97 @@ namespace MiNet.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> StartPrivateChat(int targetUserId)
         {
             var userId = GetUserId();
             if (!userId.HasValue) return RedirectToLogin();
 
-            // Protection: Users cannot message Admins
-            var targetUser = await _userManager.FindByIdAsync(targetUserId.ToString());
-            if (targetUser == null) return NotFound();
+            if (targetUserId <= 0 || targetUserId == userId.Value)
+                return BadRequest();
 
-            var isTargetAdmin = await _userManager.IsInRoleAsync(targetUser, "Admin");
-            var isCurrentAdmin = User.IsInRole("Admin");
+            // Protection: Users cannot message Admins or deleted/locked users
+            var targetUser = await _userManager.FindByIdAsync(targetUserId.ToString());
+            if (targetUser == null || targetUser.IsDeleted || await _userManager.IsLockedOutAsync(targetUser))
+                return NotFound();
+
+            var isTargetAdmin = await _userManager.IsInRoleAsync(targetUser, AppRoles.Admin);
+            var isCurrentAdmin = User.IsInRole(AppRoles.Admin);
 
             if (isTargetAdmin && !isCurrentAdmin)
             {
                 return Forbid(); // Regular users can't message admins
             }
 
-            // Check if existing
-            var existing = await _chatService.GetPrivateConversationAsync(userId.Value, targetUserId);
-            if (existing != null)
-                return RedirectToAction("Message", new { id = existing.Id });
-
-            // Create new
-            var memberIds = new List<int> { userId.Value, targetUserId };
-            var conversation = await _chatService.CreateConversationAsync(memberIds);
-
+            var (conversation, _) = await _chatService.GetOrCreatePrivateConversationAsync(userId.Value, targetUserId);
             return RedirectToAction("Message", new { id = conversation.Id });
         }
 
         [HttpPost]
-        public async Task<IActionResult> CreateGroup(string title, int[] memberIds)
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> CreateGroup(string title, int[]? memberIds)
         {
             var userId = GetUserId();
             if (!userId.HasValue) return RedirectToLogin();
 
-            var allMemberIds = memberIds.ToList();
+            var trimmedTitle = title?.Trim();
+            if (string.IsNullOrWhiteSpace(trimmedTitle))
+                return BadRequest("Group title is required.");
+
+            if (memberIds == null || memberIds.Length == 0 || memberIds.Any(id => id <= 0))
+                return BadRequest("Valid group members are required.");
+
+            var allMemberIds = memberIds.Distinct().ToList();
             if (!allMemberIds.Contains(userId.Value))
                 allMemberIds.Add(userId.Value);
 
-            var conversation = await _chatService.CreateConversationAsync(allMemberIds, title);
+            if (allMemberIds.Count < 2)
+                return BadRequest("A group conversation requires at least 2 distinct members.");
+
+            var targetMemberIds = allMemberIds.Where(id => id != userId.Value).ToList();
+            var existingActiveIds = await _chatService.GetExistingActiveUserIdsAsync(targetMemberIds);
+            var activeSet = existingActiveIds.ToHashSet();
+            if (targetMemberIds.Any(id => !activeSet.Contains(id)))
+                return NotFound();
+
+            var isCurrentAdmin = User.IsInRole(AppRoles.Admin);
+            foreach (var memberId in targetMemberIds)
+            {
+                var member = await _userManager.FindByIdAsync(memberId.ToString());
+                if (member == null || member.IsDeleted || await _userManager.IsLockedOutAsync(member))
+                    return NotFound();
+
+                if (!isCurrentAdmin && await _userManager.IsInRoleAsync(member, AppRoles.Admin))
+                    return Forbid();
+            }
+
+            var conversation = await _chatService.CreateConversationAsync(allMemberIds, trimmedTitle);
 
             return RedirectToAction("Message", new { id = conversation.Id });
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> Leave(int id)
         {
             var userId = GetUserId();
             if (!userId.HasValue) return RedirectToLogin();
 
+            if (!await _chatService.ConversationExistsAsync(id))
+                return NotFound();
+
+            if (!await _chatService.IsMemberAsync(id, userId.Value))
+                return Forbid();
+
             await _chatService.LeaveConversationAsync(userId.Value, id);
+
+            // Evict all active SignalR connections of the leaving user from the conversation group
+            var groupName = $"Conversation_{id}";
+            foreach (var connId in _connectionTracker.GetConnections(userId.Value))
+            {
+                await _hubContext.Groups.RemoveFromGroupAsync(connId, groupName);
+            }
+
             return RedirectToAction("Index");
         }
 
@@ -139,7 +196,8 @@ namespace MiNet.Controllers
             }
             catch (System.Exception ex)
             {
-                return StatusCode(500, $"Internal server error: {ex.Message}");
+                _logger.LogError(ex, "Error uploading chat attachment.");
+                return StatusCode(500, "An internal error occurred while uploading the file.");
             }
         }
     }

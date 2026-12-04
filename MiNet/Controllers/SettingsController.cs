@@ -152,12 +152,39 @@ namespace MiNet.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> UpdateProfilePicture(UpdateProfilePictureVM profilePictureVM)
         {
             var loggedInUserId = GetUserId();
             if (loggedInUserId == null) return RedirectToLogin();
 
-            var uploadedProfilePictureUrl = await _filesService.UploadImageAsync(profilePictureVM.ProfilePictureImage, Data.Helpers.Enums.ImageFileType.ProfilePicture);
+            if (profilePictureVM?.ProfilePictureImage == null || profilePictureVM.ProfilePictureImage.Length == 0)
+            {
+                TempData["UserProfileError"] = "Please select a profile picture image to upload.";
+                TempData["ActiveTab"] = "Profile";
+                return RedirectToAction("Index");
+            }
+
+            string uploadedProfilePictureUrl;
+            try
+            {
+                uploadedProfilePictureUrl = await _filesService.UploadImageAsync(
+                    profilePictureVM.ProfilePictureImage,
+                    Data.Helpers.Enums.ImageFileType.ProfilePicture);
+            }
+            catch (ArgumentException ex)
+            {
+                TempData["UserProfileError"] = ex.Message;
+                TempData["ActiveTab"] = "Profile";
+                return RedirectToAction("Index");
+            }
+
+            if (string.IsNullOrWhiteSpace(uploadedProfilePictureUrl))
+            {
+                TempData["UserProfileError"] = "Profile picture upload failed. Please choose a valid image file.";
+                TempData["ActiveTab"] = "Profile";
+                return RedirectToAction("Index");
+            }
 
             await _usersService.UpdateUserProfilePicture(loggedInUserId.Value, uploadedProfilePictureUrl);
 

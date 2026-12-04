@@ -13,6 +13,14 @@ namespace MiNet.Data.Services
     public class FilesService : IFilesService
     {
         private const long MaxFileSizeBytes = 10 * 1024 * 1024;
+        private readonly string _webRootPath;
+
+        public FilesService(string? webRootPath = null)
+        {
+            _webRootPath = !string.IsNullOrWhiteSpace(webRootPath)
+                ? webRootPath
+                : Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
+        }
 
         // Images rendered inline by the site: keep this list tight so nothing executable
         // (svg with script, html, swf...) can be served from wwwroot.
@@ -75,7 +83,7 @@ namespace MiNet.Data.Services
                 throw new ArgumentException(errorMessage);
         }
 
-        private static async Task<string> SaveAsync(IFormFile file, string subFolder)
+        private async Task<string> SaveAsync(IFormFile file, string subFolder)
         {
             if (string.IsNullOrWhiteSpace(subFolder))
                 throw new ArgumentException("Invalid upload folder.");
@@ -94,7 +102,8 @@ namespace MiNet.Data.Services
                 throw new ArgumentException("Invalid upload folder.");
 
             var safeRelativeFolder = string.Join('/', segments);
-            var wwwrootFull = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "wwwroot"));
+            var wwwrootFull = Path.GetFullPath(_webRootPath)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             var targetDir = Path.GetFullPath(Path.Combine(wwwrootFull, safeRelativeFolder));
             if (!targetDir.StartsWith(wwwrootFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Invalid upload folder.");

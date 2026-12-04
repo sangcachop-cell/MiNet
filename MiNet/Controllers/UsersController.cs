@@ -30,8 +30,18 @@ namespace MiNet.Controllers
 
         public async Task<IActionResult> Details(int userId)
         {
+            if (userId <= 0)
+                return NotFound();
+
+            var viewerUserId = GetUserId();
+            if (viewerUserId == null)
+                return RedirectToLogin();
+
             var user = await _userManager.FindByIdAsync(userId.ToString());
-            var userPosts = await _userService.GetUserPosts(userId);
+            if (user == null || user.IsDeleted)
+                return NotFound();
+
+            var userPosts = await _userService.GetUserPosts(userId, viewerUserId);
             var roles = await _userManager.GetRolesAsync(user);
             var friendships = await _friendsService.GetFriendsAsync(userId);
             
@@ -47,7 +57,6 @@ namespace MiNet.Controllers
             };
 
             return View(userProfileVM);
-
         }
     }
 }
