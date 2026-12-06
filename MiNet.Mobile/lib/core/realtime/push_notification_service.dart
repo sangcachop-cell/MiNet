@@ -5,6 +5,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
+import '../network/api_exception.dart';
+
 typedef RegisterPushTokenCallback = Future<void> Function(
   String token,
   String platform,
@@ -31,6 +33,7 @@ class PushNotificationPayload {
   final String type;
   final int? notificationId;
   final int? postId;
+  final int? conversationId;
 
   const PushNotificationPayload({
     this.title,
@@ -38,6 +41,7 @@ class PushNotificationPayload {
     required this.type,
     this.notificationId,
     this.postId,
+    this.conversationId,
   });
 
   factory PushNotificationPayload.fromRemoteMessage(RemoteMessage message) {
@@ -65,6 +69,7 @@ class PushNotificationPayload {
       type: (data['type'] ?? '').toString().trim(),
       notificationId: parseOptionalInt(data['notificationId']),
       postId: parseOptionalInt(data['postId']),
+      conversationId: parseOptionalInt(data['conversationId']),
     );
   }
 }
@@ -79,9 +84,15 @@ class PushNotificationService {
   final RegisterPushTokenCallback _registerToken;
   final UnregisterPushTokenCallback _unregisterToken;
   final bool _enabled;
+  final FirebaseMessaging? _messaging;
 
   Future<bool>? _initFuture;
   Future<String?>? _syncFuture;
+  Future<void> _tokenOperations = Future<void>.value();
+  Future<bool>? _unregisterFuture;
+  int? _unregisterGeneration;
+  Completer<String?>? _firstToken;
+  final Set<String> _tokensToUnregister = {};
   bool _isAvailable = false;
   bool _disposed = false;
   int _sessionGeneration = 0;
@@ -101,6 +112,7 @@ class PushNotificationService {
     required this._registerToken,
     required this._unregisterToken,
     this._enabled = true,
+    this._messaging,
   });
 
   bool get isAvailable => _isAvailable;
@@ -181,8 +193,8 @@ class PushNotificationService {
         );
       });
 
-      final initialMessage =
-          await FirebaseMessaging.instance.getInitialMessage();
+      final initialMessage = await FirebaseMessaging.instance
+          .getInitialMessage();
       if (_disposed) return false;
       if (initialMessage != null) {
         dispatchOpenedPayload(
@@ -199,136 +211,204 @@ class PushNotificationService {
     }
   }
 
-  /// Requests notification permission (Android 13+ / iOS), registers with FCM,
-  /// sends the token to `POST /api/devices/register`, and listens for token
-  /// rotation. Safe no-op when FCM is unavailable; guarded by session generation
-  /// so logout/user-switch never leaks stale tokens or listeners.
+  /// Requests notification permission and registers the current device. Token
+  /// writes run in event order; logout drains them before removing credentials.
   Future<String?> syncDeviceTokenForCurrentUser() {
-    if (_disposed) return Future<String?>.value(null);
+    if (_disposed ||
+        (_unregisterFuture != null &&
+            _unregisterGeneration == _sessionGeneration)) {
+      return Future<String?>.value(null);
+    }
     final inFlight = _syncFuture;
     if (inFlight != null) return inFlight;
 
     final future = _syncDeviceTokenInternal(_sessionGeneration);
     _syncFuture = future;
-    future.whenComplete(() {
-      if (identical(_syncFuture, future)) {
-        _syncFuture = null;
-      }
+    future.then((_) {
+      if (identical(_syncFuture, future)) _syncFuture = null;
     });
     return future;
   }
 
-  Future<String?> _syncDeviceTokenInternal(int gen) async {
-    final available = await initialize();
-    if (!available || _disposed || gen != _sessionGeneration) return null;
+  bool _isCurrent(int gen) => !_disposed && gen == _sessionGeneration;
 
+  Future<T> _enqueueTokenOperation<T>(Future<T> Function() operation) {
+    final future = _tokenOperations.then((_) => operation());
+    // Keep the queue usable even when a callback fails.
+    _tokenOperations = future.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return future;
+  }
+
+  Future<String?> _syncDeviceTokenInternal(int gen) async {
+    Completer<String?>? firstToken;
     try {
-      final messaging = FirebaseMessaging.instance;
+      // An expired session may still have an already-sent registration request.
+      // New credentials must not overtake that request on the same device token.
+      await _tokenOperations;
+      if (!_isCurrent(gen)) return null;
+      final available = await initialize();
+      if (!available || !_isCurrent(gen)) return null;
+
+      final messaging = _messaging ?? FirebaseMessaging.instance;
       final settings = await messaging.requestPermission(
         alert: true,
         badge: true,
         sound: true,
       );
-      if (_disposed || gen != _sessionGeneration) return null;
-
+      if (!_isCurrent(gen)) return null;
       final authorized =
           settings.authorizationStatus == AuthorizationStatus.authorized ||
-              settings.authorizationStatus == AuthorizationStatus.provisional;
-      if (!authorized) {
-        return null;
-      }
+          settings.authorizationStatus == AuthorizationStatus.provisional;
+      if (!authorized) return null;
 
-      await _registeredSub?.cancel();
+      final previousSubscription = _registeredSub;
       _registeredSub = null;
-      if (_disposed || gen != _sessionGeneration) return null;
+      await previousSubscription?.cancel();
+      if (!_isCurrent(gen)) return null;
 
-      final firstTokenCompleter = Completer<String?>();
-      _registeredSub = messaging.onRegistered.listen((rawToken) {
-        final nextToken = rawToken.trim();
-        if (nextToken.isEmpty || _disposed || gen != _sessionGeneration) return;
-
-        if (!firstTokenCompleter.isCompleted) {
-          firstTokenCompleter.complete(nextToken);
-          return;
+      final waiting = Completer<String?>();
+      firstToken = waiting;
+      _firstToken = waiting;
+      Future<String?>? firstRegistration;
+      final subscription = messaging.onRegistered.listen((rawToken) {
+        final token = rawToken.trim();
+        if (token.isEmpty || !_isCurrent(gen)) return;
+        // Queue the initial token immediately as well, so a rotation emitted
+        // before register() completes cannot be overtaken by the initial token.
+        final registration = _registerDeviceToken(token, gen);
+        if (!waiting.isCompleted) {
+          firstRegistration = registration;
+          waiting.complete(token);
+        } else {
+          unawaited(registration);
         }
-
-        unawaited(_registerRotatedToken(nextToken, gen));
       });
+      _registeredSub = subscription;
 
       await messaging.register();
-      if (_disposed || gen != _sessionGeneration) {
-        await _registeredSub?.cancel();
-        _registeredSub = null;
+      if (!_isCurrent(gen)) {
+        await subscription.cancel();
+        if (identical(_registeredSub, subscription)) _registeredSub = null;
         return null;
       }
-
-      final token = await firstTokenCompleter.future.timeout(
+      final token = await waiting.future.timeout(
         const Duration(seconds: 10),
         onTimeout: () => null,
       );
-      if (token == null ||
-          token.isEmpty ||
-          _disposed ||
-          gen != _sessionGeneration) {
-        return null;
-      }
-
-      await _registerToken(token, _detectPlatform(), _defaultDeviceName());
-      if (_disposed || gen != _sessionGeneration) return null;
-      _activeToken = token;
-      return token;
+      if (token == null || !_isCurrent(gen)) return null;
+      final registered = await firstRegistration;
+      return _isCurrent(gen) ? registered : null;
     } catch (e) {
       debugPrint('FCM device token sync failed: $e');
       return null;
+    } finally {
+      if (identical(_firstToken, firstToken)) _firstToken = null;
     }
   }
 
-  Future<void> _registerRotatedToken(String nextToken, int gen) async {
-    if (_disposed || gen != _sessionGeneration || nextToken == _activeToken) {
-      return;
-    }
-    final previous = _activeToken;
-    try {
-      await _registerToken(nextToken, _detectPlatform(), _defaultDeviceName());
-      if (_disposed || gen != _sessionGeneration) return;
-      _activeToken = nextToken;
-      if (previous != null && previous.isNotEmpty && previous != nextToken) {
-        try {
-          await _unregisterToken(previous);
-        } catch (e) {
-          debugPrint('Previous FCM token cleanup failed: $e');
+  Future<String?> _registerDeviceToken(String token, int gen) {
+    return _enqueueTokenOperation(() async {
+      if (!_isCurrent(gen)) return null;
+      if (token == _activeToken) return token;
+      final previous = _activeToken;
+      // The server may commit even when the response is lost. Retain every
+      // attempted token until cleanup succeeds or the session is discarded.
+      _tokensToUnregister.add(token);
+      try {
+        await _registerToken(token, _detectPlatform(), _defaultDeviceName());
+        if (!_isCurrent(gen)) return null;
+        _activeToken = token;
+        if (previous != null && previous != token) {
+          await _unregisterDeviceToken(previous, gen);
         }
+        return _isCurrent(gen) ? token : null;
+      } catch (e) {
+        debugPrint('FCM token registration failed: $e');
+        return null;
       }
-    } catch (e) {
-      debugPrint('FCM token refresh registration failed: $e');
-    }
+    });
   }
 
-  /// Unregisters the active device token via `POST /api/devices/unregister`
-  /// (call before `AuthProvider.logout()` while the Bearer token is valid).
-  Future<void> unregisterCurrentDevice() async {
-    _sessionGeneration++;
-    await _registeredSub?.cancel();
-    _registeredSub = null;
-
-    final token = _activeToken;
-    _activeToken = null;
-    if (token == null || token.isEmpty) return;
-
+  Future<bool> _unregisterDeviceToken(String token, int gen) async {
+    if (!_isCurrent(gen)) return false;
     try {
       await _unregisterToken(token);
+      _tokensToUnregister.remove(token);
+      return true;
     } catch (e) {
+      if (e is ApiException && e.statusCode == 404) {
+        _tokensToUnregister.remove(token);
+        return true;
+      }
       debugPrint('Best-effort FCM device unregister failed: $e');
+      return false;
     }
   }
 
-  /// Clears local token tracking without making an API request (e.g. after session expiry).
-  Future<void> clearLocalTokenState() async {
-    _sessionGeneration++;
-    await _registeredSub?.cancel();
-    _registeredSub = null;
+  void _cancelFirstTokenWait() {
+    final waiting = _firstToken;
+    _firstToken = null;
+    if (waiting != null && !waiting.isCompleted) waiting.complete(null);
+  }
+
+  /// Drains already-sent registrations, then unregisters every attempted token.
+  /// Call before AuthProvider.logout() while this account's credentials exist.
+  /// Concurrent callers share cleanup; same-session sync is ignored meanwhile.
+  /// Returns false on unconfirmed cleanup, retaining failed tokens for a retry
+  /// while this account's credentials remain. Expiry discards that retry state.
+  Future<bool> unregisterCurrentDevice() {
+    final inFlight = _unregisterFuture;
+    if (inFlight != null && _unregisterGeneration == _sessionGeneration) {
+      return inFlight;
+    }
+    final gen = ++_sessionGeneration;
+    _unregisterGeneration = gen;
+    _syncFuture = null;
+    _cancelFirstTokenWait();
     _activeToken = null;
     _pendingOpenedPayload = null;
+    final subscription = _registeredSub;
+    _registeredSub = null;
+    final cancellation = subscription?.cancel();
+    final future = _enqueueTokenOperation(() async {
+      try {
+        await cancellation;
+      } catch (e) {
+        debugPrint('FCM token listener cancellation failed: $e');
+      }
+      for (final token in _tokensToUnregister.toList()) {
+        // Expiry can invalidate credentials while a callback is pending. Do
+        // not start another cleanup request under a later account's session.
+        if (!_isCurrent(gen)) break;
+        await _unregisterDeviceToken(token, gen);
+      }
+      return _isCurrent(gen) && _tokensToUnregister.isEmpty;
+    });
+    _unregisterFuture = future;
+    future.then((_) {
+      if (identical(_unregisterFuture, future)) {
+        _unregisterFuture = null;
+        _unregisterGeneration = null;
+      }
+    });
+    return future;
+  }
+
+  /// Discards expired-session state without an authenticated cleanup request.
+  /// A later sync still waits for already-sent token operations to settle.
+  Future<void> clearLocalTokenState() async {
+    _sessionGeneration++;
+    _syncFuture = null;
+    _cancelFirstTokenWait();
+    final subscription = _registeredSub;
+    _registeredSub = null;
+    _activeToken = null;
+    _tokensToUnregister.clear();
+    _pendingOpenedPayload = null;
+    await subscription?.cancel();
   }
 
   static String _detectPlatform() {
@@ -351,8 +431,7 @@ class PushNotificationService {
 
   Future<void> dispose() async {
     _disposed = true;
-    _sessionGeneration++;
-    await _registeredSub?.cancel();
+    await clearLocalTokenState();
     await _foregroundSub?.cancel();
     await _openedAppSub?.cancel();
     _registeredSub = null;

@@ -12,5 +12,6 @@ namespace MiNet.Data.Services
     {
         Task<string> UploadImageAsync(IFormFile file, ImageFileType imageFileType);
         Task<string> UploadFileAsync(IFormFile file, string subFolder);
+        Task DeleteUploadedImageAsync(string path, ImageFileType imageFileType);
     }
 }

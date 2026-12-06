@@ -6,7 +6,9 @@ namespace MiNet.Data.Models
     {
         Text,
         Image,
-        File
+        File,
+        System,
+        CallLog = 4
     }
 
     public class Message
@@ -18,9 +20,13 @@ namespace MiNet.Data.Models
         public MessageType Type { get; set; }
         public string? FileUrl { get; set; }
         public DateTime DateSent { get; set; }
+        public bool IsDeleted { get; set; }
+        public DateTime? DateEdited { get; set; }
+        public int? CallSessionId { get; set; }
 
         // Navigation properties
         public Conversation Conversation { get; set; } = null!;
         public User? Sender { get; set; }
+        public CallSession? CallSession { get; set; }
     }
 }

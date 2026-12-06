@@ -19,28 +19,28 @@ namespace MiNet.Controllers.Api
         }
 
         [HttpGet]
-        public async Task<ActionResult<NotificationsResponseApiDto>> GetNotifications()
+        public async Task<ActionResult<NotificationsResponseApiDto>> GetNotifications(
+            [FromQuery] int skip = 0, [FromQuery] int take = 20)
         {
             var userId = GetUserId();
             if (!userId.HasValue)
                 return ApiProblem(StatusCodes.Status401Unauthorized, "Unauthorized", "Invalid user token.");
 
-            var notifications = await _notificationsService.GetNotifications(userId.Value);
-            var unreadCount = notifications.Count(n => !n.IsRead);
+            skip = Math.Max(0, skip);
+            take = take < 1 ? 20 : Math.Min(take, 50);
+            return Ok(await _notificationsService.GetNotificationsPageAsync(userId.Value, skip, take));
+        }
 
-            return Ok(new NotificationsResponseApiDto
+        [HttpPost("read-all")]
+        public async Task<ActionResult<MarkAllNotificationsReadResponseDto>> MarkAllAsRead()
+        {
+            var userId = GetUserId();
+            if (!userId.HasValue)
+                return ApiProblem(StatusCodes.Status401Unauthorized, "Unauthorized", "Invalid user token.");
+
+            return Ok(new MarkAllNotificationsReadResponseDto
             {
-                UnreadCount = unreadCount,
-                Items = notifications.Select(n => new NotificationApiDto
-                {
-                    Id = n.Id,
-                    Message = n.Message ?? string.Empty,
-                    IsRead = n.IsRead,
-                    Type = n.Type ?? string.Empty,
-                    PostId = n.PostId,
-                    DateCreated = n.DateCreated,
-                    DateUpdated = n.DateUpdated
-                }).ToList()
+                UnreadCount = await _notificationsService.MarkAllAsReadAsync(userId.Value)
             });
         }
 

@@ -12,29 +12,49 @@ namespace MiNet.Controllers.Api
     public class UsersApiController : BaseApiController
     {
         private readonly IUsersService _usersService;
+        private readonly IProfileService _profileService;
 
-        public UsersApiController(IUsersService usersService)
+        public UsersApiController(IUsersService usersService, IProfileService profileService)
         {
             _usersService = usersService;
+            _profileService = profileService;
+        }
+
+        [HttpGet("{id:int}")]
+        public async Task<ActionResult<PublicUserProfileApiDto>> GetUser(int id)
+        {
+            var viewerUserId = GetUserId();
+            if (!viewerUserId.HasValue)
+                return ApiProblem(StatusCodes.Status401Unauthorized, "Unauthorized", "Invalid user token.");
+
+            var profile = await _profileService.GetPublicProfileAsync(id, viewerUserId.Value);
+            if (profile == null)
+                return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "User was not found.");
+
+            return Ok(PublicUserApiMapper.Sanitize(profile));
         }
 
         [HttpGet("{id:int}/posts")]
-        public async Task<ActionResult<List<PostApiDto>>> GetUserPosts(int id)
+        public async Task<ActionResult<PagedResponseDto<PostApiDto>>> GetUserPosts(int id,
+            [FromQuery] int skip = 0, [FromQuery] int take = 20)
         {
-            var currentUserId = GetUserId();
-            if (!currentUserId.HasValue)
+            var viewerUserId = GetUserId();
+            if (!viewerUserId.HasValue)
                 return ApiProblem(StatusCodes.Status401Unauthorized, "Unauthorized", "Invalid user token.");
 
-            var targetUser = await _usersService.GetUser(id);
-            if (targetUser.Id == 0 || targetUser.IsDeleted)
+            if (await _profileService.GetPublicProfileAsync(id, viewerUserId.Value) == null)
                 return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "User was not found.");
 
-            var posts = await _usersService.GetUserPosts(id);
-            var visiblePosts = id == currentUserId.Value
-                ? posts
-                : posts.Where(p => !p.IsPrivate).ToList();
-
-            return Ok(visiblePosts.Select(p => PostApiMapper.ToDto(p, currentUserId.Value)).ToList());
+            skip = Math.Max(0, skip);
+            take = take < 1 ? 20 : Math.Min(take, 50);
+            var page = await _usersService.GetUserPostsPageAsync(id, viewerUserId.Value, skip, take);
+            return Ok(new PagedResponseDto<PostApiDto>
+            {
+                Items = page.Items.Select(post => PostApiMapper.ToDto(post, viewerUserId.Value)).ToList(),
+                TotalCount = page.TotalCount,
+                Skip = skip,
+                Take = take
+            });
         }
     }
 }

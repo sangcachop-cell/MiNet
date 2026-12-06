@@ -14,6 +14,9 @@ namespace MiNet.Data.Dtos.Api
 
         [MaxLength(120)]
         public string? DeviceName { get; set; }
+
+        [Range(1, long.MaxValue)]
+        public long RegistrationSequence { get; set; }
     }
 
     public class UnregisterDeviceRequestDto
@@ -21,6 +24,9 @@ namespace MiNet.Data.Dtos.Api
         [Required]
         [MaxLength(512)]
         public string Token { get; set; } = string.Empty;
+
+        [Range(1, long.MaxValue)]
+        public long RegistrationSequence { get; set; }
     }
 
     public class DeviceTokenApiDto

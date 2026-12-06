@@ -7,147 +7,175 @@ import '../../../core/network/api_exception.dart';
 import '../models/post_models.dart';
 import '../services/feed_repository.dart';
 
+/// Canonical post state shared by feed, profile, favorites, search and details.
 class FeedProvider extends ChangeNotifier {
   final FeedRepository _repository;
-
-  List<PostItem> _posts = [];
+  final Map<int, PostItem> _cache = {};
+  final Map<int, int> _versions = {};
+  final Set<int> _deleted = {};
+  final Set<int> _created = {};
+  final Set<int> _favoriteChanges = {};
+  final Set<String> _pending = {};
+  List<int> _feedIds = [];
   List<FeedLanguageFacet> _languages = [];
   String? _selectedLanguage;
-  bool _isLoading = false;
-  bool _isLoadingMore = false;
-  bool _hasMore = false;
-  int _totalCount = 0;
+  bool _isLoading = false, _isLoadingMore = false, _hasMore = false;
+  bool _hasLoaded = false, _disposed = false;
+  int _totalCount = 0, _nextSkip = 0, _loadGeneration = 0, _session = 0;
   String? _errorMessage;
-  bool _hasLoaded = false;
-
-  int _loadGeneration = 0;
-  bool _disposed = false;
-  final Set<int> _pendingLikes = {};
-  final Set<int> _pendingFavorites = {};
 
   FeedProvider({required this._repository});
-
-  List<PostItem> get posts => List.unmodifiable(_posts);
+  List<PostItem> get posts => _feedIds
+      .map((id) => _cache[id])
+      .whereType<PostItem>()
+      .where(
+        (p) => _selectedLanguage == null || p.language == _selectedLanguage,
+      )
+      .toList(growable: false);
+  List<PostItem> get knownPosts => List.unmodifiable(_cache.values);
+  Set<int> get createdIds => Set.unmodifiable(_created);
+  Set<int> get favoriteChanges => Set.unmodifiable(_favoriteChanges);
   List<FeedLanguageFacet> get languages => List.unmodifiable(_languages);
   String? get selectedLanguage => _selectedLanguage;
   bool get isLoading => _isLoading;
   bool get isLoadingMore => _isLoadingMore;
   bool get hasMore => _hasMore;
-  int get totalCount => _totalCount;
-  String? get errorMessage => _errorMessage;
   bool get hasLoaded => _hasLoaded;
+  int get totalCount => _totalCount;
+  int get sessionGeneration => _session;
+  String? get errorMessage => _errorMessage;
+  PostItem? postById(int id) => _cache[id];
+  bool isDeleted(int id) => _deleted.contains(id);
+  Map<int, int> captureVersions() => Map.of(_versions);
+
+  void cachePosts(Iterable<PostItem> items, {Map<int, int>? before}) {
+    for (final post in items) {
+      if (_deleted.contains(post.id)) continue;
+      if (before != null &&
+          (_versions[post.id] ?? 0) != (before[post.id] ?? 0)) {
+        continue;
+      }
+      _cache[post.id] = post;
+    }
+    _notify();
+  }
+
+  bool _put(PostItem post) {
+    // A confirmed delete wins over older full mutation responses.
+    if (_deleted.contains(post.id)) return false;
+    _cache[post.id] = post;
+    _versions[post.id] = (_versions[post.id] ?? 0) + 1;
+    _notify();
+    return true;
+  }
 
   Future<void> loadInitial({String? language}) async {
     if (language != null) {
-      final trimmed = language.trim();
-      _selectedLanguage = trimmed.isEmpty ? null : trimmed;
+      _selectedLanguage = language.trim().isEmpty ? null : language.trim();
     }
-
     final generation = ++_loadGeneration;
+    final session = _session;
+    final before = captureVersions();
+    final createdBefore = Set<int>.of(_created);
     _isLoading = true;
     _isLoadingMore = false;
     _errorMessage = null;
-    _safeNotify();
-
+    _notify();
     try {
-      final feedFuture = _repository.getFeed(
+      final pageFuture = _repository.getFeed(
         language: _selectedLanguage,
-        skip: 0,
         take: AppConfig.defaultFeedPageSize,
       );
-      final languagesFuture = _fetchLanguagesOrNull();
-
-      final results = await Future.wait<Object?>([feedFuture, languagesFuture]);
-      if (generation != _loadGeneration || _disposed) return;
-
-      final page = results[0] as PagedPosts;
-      final fetchedLanguages = results[1] as List<FeedLanguageFacet>?;
-
-      _posts = List<PostItem>.from(page.items);
-      if (fetchedLanguages != null) {
-        _languages = fetchedLanguages;
+      final facetsFuture = _repository.getFeedLanguages().catchError(
+        (_) => _languages,
+      );
+      final page = await pageFuture;
+      final facets = await facetsFuture;
+      if (_disposed || generation != _loadGeneration || session != _session) {
+        return;
       }
+      cachePosts(page.items, before: before);
+      final createdDuringLoad = _feedIds.where((id) {
+        if (createdBefore.contains(id) || !_created.contains(id)) return false;
+        final post = _cache[id];
+        return post != null &&
+            (_selectedLanguage == null || post.language == _selectedLanguage);
+      });
+      _feedIds = {
+        ...createdDuringLoad,
+        ...page.items.map((p) => p.id),
+      }.where((id) => !_deleted.contains(id)).toList();
+      _languages = facets;
       _totalCount = page.totalCount;
+      _nextSkip = page.skip + page.items.length;
       _hasMore = page.hasMore;
       _hasLoaded = true;
-      _errorMessage = null;
     } catch (e) {
-      if (generation != _loadGeneration || _disposed) return;
-      _errorMessage = _messageFor(e);
+      if (generation == _loadGeneration && session == _session) {
+        _errorMessage = _message(e);
+      }
     } finally {
-      if (generation == _loadGeneration && !_disposed) {
+      if (generation == _loadGeneration && session == _session) {
         _isLoading = false;
-        _safeNotify();
+        _notify();
       }
     }
   }
 
   Future<void> loadMore() async {
-    if (!_hasMore || _isLoadingMore || _isLoading) return;
-
-    final generation = _loadGeneration;
+    if (!_hasMore || _isLoading || _isLoadingMore) return;
+    final generation = _loadGeneration, session = _session;
+    final before = captureVersions();
     _isLoadingMore = true;
     _errorMessage = null;
-    _safeNotify();
-
+    _notify();
     try {
       final page = await _repository.getFeed(
         language: _selectedLanguage,
-        skip: _posts.length,
+        skip: _nextSkip,
         take: AppConfig.defaultFeedPageSize,
       );
-      if (generation != _loadGeneration || _disposed) return;
-
-      final existingIds = _posts.map((p) => p.id).toSet();
-      final freshItems =
-          page.items.where((item) => !existingIds.contains(item.id)).toList();
-
-      _posts = [..._posts, ...freshItems];
+      if (_disposed || generation != _loadGeneration || session != _session) {
+        return;
+      }
+      cachePosts(page.items, before: before);
+      _feedIds = {
+        ..._feedIds,
+        ...page.items.map((p) => p.id),
+      }.where((id) => !_deleted.contains(id)).toList();
+      _nextSkip = page.skip + page.items.length;
       _totalCount = page.totalCount;
-      _hasMore = page.hasMore;
-      _errorMessage = null;
+      _hasMore = page.hasMore && page.items.isNotEmpty;
     } catch (e) {
-      if (generation != _loadGeneration || _disposed) return;
-      _errorMessage = _messageFor(e);
+      if (generation == _loadGeneration && session == _session) {
+        _errorMessage = _message(e);
+      }
     } finally {
-      if (generation == _loadGeneration && !_disposed) {
+      if (generation == _loadGeneration && session == _session) {
         _isLoadingMore = false;
-        _safeNotify();
+        _notify();
       }
     }
   }
 
   Future<void> selectLanguage(String? language) async {
-    final trimmed = language?.trim();
-    final normalized = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
-
-    if (_selectedLanguage == normalized && _hasLoaded && _errorMessage == null) {
-      return;
-    }
-
-    _selectedLanguage = normalized;
+    final normalized = language?.trim();
+    _selectedLanguage = normalized == null || normalized.isEmpty
+        ? null
+        : normalized;
     await loadInitial();
   }
 
   void prependPost(PostItem post) {
-    final selected = _selectedLanguage?.trim().toLowerCase();
-    final postLang = post.language?.trim().toLowerCase();
-    if (selected != null && selected.isNotEmpty && postLang != selected) {
-      unawaited(_refreshLanguagesSilently());
-      return;
+    _created.add(post.id);
+    _deleted.remove(post.id);
+    _put(post);
+    if (_selectedLanguage == null || post.language == _selectedLanguage) {
+      if (!_feedIds.contains(post.id)) _totalCount++;
+      _feedIds = [post.id, ..._feedIds.where((id) => id != post.id)];
     }
-
-    final existingIndex = _posts.indexWhere((p) => p.id == post.id);
-    if (existingIndex >= 0) {
-      final updated = List<PostItem>.from(_posts)..removeAt(existingIndex);
-      updated.insert(0, post);
-      _posts = updated;
-    } else {
-      _posts = [post, ..._posts];
-      _totalCount += 1;
-    }
-    _safeNotify();
-    unawaited(_refreshLanguagesSilently());
+    _notify();
+    unawaited(_refreshLanguages());
   }
 
   Future<PostItem> createPost({
@@ -157,24 +185,19 @@ class FeedProvider extends ChangeNotifier {
     List<int>? fileBytes,
     String? fileName,
   }) async {
+    final session = _session;
     final PostItem created;
     if (fileBytes != null && fileBytes.isNotEmpty) {
-      final resolvedName = (fileName != null && fileName.trim().isNotEmpty)
-          ? fileName.trim()
-          : 'upload.jpg';
       created = await _repository.createPostMultipartBytes(
         content: content,
         bytes: fileBytes,
-        fileName: resolvedName,
+        fileName: fileName ?? 'upload.jpg',
       );
-    } else if (filePath != null && filePath.trim().isNotEmpty) {
-      final resolvedName = (fileName != null && fileName.trim().isNotEmpty)
-          ? fileName.trim()
-          : _extractFileName(filePath);
+    } else if (filePath != null && filePath.isNotEmpty) {
       created = await _repository.createPostMultipart(
         content: content,
         filePath: filePath,
-        fileName: resolvedName,
+        fileName: fileName ?? filePath.replaceAll('\\', '/').split('/').last,
       );
     } else {
       created = await _repository.createPostJson(
@@ -182,176 +205,130 @@ class FeedProvider extends ChangeNotifier {
         imageUrl: imageUrl,
       );
     }
-
-    prependPost(created);
+    if (session == _session && !_disposed) prependPost(created);
     return created;
   }
 
-  Future<PostItem> updatePost(int postId, String content) async {
-    final updated = await _repository.updatePost(postId, content);
-    _replacePost(updated);
-    unawaited(_refreshLanguagesSilently());
-    return updated;
-  }
-
-  Future<void> deletePost(int postId) async {
-    await _repository.deletePost(postId);
-    final beforeCount = _posts.length;
-    _posts = _posts.where((p) => p.id != postId).toList();
-    if (_posts.length < beforeCount && _totalCount > 0) {
-      _totalCount -= 1;
-    }
-    _safeNotify();
-    unawaited(_refreshLanguagesSilently());
-  }
-
-  Future<ToggleResult> toggleLike(int postId) async {
-    final index = _posts.indexWhere((p) => p.id == postId);
-    if (_pendingLikes.contains(postId) && index >= 0) {
-      final current = _posts[index];
-      return ToggleResult(
-        isActive: current.isLikedByMe,
-        count: current.likesCount,
-      );
-    }
-
-    final generation = _loadGeneration;
-    _pendingLikes.add(postId);
-    bool? previousLiked;
-    int? previousCount;
-
-    if (index >= 0) {
-      final previous = _posts[index];
-      previousLiked = previous.isLikedByMe;
-      previousCount = previous.likesCount;
-      final nextLiked = !previous.isLikedByMe;
-      final nextCount =
-          (previous.likesCount + (nextLiked ? 1 : -1)).clamp(0, 1 << 30);
-      _replaceAt(
-        index,
-        previous.copyWith(isLikedByMe: nextLiked, likesCount: nextCount),
-      );
-    }
-
+  Future<PostItem> loadPost(int id) async {
+    final session = _session, version = _versions[id] ?? 0;
     try {
-      final result = await _repository.toggleLike(postId);
-      if (generation == _loadGeneration && !_disposed) {
-        final currentIdx = _posts.indexWhere((p) => p.id == postId);
-        if (currentIdx >= 0) {
-          _replaceAt(
-            currentIdx,
-            _posts[currentIdx].copyWith(
-              isLikedByMe: result.isActive,
-              likesCount: result.count,
-            ),
-          );
-        }
+      final post = await _repository.getPost(id);
+      if (session == _session &&
+          !_disposed &&
+          (_versions[id] ?? 0) == version) {
+        _deleted.remove(id);
+        _cache[id] = post;
+        _notify();
+      }
+      return _cache[id] ?? post;
+    } on ApiException catch (e) {
+      if (session == _session && (e.statusCode == 403 || e.statusCode == 404)) {
+        _remove(id);
+      }
+      rethrow;
+    }
+  }
+
+  Future<PostItem> updatePost(int id, String content) async {
+    final session = _session;
+    final result = await _repository.updatePost(id, content);
+    if (session == _session && !_disposed && _put(result)) {
+      unawaited(_refreshLanguages());
+    }
+    return result;
+  }
+
+  Future<PostItem> toggleVisibility(int id) async {
+    final session = _session;
+    final result = await _repository.toggleVisibility(id);
+    if (session == _session && !_disposed) _put(result);
+    return result;
+  }
+
+  Future<void> deletePost(int id) async {
+    final session = _session;
+    await _repository.deletePost(id);
+    if (session == _session && !_disposed) {
+      _remove(id);
+      unawaited(_refreshLanguages());
+    }
+  }
+
+  void _remove(int id) {
+    _cache.remove(id);
+    _deleted.add(id);
+    _created.remove(id);
+    _versions[id] = (_versions[id] ?? 0) + 1;
+    if (_feedIds.remove(id)) {
+      _totalCount = (_totalCount - 1).clamp(0, 1 << 30);
+      _nextSkip = (_nextSkip - 1).clamp(0, 1 << 30);
+    }
+    _notify();
+  }
+
+  Future<ToggleResult> toggleLike(int id) => _toggle(id, favorite: false);
+  Future<ToggleResult> toggleFavorite(int id) => _toggle(id, favorite: true);
+  Future<ToggleResult> _toggle(int id, {required bool favorite}) async {
+    final key = '${favorite ? 'favorite' : 'like'}_$id';
+    final original = _cache[id];
+    if (_pending.contains(key)) {
+      return ToggleResult(
+        isActive: favorite
+            ? original?.isFavoritedByMe ?? false
+            : original?.isLikedByMe ?? false,
+        count: favorite
+            ? original?.favoritesCount ?? 0
+            : original?.likesCount ?? 0,
+      );
+    }
+    final session = _session;
+    _pending.add(key);
+    if (favorite) _favoriteChanges.add(id);
+    void patch(bool active, int count) {
+      final current = _cache[id];
+      if (current == null) return;
+      _put(
+        favorite
+            ? current.copyWith(isFavoritedByMe: active, favoritesCount: count)
+            : current.copyWith(isLikedByMe: active, likesCount: count),
+      );
+    }
+
+    final wasActive = favorite
+        ? original?.isFavoritedByMe ?? false
+        : original?.isLikedByMe ?? false;
+    final oldCount = favorite
+        ? original?.favoritesCount ?? 0
+        : original?.likesCount ?? 0;
+    patch(!wasActive, (oldCount + (wasActive ? -1 : 1)).clamp(0, 1 << 30));
+    try {
+      final result = favorite
+          ? await _repository.toggleFavorite(id)
+          : await _repository.toggleLike(id);
+      if (session == _session && !_disposed) {
+        patch(result.isActive, result.count);
       }
       return result;
     } catch (_) {
-      if (generation == _loadGeneration &&
-          !_disposed &&
-          previousLiked != null &&
-          previousCount != null) {
-        final rollbackIdx = _posts.indexWhere((p) => p.id == postId);
-        if (rollbackIdx >= 0) {
-          _replaceAt(
-            rollbackIdx,
-            _posts[rollbackIdx].copyWith(
-              isLikedByMe: previousLiked,
-              likesCount: previousCount,
-            ),
-          );
-        }
-      }
+      if (session == _session && !_disposed) patch(wasActive, oldCount);
       rethrow;
     } finally {
-      if (generation == _loadGeneration) {
-        _pendingLikes.remove(postId);
-      }
+      if (session == _session) _pending.remove(key);
     }
   }
 
-  Future<ToggleResult> toggleFavorite(int postId) async {
-    final index = _posts.indexWhere((p) => p.id == postId);
-    if (_pendingFavorites.contains(postId) && index >= 0) {
-      final current = _posts[index];
-      return ToggleResult(
-        isActive: current.isFavoritedByMe,
-        count: current.favoritesCount,
-      );
-    }
-
-    final generation = _loadGeneration;
-    _pendingFavorites.add(postId);
-    bool? previousFavorited;
-    int? previousCount;
-
-    if (index >= 0) {
-      final previous = _posts[index];
-      previousFavorited = previous.isFavoritedByMe;
-      previousCount = previous.favoritesCount;
-      final nextSaved = !previous.isFavoritedByMe;
-      final nextCount =
-          (previous.favoritesCount + (nextSaved ? 1 : -1)).clamp(0, 1 << 30);
-      _replaceAt(
-        index,
-        previous.copyWith(
-          isFavoritedByMe: nextSaved,
-          favoritesCount: nextCount,
-        ),
-      );
-    }
-
-    try {
-      final result = await _repository.toggleFavorite(postId);
-      if (generation == _loadGeneration && !_disposed) {
-        final currentIdx = _posts.indexWhere((p) => p.id == postId);
-        if (currentIdx >= 0) {
-          _replaceAt(
-            currentIdx,
-            _posts[currentIdx].copyWith(
-              isFavoritedByMe: result.isActive,
-              favoritesCount: result.count,
-            ),
-          );
-        }
-      }
-      return result;
-    } catch (_) {
-      if (generation == _loadGeneration &&
-          !_disposed &&
-          previousFavorited != null &&
-          previousCount != null) {
-        final rollbackIdx = _posts.indexWhere((p) => p.id == postId);
-        if (rollbackIdx >= 0) {
-          _replaceAt(
-            rollbackIdx,
-            _posts[rollbackIdx].copyWith(
-              isFavoritedByMe: previousFavorited,
-              favoritesCount: previousCount,
-            ),
-          );
-        }
-      }
-      rethrow;
-    } finally {
-      if (generation == _loadGeneration) {
-        _pendingFavorites.remove(postId);
-      }
-    }
-  }
-
-  Future<PostComment> addComment(int postId, String content) async {
-    final created = await _repository.addComment(postId, content);
-    final index = _posts.indexWhere((p) => p.id == postId);
-    if (index >= 0) {
-      final current = _posts[index];
-      final nextComments = [...current.comments, created];
-      _replaceAt(
-        index,
+  Future<PostComment> addComment(int id, String content) async {
+    final session = _session;
+    final created = await _repository.addComment(id, content);
+    final current = _cache[id];
+    if (session == _session && !_disposed && current != null) {
+      final comments = [
+        ...current.comments.where((c) => c.id != created.id),
+        created,
+      ];
+      _put(
         current.copyWith(
-          comments: nextComments,
+          comments: comments,
           commentsCount: current.commentsCount + 1,
         ),
       );
@@ -359,103 +336,89 @@ class FeedProvider extends ChangeNotifier {
     return created;
   }
 
-  Future<void> deleteComment(int postId, int commentId) async {
+  Future<void> deleteComment(int id, int commentId) async {
+    final session = _session;
     await _repository.deleteComment(commentId);
-    final index = _posts.indexWhere((p) => p.id == postId);
-    if (index >= 0) {
-      final current = _posts[index];
-      final nextComments =
-          current.comments.where((c) => c.id != commentId).toList();
-      final removed = nextComments.length < current.comments.length;
-      final nextCount = removed
-          ? (current.commentsCount - 1).clamp(0, 1 << 30)
-          : current.commentsCount;
-      _replaceAt(
-        index,
+    final current = _cache[id];
+    if (session == _session && !_disposed && current != null) {
+      _put(
         current.copyWith(
-          comments: nextComments,
-          commentsCount: nextCount,
+          comments: current.comments.where((c) => c.id != commentId).toList(),
+          commentsCount: (current.commentsCount - 1).clamp(0, 1 << 30),
         ),
       );
     }
   }
 
-  Future<void> reportPost(int postId) async {
-    await _repository.reportPost(postId);
+  Future<void> reportPost(int id) => _repository.reportPost(id);
+
+  void updateAuthor(PostAuthor author) {
+    for (final post in _cache.values.toList()) {
+      final comments = post.comments
+          .map(
+            (c) => c.author.id == author.id
+                ? PostComment(
+                    id: c.id,
+                    content: c.content,
+                    dateCreated: c.dateCreated,
+                    dateUpdated: c.dateUpdated,
+                    author: author,
+                  )
+                : c,
+          )
+          .toList();
+      if (post.author.id == author.id ||
+          comments.any((c) => c.author.id == author.id)) {
+        _put(
+          post.copyWith(
+            author: post.author.id == author.id ? author : post.author,
+            comments: comments,
+          ),
+        );
+      }
+    }
   }
 
-  Future<PostItem> toggleVisibility(int postId) async {
-    final updated = await _repository.toggleVisibility(postId);
-    _replacePost(updated);
-    return updated;
+  Future<void> _refreshLanguages() async {
+    final session = _session;
+    try {
+      final result = await _repository.getFeedLanguages();
+      if (session == _session && !_disposed) {
+        _languages = result;
+        _notify();
+      }
+    } catch (_) {
+      /* Keep the last successful facets on a transient error. */
+    }
   }
 
   void reset() {
-    _loadGeneration += 1;
-    _posts = [];
+    _session++;
+    _loadGeneration++;
+    _cache.clear();
+    _versions.clear();
+    _deleted.clear();
+    _created.clear();
+    _favoriteChanges.clear();
+    _pending.clear();
+    _feedIds = [];
     _languages = [];
     _selectedLanguage = null;
     _isLoading = false;
     _isLoadingMore = false;
     _hasMore = false;
     _totalCount = 0;
+    _nextSkip = 0;
     _errorMessage = null;
     _hasLoaded = false;
-    _pendingLikes.clear();
-    _pendingFavorites.clear();
-    _safeNotify();
+    _notify();
   }
 
-  Future<List<FeedLanguageFacet>?> _fetchLanguagesOrNull() async {
-    try {
-      return await _repository.getFeedLanguages();
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<void> _refreshLanguagesSilently() async {
-    final generation = _loadGeneration;
-    try {
-      final fetched = await _repository.getFeedLanguages();
-      if (generation != _loadGeneration || _disposed) return;
-      _languages = fetched;
-      _safeNotify();
-    } catch (_) {
-      // Non-fatal: keep existing facet list until next manual refresh.
-    }
-  }
-
-  void _replacePost(PostItem updated) {
-    final index = _posts.indexWhere((p) => p.id == updated.id);
-    if (index >= 0) {
-      _replaceAt(index, updated);
-    }
-  }
-
-  void _replaceAt(int index, PostItem updated) {
-    final copy = List<PostItem>.from(_posts);
-    copy[index] = updated;
-    _posts = copy;
-    _safeNotify();
-  }
-
-  static String _extractFileName(String path) {
-    final normalized = path.replaceAll('\\', '/');
-    final slash = normalized.lastIndexOf('/');
-    final name = slash >= 0 ? normalized.substring(slash + 1) : normalized;
-    return name.isNotEmpty ? name : 'upload.jpg';
-  }
-
-  static String _messageFor(Object error) {
-    if (error is ApiException) return error.message;
-    return 'Something went wrong while loading the feed.';
-  }
-
-  void _safeNotify() {
-    if (!_disposed) {
-      notifyListeners();
-    }
+  static String _message(Object error) => error is ApiException
+      ? error.message
+      : 'Unable to load posts. Try again.';
+  void _notify() {
+    if (!_disposed) notifyListeners();
   }
 
   @override

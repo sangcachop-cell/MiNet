@@ -206,8 +206,21 @@ void main() {
           },
         );
       }
-      if (options.path == '/api/conversations' ||
-          options.path == '/api/devices') {
+      if (options.path == '/api/conversations/paged') {
+        return ResponseBody.fromString(
+          jsonEncode({
+            'items': [],
+            'totalCount': 0,
+            'totalUnreadCount': 0,
+            'hasMore': false,
+          }),
+          200,
+          headers: {
+            Headers.contentTypeHeader: ['application/json'],
+          },
+        );
+      }
+      if (options.path == '/api/devices') {
         return ResponseBody.fromString(
           jsonEncode([]),
           200,
@@ -232,7 +245,10 @@ void main() {
 
     final apiClient = ApiClient(tokenStorage: storage, dio: dio);
     final signalR = _NoopSignalRService(tokenStorage: storage);
-    final socialRepo = SocialRepository(apiClient: apiClient);
+    final socialRepo = SocialRepository(
+      apiClient: apiClient,
+      tokenStorage: storage,
+    );
     final pushService = PushNotificationService(
       registerToken: (_, _, _) async {},
       unregisterToken: (_) async {},
@@ -308,7 +324,7 @@ void main() {
 
     await tester.tap(find.text('Chat'));
     await tester.pumpAndSettle();
-    expect(find.text('No conversations yet'), findsOneWidget);
+    expect(find.text('No conversations found'), findsOneWidget);
     expect(find.textContaining('You do not have permission'), findsNothing);
 
     await tester.tap(find.text('Alerts'));
@@ -347,7 +363,7 @@ void main() {
           RegExp(r'^/api/users/\d+/posts').hasMatch(path),
     );
     expect(forbiddenPaths, isEmpty);
-    expect(requestedPaths, contains('/api/conversations'));
+    expect(requestedPaths, contains('/api/conversations/paged'));
     expect(requestedPaths, contains('/api/devices'));
   });
 }

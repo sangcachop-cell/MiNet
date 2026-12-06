@@ -1,4 +1,4 @@
-﻿@using MiNet.Data.Services
+@using MiNet.Data.Services
 @model AdminDashboardViewModel
 
 @{
@@ -7,11 +7,12 @@
 
 <main id="site__main" class="flex-1 overflow-y-auto mt-[--m-top]">
     <div class="p-6 bg-gray-50 min-h-screen">
+        <partial name="Navigation/_AdminNavigation" />
 
         <!-- Header -->
         <div class="mb-8">
             <h1 class="text-3xl font-bold text-gray-900">Admin Dashboard</h1>
-            <p class="text-gray-600 mt-2">Manage the MiNet platform</p>
+            <p class="text-gray-600 mt-2">This month: @Model.NewUsersThisMonth new users · @Model.NewPostsThisMonth new posts. Online counts reflect active chat connections on this server.</p>
         </div>
 
         <!-- Statistics Cards -->
@@ -122,6 +123,7 @@
                         </tr>
                     </thead>
                     <tbody>
+                        @if (Model.TopPosts.Count == 0) { <tr><td colspan="4" class="p-6 text-gray-500">No posts are available yet.</td></tr> }
                         @foreach (var post in Model.TopPosts)
                         {
                             var likesCount = post.Likes?.Count ?? 0;

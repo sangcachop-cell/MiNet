@@ -11,12 +11,7 @@ import '../../../core/widgets/language_dot.dart';
 import '../../../core/widgets/user_avatar.dart';
 import '../models/post_models.dart';
 
-enum _PostMenuAction {
-  edit,
-  toggleVisibility,
-  delete,
-  report,
-}
+enum _PostMenuAction { edit, toggleVisibility, delete, report }
 
 class PostCard extends StatelessWidget {
   final PostItem post;
@@ -29,6 +24,8 @@ class PostCard extends StatelessWidget {
   final VoidCallback? onReport;
   final Future<PostComment?> Function(String content)? onAddComment;
   final Future<void> Function(int commentId)? onDeleteComment;
+  final Future<PostItem> Function()? onLoadComments;
+  final ValueChanged<PostAuthor>? onCommentAuthorTap;
   final VoidCallback? onAuthorTap;
 
   const PostCard({
@@ -43,6 +40,8 @@ class PostCard extends StatelessWidget {
     this.onReport,
     this.onAddComment,
     this.onDeleteComment,
+    this.onLoadComments,
+    this.onCommentAuthorTap,
     this.onAuthorTap,
   });
 
@@ -55,10 +54,7 @@ class PostCard extends StatelessWidget {
         items.add(
           const PopupMenuItem<_PostMenuAction>(
             value: _PostMenuAction.edit,
-            child: _MenuItemRow(
-              icon: Icons.edit_outlined,
-              label: 'Edit post',
-            ),
+            child: _MenuItemRow(icon: Icons.edit_outlined, label: 'Edit post'),
           ),
         );
       }
@@ -89,10 +85,7 @@ class PostCard extends StatelessWidget {
       items.add(
         const PopupMenuItem<_PostMenuAction>(
           value: _PostMenuAction.report,
-          child: _MenuItemRow(
-            icon: Icons.flag_outlined,
-            label: 'Report post',
-          ),
+          child: _MenuItemRow(icon: Icons.flag_outlined, label: 'Report post'),
         ),
       );
     }
@@ -128,6 +121,8 @@ class PostCard extends StatelessWidget {
         currentUserId: currentUserId,
         onAddComment: onAddComment,
         onDeleteComment: onDeleteComment,
+        onLoadComments: onLoadComments,
+        onCommentAuthorTap: onCommentAuthorTap,
       ),
     );
   }
@@ -144,8 +139,9 @@ class PostCard extends StatelessWidget {
         ? '$relativeTime · Edited'
         : (post.isEdited ? 'Edited' : relativeTime);
 
-    final authorName =
-        post.author.name.trim().isNotEmpty ? post.author.name.trim() : 'User';
+    final authorName = post.author.name.trim().isNotEmpty
+        ? post.author.name.trim()
+        : 'User';
 
     return Material(
       color: theme.colorScheme.surface,
@@ -159,156 +155,159 @@ class PostCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: InkWell(
-                  onTap: onAuthorTap,
-                  borderRadius: BorderRadius.circular(8),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Row(
-                      children: [
-                        UserAvatar(
-                          name: authorName,
-                          imageUrl: post.author.profilePictureUrl,
-                          radius: 18,
-                        ),
-                        const SizedBox(width: AppSpacing.md),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                authorName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              if (timestampLabel.isNotEmpty || post.isPrivate)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 2),
-                                  child: Row(
-                                    children: [
-                                      if (timestampLabel.isNotEmpty)
-                                        Flexible(
-                                          child: Text(
-                                            timestampLabel,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: theme.textTheme.bodySmall,
-                                          ),
-                                        ),
-                                      if (post.isPrivate) ...[
-                                        if (timestampLabel.isNotEmpty)
-                                          const SizedBox(width: 6),
-                                        Tooltip(
-                                          message: 'Private post',
-                                          child: Icon(
-                                            Icons.lock_outline,
-                                            size: 13,
-                                            color: theme
-                                                .colorScheme.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ],
-                                    ],
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: InkWell(
+                    onTap: onAuthorTap,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        children: [
+                          UserAvatar(
+                            name: authorName,
+                            imageUrl: post.author.profilePictureUrl,
+                            radius: 18,
+                          ),
+                          const SizedBox(width: AppSpacing.md),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  authorName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                            ],
+                                if (timestampLabel.isNotEmpty || post.isPrivate)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 2),
+                                    child: Row(
+                                      children: [
+                                        if (timestampLabel.isNotEmpty)
+                                          Flexible(
+                                            child: Text(
+                                              timestampLabel,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: theme.textTheme.bodySmall,
+                                            ),
+                                          ),
+                                        if (post.isPrivate) ...[
+                                          if (timestampLabel.isNotEmpty)
+                                            const SizedBox(width: 6),
+                                          Tooltip(
+                                            message: 'Private post',
+                                            child: Icon(
+                                              Icons.lock_outline,
+                                              size: 13,
+                                              color: theme
+                                                  .colorScheme
+                                                  .onSurfaceVariant,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              if (post.language != null && post.language!.trim().isNotEmpty) ...[
+                if (post.language != null &&
+                    post.language!.trim().isNotEmpty) ...[
+                  const SizedBox(width: AppSpacing.sm),
+                  LanguageBadge(
+                    language: post.language!,
+                    label: post.languageLabel,
+                  ),
+                ],
+                if (menuItems.isNotEmpty) ...[
+                  const SizedBox(width: AppSpacing.xs),
+                  PopupMenuButton<_PostMenuAction>(
+                    tooltip: 'Post options',
+                    onSelected: _handleMenuAction,
+                    itemBuilder: _buildMenuItems,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
+                    icon: Icon(
+                      Icons.more_horiz,
+                      size: 20,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            if (segments.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.md),
+              for (var i = 0; i < segments.length; i++) ...[
+                if (i > 0) const SizedBox(height: AppSpacing.sm),
+                if (segments[i].isCode)
+                  _CodeBlockCard(segment: segments[i])
+                else
+                  Text(segments[i].text, style: theme.textTheme.bodyLarge),
+              ],
+            ],
+            if (resolvedImage != null) ...[
+              const SizedBox(height: AppSpacing.md),
+              _PostImageFrame(imageUrl: resolvedImage),
+            ],
+            if (post.repoShare != null) ...[
+              const SizedBox(height: AppSpacing.md),
+              _RepoShareCard(repo: post.repoShare!),
+            ],
+            const SizedBox(height: AppSpacing.md),
+            const Divider(height: 1),
+            const SizedBox(height: AppSpacing.sm),
+            Row(
+              children: [
+                _PostActionButton(
+                  icon: post.isLikedByMe
+                      ? Icons.favorite
+                      : Icons.favorite_border,
+                  count: post.likesCount,
+                  activeColor: post.isLikedByMe
+                      ? theme.colorScheme.error
+                      : null,
+                  tooltip: 'Like',
+                  onTap: onLike,
+                ),
                 const SizedBox(width: AppSpacing.sm),
-                LanguageBadge(
-                  language: post.language!,
-                  label: post.languageLabel,
+                _PostActionButton(
+                  icon: Icons.chat_bubble_outline,
+                  count: post.commentsCount,
+                  tooltip: 'Comments',
+                  onTap: () => _openCommentsSheet(context),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                _PostActionButton(
+                  icon: post.isFavoritedByMe
+                      ? Icons.bookmark
+                      : Icons.bookmark_border,
+                  count: post.favoritesCount,
+                  activeColor: post.isFavoritedByMe
+                      ? theme.colorScheme.primary
+                      : null,
+                  tooltip: 'Save',
+                  onTap: onFavorite,
                 ),
               ],
-              if (menuItems.isNotEmpty) ...[
-                const SizedBox(width: AppSpacing.xs),
-                PopupMenuButton<_PostMenuAction>(
-                  tooltip: 'Post options',
-                  onSelected: _handleMenuAction,
-                  itemBuilder: _buildMenuItems,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
-                  ),
-                  icon: Icon(
-                    Icons.more_horiz,
-                    size: 20,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ],
-          ),
-          if (segments.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.md),
-            for (var i = 0; i < segments.length; i++) ...[
-              if (i > 0) const SizedBox(height: AppSpacing.sm),
-              if (segments[i].isCode)
-                _CodeBlockCard(segment: segments[i])
-              else
-                Text(
-                  segments[i].text,
-                  style: theme.textTheme.bodyLarge,
-                ),
-            ],
+            ),
           ],
-          if (resolvedImage != null) ...[
-            const SizedBox(height: AppSpacing.md),
-            _PostImageFrame(imageUrl: resolvedImage),
-          ],
-          if (post.repoShare != null) ...[
-            const SizedBox(height: AppSpacing.md),
-            _RepoShareCard(repo: post.repoShare!),
-          ],
-          const SizedBox(height: AppSpacing.md),
-          const Divider(height: 1),
-          const SizedBox(height: AppSpacing.sm),
-          Row(
-            children: [
-              _PostActionButton(
-                icon:
-                    post.isLikedByMe ? Icons.favorite : Icons.favorite_border,
-                count: post.likesCount,
-                activeColor: post.isLikedByMe ? theme.colorScheme.error : null,
-                tooltip: 'Like',
-                onTap: onLike,
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              _PostActionButton(
-                icon: Icons.chat_bubble_outline,
-                count: post.commentsCount,
-                tooltip: 'Comments',
-                onTap: () => _openCommentsSheet(context),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              _PostActionButton(
-                icon: post.isFavoritedByMe
-                    ? Icons.bookmark
-                    : Icons.bookmark_border,
-                count: post.favoritesCount,
-                activeColor:
-                    post.isFavoritedByMe ? theme.colorScheme.primary : null,
-                tooltip: 'Save',
-                onTap: onFavorite,
-              ),
-            ],
-          ),
-        ],
-      ),
+        ),
       ),
     );
   }
@@ -319,11 +318,7 @@ class _MenuItemRow extends StatelessWidget {
   final String label;
   final Color? color;
 
-  const _MenuItemRow({
-    required this.icon,
-    required this.label,
-    this.color,
-  });
+  const _MenuItemRow({required this.icon, required this.label, this.color});
 
   @override
   Widget build(BuildContext context) {
@@ -386,9 +381,7 @@ class _CodeBlockCard extends StatelessWidget {
             ),
             decoration: const BoxDecoration(
               color: AppPalette.codeHeaderBg,
-              border: Border(
-                bottom: BorderSide(color: AppPalette.darkBorder),
-              ),
+              border: Border(bottom: BorderSide(color: AppPalette.darkBorder)),
             ),
             child: Row(
               children: [
@@ -514,10 +507,7 @@ class _PostImageFrame extends StatelessWidget {
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                     const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      'Image unavailable',
-                      style: theme.textTheme.bodySmall,
-                    ),
+                    Text('Image unavailable', style: theme.textTheme.bodySmall),
                   ],
                 ),
               ),
@@ -642,8 +632,7 @@ class _RepoShareCard extends StatelessWidget {
                 runSpacing: AppSpacing.xs,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  if (repo.language != null &&
-                      repo.language!.trim().isNotEmpty)
+                  if (repo.language != null && repo.language!.trim().isNotEmpty)
                     LanguageBadge(language: repo.language!),
                   _MetricChip(
                     icon: Icons.star_border,
@@ -667,10 +656,7 @@ class _MetricChip extends StatelessWidget {
   final IconData icon;
   final String label;
 
-  const _MetricChip({
-    required this.icon,
-    required this.label,
-  });
+  const _MetricChip({required this.icon, required this.label});
 
   @override
   Widget build(BuildContext context) {
@@ -678,11 +664,7 @@ class _MetricChip extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(
-          icon,
-          size: 15,
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
+        Icon(icon, size: 15, color: theme.colorScheme.onSurfaceVariant),
         const SizedBox(width: AppSpacing.xs),
         Text(
           label,
@@ -756,12 +738,16 @@ class _CommentsSheet extends StatefulWidget {
   final int? currentUserId;
   final Future<PostComment?> Function(String content)? onAddComment;
   final Future<void> Function(int commentId)? onDeleteComment;
+  final Future<PostItem> Function()? onLoadComments;
+  final ValueChanged<PostAuthor>? onCommentAuthorTap;
 
   const _CommentsSheet({
     required this.post,
     this.currentUserId,
     this.onAddComment,
     this.onDeleteComment,
+    this.onLoadComments,
+    this.onCommentAuthorTap,
   });
 
   @override
@@ -773,16 +759,54 @@ class _CommentsSheetState extends State<_CommentsSheet> {
   final TextEditingController _controller = TextEditingController();
   final Set<int> _deletingIds = {};
   bool _isSubmitting = false;
+  bool _isLoading = false;
+  String? _loadError;
   String? _errorText;
 
   @override
   void initState() {
     super.initState();
     _comments = List<PostComment>.from(widget.post.comments);
+    _controller.addListener(_inputChanged);
+    _loadComments();
+  }
+
+  void _inputChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _loadComments() async {
+    final loader = widget.onLoadComments;
+    if (loader == null || _isLoading) return;
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
+    try {
+      final fresh = await loader();
+      if (!mounted) return;
+      setState(() {
+        _comments = List<PostComment>.from(fresh.comments);
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = error is ApiException
+            ? error.message
+            : 'Unable to load comments.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
   }
 
   @override
   void dispose() {
+    _controller.removeListener(_inputChanged);
     _controller.dispose();
     super.dispose();
   }
@@ -799,7 +823,9 @@ class _CommentsSheetState extends State<_CommentsSheet> {
 
   Future<void> _submitComment() async {
     final handler = widget.onAddComment;
-    if (handler == null || _isSubmitting) return;
+    if (handler == null || _isSubmitting || _isLoading || _loadError != null) {
+      return;
+    }
 
     final text = _controller.text.trim();
     if (text.isEmpty) return;
@@ -830,7 +856,30 @@ class _CommentsSheetState extends State<_CommentsSheet> {
 
   Future<void> _deleteComment(int commentId) async {
     final handler = widget.onDeleteComment;
-    if (handler == null || _deletingIds.contains(commentId)) return;
+    if (handler == null ||
+        _deletingIds.contains(commentId) ||
+        _isLoading ||
+        _loadError != null) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete comment?'),
+        content: const Text('This comment will be permanently deleted.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
 
     setState(() {
       _deletingIds.add(commentId);
@@ -848,8 +897,9 @@ class _CommentsSheetState extends State<_CommentsSheet> {
       if (!mounted) return;
       setState(() {
         _deletingIds.remove(commentId);
-        _errorText =
-            e is ApiException ? e.message : 'Unable to delete comment.';
+        _errorText = e is ApiException
+            ? e.message
+            : 'Unable to delete comment.';
       });
     }
   }
@@ -921,7 +971,26 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                 ),
               ),
             Flexible(
-              child: _comments.isEmpty
+              child: _isLoading
+                  ? const Padding(
+                      padding: EdgeInsets.all(32),
+                      child: CircularProgressIndicator(),
+                    )
+                  : _loadError != null
+                  ? Padding(
+                      padding: const EdgeInsets.all(AppSpacing.lg),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(_loadError!),
+                          TextButton(
+                            onPressed: _loadComments,
+                            child: const Text('Retry'),
+                          ),
+                        ],
+                      ),
+                    )
+                  : _comments.isEmpty
                   ? Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: AppSpacing.xxl,
@@ -964,10 +1033,17 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                         return Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            UserAvatar(
-                              name: authorName,
-                              imageUrl: comment.author.profilePictureUrl,
-                              radius: 15,
+                            InkWell(
+                              onTap: widget.onCommentAuthorTap == null
+                                  ? null
+                                  : () => widget.onCommentAuthorTap!(
+                                      comment.author,
+                                    ),
+                              child: UserAvatar(
+                                name: authorName,
+                                imageUrl: comment.author.profilePictureUrl,
+                                radius: 15,
+                              ),
                             ),
                             const SizedBox(width: AppSpacing.md),
                             Expanded(
@@ -977,13 +1053,22 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                                   Row(
                                     children: [
                                       Flexible(
-                                        child: Text(
-                                          authorName,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: theme.textTheme.titleSmall
-                                              ?.copyWith(
-                                            fontWeight: FontWeight.w600,
+                                        child: InkWell(
+                                          onTap:
+                                              widget.onCommentAuthorTap == null
+                                              ? null
+                                              : () =>
+                                                    widget.onCommentAuthorTap!(
+                                                      comment.author,
+                                                    ),
+                                          child: Text(
+                                            authorName,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.titleSmall
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w600,
+                                                ),
                                           ),
                                         ),
                                       ),
@@ -1043,6 +1128,8 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                     Expanded(
                       child: TextField(
                         controller: _controller,
+                        enabled:
+                            !_isLoading && _loadError == null && !_isSubmitting,
                         minLines: 1,
                         maxLines: 3,
                         maxLength: 2000,
@@ -1056,7 +1143,13 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     FilledButton(
-                      onPressed: _isSubmitting ? null : _submitComment,
+                      onPressed:
+                          _isSubmitting ||
+                              _isLoading ||
+                              _loadError != null ||
+                              _controller.text.trim().isEmpty
+                          ? null
+                          : _submitComment,
                       style: FilledButton.styleFrom(
                         minimumSize: const Size(44, 44),
                         padding: EdgeInsets.zero,
@@ -1070,7 +1163,10 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                                 color: theme.colorScheme.onPrimary,
                               ),
                             )
-                          : const Icon(Icons.send_outlined, size: 18),
+                          : Semantics(
+                              label: 'Send comment',
+                              child: Icon(Icons.send_outlined, size: 18),
+                            ),
                     ),
                   ],
                 ),

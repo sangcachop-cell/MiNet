@@ -35,10 +35,20 @@ builder.Services.AddScoped<IHashtagsService, HashtagsService>();
 builder.Services.AddScoped<IStoriesService, StoriesService>();
 builder.Services.AddScoped<IFilesService>(_ => new FilesService(builder.Environment.WebRootPath));
 builder.Services.AddScoped<IUsersService, UsersService>();
+builder.Services.AddScoped<IProfileService, ProfileService>();
+builder.Services.AddScoped<ISearchService, SearchService>();
 builder.Services.AddScoped<IFriendsService, FriendsService>();
 builder.Services.AddScoped<IAdminService, AdminService>();
 builder.Services.AddScoped<IChatService, ChatService>();
+builder.Services.AddScoped<ICallService, CallService>();
+builder.Services.AddScoped<IIceServerService, IceServerService>();
+builder.Services.AddSingleton<ICallSessionTracker, CallSessionTracker>();
+builder.Services.Configure<CallOptions>(builder.Configuration.GetSection(CallOptions.SectionName));
+builder.Services.Configure<IceServerOptions>(builder.Configuration.GetSection(IceServerOptions.SectionName));
+builder.Services.AddHostedService<MiNet.Services.CallTimeoutWorker>();
 builder.Services.AddSingleton<IChatConnectionTracker, ChatConnectionTracker>();
+builder.Services.AddSingleton<IChatPushQueue, ChatPushQueue>();
+builder.Services.AddHostedService<MiNet.Services.ChatPushWorker>();
 builder.Services.AddScoped<IRepoBookmarksService, RepoBookmarksService>();
 builder.Services.AddScoped<IDigestService, DigestService>();
 builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
@@ -47,7 +57,6 @@ builder.Services.AddSingleton<IMobileOAuthCodeStore, MobileOAuthCodeStore>();
 
 // JWT configuration (signing key comes from dotnet user-secrets / environment)
 builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptions.SectionName));
-var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
 
 // Push notifications (FCM) & mobile OAuth deep-link configuration
 builder.Services.Configure<FcmOptions>(builder.Configuration.GetSection(FcmOptions.SectionName));
@@ -81,6 +90,25 @@ builder.Services.ConfigureApplicationCookie(options =>
 {
     options.LoginPath = "/Authentication/Login";
     options.AccessDeniedPath = "/Authentication/AccessDenied";
+    options.Events.OnValidatePrincipal = async context =>
+    {
+        await SecurityStampValidator.ValidatePrincipalAsync(context);
+        if (context.Principal?.Identity?.IsAuthenticated != true) return;
+
+        var userManager = context.HttpContext.RequestServices.GetRequiredService<UserManager<User>>();
+        var user = await userManager.GetUserAsync(context.Principal);
+        var identityOptions = context.HttpContext.RequestServices
+            .GetRequiredService<IOptions<IdentityOptions>>().Value;
+        var cookieStampType = identityOptions.ClaimsIdentity.SecurityStampClaimType;
+        var cookieStamp = context.Principal?.FindFirstValue(cookieStampType);
+        if (user == null || user.IsDeleted || await userManager.IsLockedOutAsync(user) ||
+            string.IsNullOrEmpty(cookieStamp) ||
+            !string.Equals(cookieStamp, user.SecurityStamp, StringComparison.Ordinal))
+        {
+            context.RejectPrincipal();
+            await context.HttpContext.RequestServices.GetRequiredService<SignInManager<User>>().SignOutAsync();
+        }
+    };
 });
 
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
@@ -203,10 +231,14 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
 
             return Task.CompletedTask;
         };
-    }).AddJwtBearer(options =>
+    }).AddJwtBearer();
+
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<IOptions<JwtOptions>, IHostEnvironment>((options, configuredJwt, environment) =>
     {
+        var jwtOptions = configuredJwt.Value;
         var hasValidKey = !string.IsNullOrWhiteSpace(jwtOptions.Key) && jwtOptions.Key.Length >= 32;
-        if (!hasValidKey && !builder.Environment.IsDevelopment())
+        if (!hasValidKey && !environment.IsDevelopment())
         {
             throw new InvalidOperationException(
                 "Jwt:Key must be configured with at least 32 characters in non-Development environments.");
@@ -244,7 +276,7 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
                 var accessToken = ctx.Request.Query["access_token"];
                 var path = ctx.HttpContext.Request.Path;
                 if (!string.IsNullOrEmpty(accessToken) &&
-                    (path.StartsWithSegments("/chatHub") || path.StartsWithSegments("/notificationHub")))
+                    (path.StartsWithSegments("/chatHub") || path.StartsWithSegments("/notificationHub") || path.StartsWithSegments("/callHub")))
                 {
                     ctx.Token = accessToken;
                 }
@@ -271,6 +303,13 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
                 {
                     ctx.Fail("This account is locked.");
                     return;
+                }
+
+                if (ctx.Principal?.Identity is ClaimsIdentity identity)
+                {
+                    foreach (var claim in identity.FindAll(ClaimTypes.Name).ToList())
+                        identity.RemoveClaim(claim);
+                    identity.AddClaim(new Claim(ClaimTypes.Name, user.Name ?? user.UserName ?? "User"));
                 }
             },
             OnChallenge = async ctx =>
@@ -475,11 +514,16 @@ var hubAuthPolicy = new AuthorizeAttribute
 {
     AuthenticationSchemes = $"{IdentityConstants.ApplicationScheme},{JwtBearerDefaults.AuthenticationScheme}"
 };
-app.MapHub<NotificationHub>("/notificationHub")
+app.MapHub<NotificationHub>("/notificationHub", options => options.CloseOnAuthenticationExpiration = true)
     .RequireCors("MobileApi")
     .RequireAuthorization(hubAuthPolicy);
-app.MapHub<ChatHub>("/chatHub")
+app.MapHub<ChatHub>("/chatHub", options => options.CloseOnAuthenticationExpiration = true)
+    .RequireCors("MobileApi")
+    .RequireAuthorization(hubAuthPolicy);
+app.MapHub<CallHub>("/callHub", options => options.CloseOnAuthenticationExpiration = true)
     .RequireCors("MobileApi")
     .RequireAuthorization(hubAuthPolicy);
 
 app.Run();
+
+public partial class Program { }

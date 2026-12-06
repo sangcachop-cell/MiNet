@@ -148,46 +148,28 @@ namespace MiNet.Controllers
         [HttpPost]
         [Authorize]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> UpdatePassword(UpdatePasswordVM updatePasswordVM)
+        public async Task<IActionResult> UpdatePassword(UpdatePasswordVM updatePasswordVM,
+            [FromServices] MiNet.Data.Services.IProfileService profileService)
         {
-            if (updatePasswordVM.NewPassword != updatePasswordVM.ConfirmPassword)
-            {
-                TempData["PasswordError"] = "Passwords do not match";
-                TempData["ActiveTab"] = "Password";
-
-                return RedirectToAction("Index", "Settings");
-            }
-
             var loggedInUser = await _userManager.GetUserAsync(User);
             if (loggedInUser == null)
                 return RedirectToAction("Login");
 
-            var currentPassword = updatePasswordVM.CurrentPassword ?? string.Empty;
-            var newPassword = updatePasswordVM.NewPassword ?? string.Empty;
-            var isCurrentPasswordValid = await _userManager.CheckPasswordAsync(loggedInUser, currentPassword);
-
-            if (!isCurrentPasswordValid)
+            TempData["ActiveTab"] = "Password";
+            try
             {
-                TempData["PasswordError"] = "Current password is invalid";
-                TempData["ActiveTab"] = "Password";
-                return RedirectToAction("Index", "Settings");
-            }
-
-            var result = await _userManager.ChangePasswordAsync(loggedInUser, currentPassword, newPassword);
-
-            if (result.Succeeded)
-            {
+                await profileService.ChangePasswordAsync(loggedInUser.Id, new MiNet.Data.Dtos.Api.ChangePasswordRequestDto
+                {
+                    CurrentPassword = updatePasswordVM.CurrentPassword ?? string.Empty,
+                    NewPassword = updatePasswordVM.NewPassword ?? string.Empty,
+                    ConfirmPassword = updatePasswordVM.ConfirmPassword ?? string.Empty
+                });
                 TempData["PasswordSuccess"] = "Password updated successfully";
-                TempData["ActiveTab"] = "Password";
                 await _signInManager.RefreshSignInAsync(loggedInUser);
             }
-            else
+            catch (MiNet.Data.Services.ProfileServiceException error)
             {
-                var errorMessage = string.Join(" ", result.Errors.Select(e => e.Description));
-                TempData["PasswordError"] = string.IsNullOrWhiteSpace(errorMessage)
-                    ? "Password could not be updated."
-                    : errorMessage;
-                TempData["ActiveTab"] = "Password";
+                TempData["PasswordError"] = error.Message;
             }
 
             return RedirectToAction("Index", "Settings");

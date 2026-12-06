@@ -1,4 +1,4 @@
-﻿using MiNet.Data.Dtos;
+using MiNet.Data.Dtos;
 using MiNet.Data.Models;
 using System;
 using System.Collections.Generic;
@@ -13,6 +13,7 @@ namespace MiNet.Data.Services
         Task<User> GetUser(int loggedInUserId);
         Task UpdateUserProfilePicture(int loggedInUserId, string profilePictureUrl);
         Task<List<Post>> GetUserPosts(int userId, int? viewerUserId = null);
+        Task<PagedPostsResult> GetUserPostsPageAsync(int userId, int viewerUserId, int skip = 0, int take = 20);
 
         /// <summary>Languages found in the user's GitHub repos (empty when not linked).</summary>
         Task<List<UserLanguage>> GetUserLanguagesAsync(int userId);

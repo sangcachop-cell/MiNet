@@ -1,4 +1,4 @@
-﻿using MiNet.Data.Dtos;
+using MiNet.Data.Dtos;
 using MiNet.Data.Models;
 using Microsoft.EntityFrameworkCore;
 using System;
@@ -19,7 +19,7 @@ namespace MiNet.Data.Services
 
         public async Task<User> GetUser(int loggedInUserId)
         {
-            return await _appDbContext.Users.FirstOrDefaultAsync(n => n.Id == loggedInUserId) ?? new User();
+            return await _appDbContext.Users.AsNoTracking().FirstOrDefaultAsync(n => n.Id == loggedInUserId) ?? new User();
         }
 
         public async Task UpdateUserProfilePicture(int loggedInUserId, string profilePictureUrl)
@@ -36,23 +36,23 @@ namespace MiNet.Data.Services
 
         public async Task<List<Post>> GetUserPosts(int userId, int? viewerUserId = null)
         {
-            var query = _appDbContext.Posts
-                .Where(n => n.UserId == userId && n.Reports.Count < 5 && !n.IsDeleted);
+            return await ParityQueries.WithPostDetails(ParityQueries.VisiblePosts(_appDbContext, viewerUserId ?? 0)
+                    .Where(p => p.UserId == userId))
+                .OrderByDescending(p => p.DateCreated).ThenByDescending(p => p.Id).ToListAsync();
+        }
 
-            if (viewerUserId.HasValue && viewerUserId.Value != userId)
-                query = query.Where(n => !n.IsPrivate);
-
-            var allPosts = await query
-                .Include(n => n.User)
-                .Include(n => n.Likes)
-                .Include(n => n.Favorites)
-                .Include(n => n.Comments).ThenInclude(n => n.User)
-                .Include(n => n.Reports)
-                .Include(n => n.RepoShare)
-                .OrderByDescending(n => n.DateCreated)
-                .ToListAsync();
-
-            return allPosts;
+        public async Task<PagedPostsResult> GetUserPostsPageAsync(int userId, int viewerUserId, int skip = 0, int take = 20)
+        {
+            (skip, take) = ParityQueries.Page(skip, take);
+            var query = ParityQueries.VisiblePosts(_appDbContext, viewerUserId).Where(p => p.UserId == userId);
+            var count = await query.CountAsync();
+            return new PagedPostsResult
+            {
+                TotalCount = count,
+                Items = skip >= count ? new List<Post>() : await ParityQueries.WithPostDetails(query)
+                    .OrderByDescending(p => p.DateCreated).ThenByDescending(p => p.Id)
+                    .Skip(skip).Take(take).ToListAsync()
+            };
         }
 
         public async Task<List<UserLanguage>> GetUserLanguagesAsync(int userId)
@@ -72,7 +72,9 @@ namespace MiNet.Data.Services
             if (user == null) return;
 
             user.GitHubLogin = login;
-            user.GitHubId = githubId;
+            // Metadata-only syncs pass null; only an OAuth result may replace the linked GitHub ID.
+            if (githubId.HasValue)
+                user.GitHubId = githubId;
             user.GitHubSyncedAt = DateTime.Now;
 
             _appDbContext.UserLanguages.RemoveRange(user.Languages);

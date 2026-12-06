@@ -1,22 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/admin_portal_notice.dart';
+import '../../stories/providers/stories_provider.dart';
+import '../../stories/widgets/stories_rail.dart';
 import '../models/post_models.dart';
 import '../providers/feed_provider.dart';
 import '../widgets/create_post_sheet.dart';
-import '../widgets/post_card.dart';
+import '../widgets/connected_post_card.dart';
 
 class FeedScreen extends StatefulWidget {
   final int? currentUserId;
   final void Function(PostAuthor author)? onAuthorTap;
+  final VoidCallback? onSearchTap;
 
   const FeedScreen({
     super.key,
     this.currentUserId,
     this.onAuthorTap,
+    this.onSearchTap,
   });
 
   @override
@@ -59,147 +62,31 @@ class _FeedScreenState extends State<FeedScreen> {
     final messenger = ScaffoldMessenger.maybeOf(context);
     messenger?.hideCurrentSnackBar();
     messenger?.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        duration: const Duration(seconds: 2),
-      ),
+      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
     );
-  }
-
-  String _errorText(Object error, String fallback) {
-    return error is ApiException ? error.message : fallback;
   }
 
   Future<void> _openCreatePostSheet() async {
     final provider = context.read<FeedProvider>();
     final created = await CreatePostSheet.show(
       context,
-      onSubmit: ({
-        required String content,
-        String? filePath,
-        List<int>? fileBytes,
-        String? fileName,
-      }) async {
-        await provider.createPost(
-          content: content,
-          filePath: filePath,
-          fileBytes: fileBytes,
-          fileName: fileName,
-        );
-      },
+      onSubmit:
+          ({
+            required String content,
+            String? filePath,
+            List<int>? fileBytes,
+            String? fileName,
+          }) async {
+            await provider.createPost(
+              content: content,
+              filePath: filePath,
+              fileBytes: fileBytes,
+              fileName: fileName,
+            );
+          },
     );
     if (created == true && mounted) {
       _showSnack('Post published');
-    }
-  }
-
-  Future<void> _openEditPostSheet(PostItem post) async {
-    final provider = context.read<FeedProvider>();
-    final updated = await CreatePostSheet.show(
-      context,
-      initialContent: post.content,
-      isEditing: true,
-      onSubmit: ({
-        required String content,
-        String? filePath,
-        List<int>? fileBytes,
-        String? fileName,
-      }) async {
-        await provider.updatePost(post.id, content);
-      },
-    );
-    if (updated == true && mounted) {
-      _showSnack('Post updated');
-    }
-  }
-
-  Future<void> _handleLike(PostItem post) async {
-    try {
-      await context.read<FeedProvider>().toggleLike(post.id);
-    } catch (e) {
-      _showSnack(_errorText(e, 'Unable to update like.'));
-    }
-  }
-
-  Future<void> _handleFavorite(PostItem post) async {
-    try {
-      await context.read<FeedProvider>().toggleFavorite(post.id);
-    } catch (e) {
-      _showSnack(_errorText(e, 'Unable to update saved state.'));
-    }
-  }
-
-  Future<void> _handleToggleVisibility(PostItem post) async {
-    try {
-      final updated =
-          await context.read<FeedProvider>().toggleVisibility(post.id);
-      _showSnack(
-        updated.isPrivate ? 'Post set to private' : 'Post set to public',
-      );
-    } catch (e) {
-      _showSnack(_errorText(e, 'Unable to update post visibility.'));
-    }
-  }
-
-  Future<void> _handleDelete(PostItem post) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete post'),
-        content: const Text('This post will be removed from the feed.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(dialogContext).colorScheme.error,
-              foregroundColor: Theme.of(dialogContext).colorScheme.onError,
-            ),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true || !mounted) return;
-
-    try {
-      await context.read<FeedProvider>().deletePost(post.id);
-      _showSnack('Post deleted');
-    } catch (e) {
-      _showSnack(_errorText(e, 'Unable to delete post.'));
-    }
-  }
-
-  Future<void> _handleReport(PostItem post) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Report post'),
-        content: const Text('Report this post for moderator review.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Report'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true || !mounted) return;
-
-    try {
-      await context.read<FeedProvider>().reportPost(post.id);
-      _showSnack('Post reported');
-    } catch (e) {
-      _showSnack(_errorText(e, 'Unable to report post.'));
     }
   }
 
@@ -208,19 +95,23 @@ class _FeedScreenState extends State<FeedScreen> {
     final isAdmin = isAdminSession(context, listen: true);
     if (isAdmin) {
       return Scaffold(
-        appBar: AppBar(
-          title: const Text('Feed'),
-        ),
+        appBar: AppBar(title: const Text('Feed')),
         body: const AdminPortalNotice.fullTab(sectionName: 'Feed'),
       );
     }
 
     final provider = context.watch<FeedProvider>();
+    final stories = context.watch<StoriesProvider?>();
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Feed'),
         actions: [
+          IconButton(
+            onPressed: widget.onSearchTap,
+            icon: const Icon(Icons.search),
+            tooltip: 'Search',
+          ),
           IconButton(
             onPressed: _openCreatePostSheet,
             icon: const Icon(Icons.add_box_outlined),
@@ -231,6 +122,7 @@ class _FeedScreenState extends State<FeedScreen> {
       ),
       body: Column(
         children: [
+          if (stories != null) StoriesRail(provider: stories),
           _LanguageFilterBar(
             languages: provider.languages,
             selectedLanguage: provider.selectedLanguage,
@@ -238,7 +130,9 @@ class _FeedScreenState extends State<FeedScreen> {
           ),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: () => provider.loadInitial(),
+              onRefresh: () async {
+                await Future.wait([provider.loadInitial(), if (stories != null) stories.load()]);
+              },
               child: _buildBody(context, provider),
             ),
           ),
@@ -249,9 +143,7 @@ class _FeedScreenState extends State<FeedScreen> {
 
   Widget _buildBody(BuildContext context, FeedProvider provider) {
     if (provider.isLoading && provider.posts.isEmpty) {
-      return const Center(
-        child: CircularProgressIndicator(strokeWidth: 2.2),
-      );
+      return const Center(child: CircularProgressIndicator(strokeWidth: 2.2));
     }
 
     if (provider.errorMessage != null && provider.posts.isEmpty) {
@@ -312,24 +204,10 @@ class _FeedScreenState extends State<FeedScreen> {
         }
 
         final post = provider.posts[index];
-        return PostCard(
+        return ConnectedPostCard(
           key: ValueKey<int>(post.id),
-          post: post,
-          currentUserId: widget.currentUserId,
-          onLike: () => _handleLike(post),
-          onFavorite: () => _handleFavorite(post),
-          onEdit: post.isOwner ? () => _openEditPostSheet(post) : null,
-          onDelete: post.isOwner ? () => _handleDelete(post) : null,
-          onToggleVisibility:
-              post.isOwner ? () => _handleToggleVisibility(post) : null,
-          onReport: !post.isOwner ? () => _handleReport(post) : null,
-          onAddComment: (content) =>
-              context.read<FeedProvider>().addComment(post.id, content),
-          onDeleteComment: (commentId) =>
-              context.read<FeedProvider>().deleteComment(post.id, commentId),
-          onAuthorTap: widget.onAuthorTap != null
-              ? () => widget.onAuthorTap!(post.author)
-              : null,
+          postId: post.id,
+          onAuthorTap: widget.onAuthorTap,
         );
       },
     );
@@ -355,9 +233,7 @@ class _LanguageFilterBar extends StatelessWidget {
       width: double.infinity,
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
-        border: Border(
-          bottom: BorderSide(color: theme.colorScheme.outline),
-        ),
+        border: Border(bottom: BorderSide(color: theme.colorScheme.outline)),
       ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
@@ -410,10 +286,12 @@ class _FilterChipPill extends StatelessWidget {
     final bgColor = selected
         ? theme.colorScheme.primary.withValues(alpha: 0.12)
         : theme.colorScheme.surfaceContainerHighest;
-    final borderColor =
-        selected ? theme.colorScheme.primary : theme.colorScheme.outline;
-    final textColor =
-        selected ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant;
+    final borderColor = selected
+        ? theme.colorScheme.primary
+        : theme.colorScheme.outline;
+    final textColor = selected
+        ? theme.colorScheme.primary
+        : theme.colorScheme.onSurfaceVariant;
 
     return Material(
       color: bgColor,
@@ -517,10 +395,7 @@ class _FeedMessageState extends StatelessWidget {
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   if (usePrimaryAction)
-                    FilledButton(
-                      onPressed: onAction,
-                      child: Text(actionLabel),
-                    )
+                    FilledButton(onPressed: onAction, child: Text(actionLabel))
                   else
                     OutlinedButton(
                       onPressed: onAction,
@@ -540,10 +415,7 @@ class _PaginationErrorFooter extends StatelessWidget {
   final String message;
   final VoidCallback onRetry;
 
-  const _PaginationErrorFooter({
-    required this.message,
-    required this.onRetry,
-  });
+  const _PaginationErrorFooter({required this.message, required this.onRetry});
 
   @override
   Widget build(BuildContext context) {
@@ -560,22 +432,10 @@ class _PaginationErrorFooter extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(
-            Icons.error_outline,
-            size: 18,
-            color: theme.colorScheme.error,
-          ),
+          Icon(Icons.error_outline, size: 18, color: theme.colorScheme.error),
           const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              message,
-              style: theme.textTheme.bodySmall,
-            ),
-          ),
-          TextButton(
-            onPressed: onRetry,
-            child: const Text('Retry'),
-          ),
+          Expanded(child: Text(message, style: theme.textTheme.bodySmall)),
+          TextButton(onPressed: onRetry, child: const Text('Retry')),
         ],
       ),
     );

@@ -13,35 +13,53 @@ namespace MiNet.Data.Services
     {
         private readonly AppDbContext _context;
         private readonly UserManager<User> _userManager;
+        private readonly IChatConnectionTracker _connectionTracker;
+        private readonly IChatService _chat;
 
-        public AdminService(AppDbContext context, UserManager<User> userManager)
+        public AdminService(AppDbContext context, UserManager<User> userManager, IChatConnectionTracker connectionTracker, IChatService chat)
         {
             _context = context;
             _userManager = userManager;
+            _connectionTracker = connectionTracker;
+            _chat = chat;
         }
 
         // ==================== Dashboard ====================
         public async Task<AdminDashboardViewModel> GetDashboardStatsAsync()
         {
             var now = DateTime.Now;
-            var monthAgo = now.AddMonths(-1);
+            var monthStart = new DateTime(now.Year, now.Month, 1);
 
             var model = new AdminDashboardViewModel
             {
-                TotalUsers = await _context.Users.CountAsync(),
-                TotalPosts = await _context.Posts.Where(p => !p.IsDeleted).CountAsync(),
-                TotalReports = await _context.Reports.CountAsync(),
-                OnlineUsers = 0, // Update once online-status tracking exists
+                TotalUsers = await GetTotalUsersCountAsync(),
+                TotalPosts = await _context.Posts.Where(p => !p.IsDeleted && !p.User.IsDeleted).CountAsync(),
+                TotalReports = await GetTotalReportsCountAsync(),
+                OnlineUsers = await GetOnlineUsersCountAsync(),
                 ReportedPosts = await GetReportedPostsAsync(),
                 TopPosts = await GetTopPostsAsync(5),
                 NewUsersThisMonth = await _context.Users
-                    .Where(u => u.LockoutEnd == null || u.LockoutEnd < now)
+                    .Where(u => !u.IsDeleted && u.DateCreated.HasValue && u.DateCreated.Value >= monthStart && u.DateCreated.Value <= now)
                     .CountAsync(),
                 NewPostsThisMonth = await _context.Posts
-                    .Where(p => !p.IsDeleted && p.DateCreated >= monthAgo)
+                    .Where(p => !p.IsDeleted && !p.User.IsDeleted && p.DateCreated >= monthStart && p.DateCreated <= now)
                     .CountAsync()
             };
 
+            model.UnknownRegistrationDates = await _context.Users.CountAsync(u => !u.IsDeleted && u.DateCreated == null);
+            var firstMonth = monthStart.AddMonths(-5);
+            var users = await _context.Users.Where(u => !u.IsDeleted && u.DateCreated.HasValue && u.DateCreated.Value >= firstMonth && u.DateCreated.Value <= now)
+                .GroupBy(u => new { u.DateCreated!.Value.Year, u.DateCreated.Value.Month })
+                .Select(g => new { g.Key.Year, g.Key.Month, Count = g.Count() }).ToListAsync();
+            var posts = await _context.Posts.Where(p => !p.IsDeleted && !p.User.IsDeleted && p.DateCreated >= firstMonth && p.DateCreated <= now)
+                .GroupBy(p => new { p.DateCreated.Year, p.DateCreated.Month })
+                .Select(g => new { g.Key.Year, g.Key.Month, Count = g.Count() }).ToListAsync();
+            model.MonthlyGrowth = Enumerable.Range(0, 6).Select(i => firstMonth.AddMonths(i)).Select(month => new AdminMonthlyGrowth
+            {
+                Month = month,
+                NewUsers = users.Where(u => u.Year == month.Year && u.Month == month.Month).Select(u => u.Count).FirstOrDefault(),
+                NewPosts = posts.Where(p => p.Year == month.Year && p.Month == month.Month).Select(p => p.Count).FirstOrDefault()
+            }).ToList();
             return model;
         }
 
@@ -51,8 +69,10 @@ namespace MiNet.Data.Services
             var posts = await _context.Posts
                 .Include(n => n.User)
                 .Include(n => n.Reports)
-                .Where(n => n.NrOfReports > 0 && !n.IsDeleted)
-                .OrderByDescending(p => p.NrOfReports)
+                .Include(n => n.Likes).Include(n => n.Comments).Include(n => n.Favorites)
+                .AsNoTracking().AsSplitQuery()
+                .Where(n => n.Reports.Any() && !n.IsDeleted && !n.User.IsDeleted)
+                .OrderByDescending(p => p.Reports.Count).ThenByDescending(p => p.Id)
                 .ToListAsync();
 
             return posts;
@@ -81,21 +101,18 @@ namespace MiNet.Data.Services
 
         public async Task RejectReportAsync(int postId)
         {
+            await using var tx = await _context.Database.BeginTransactionAsync();
+            await ParityQueries.LockAsync(_context, $"minet:post:{postId}");
             var postDb = await _context.Posts.FirstOrDefaultAsync(n => n.Id == postId);
-
-            if (postDb != null)
-            {
-                postDb.NrOfReports = 0;
-                _context.Posts.Update(postDb);
-                await _context.SaveChangesAsync();
-            }
+            if (postDb == null)
+                return;
 
             var postReports = await _context.Reports.Where(n => n.PostId == postId).ToListAsync();
-            if (postReports.Any())
-            {
-                _context.Reports.RemoveRange(postReports);
-                await _context.SaveChangesAsync();
-            }
+            _context.Reports.RemoveRange(postReports);
+            postDb.NrOfReports = 0;
+            _context.Entry(postDb).Property(p => p.NrOfReports).IsModified = true;
+            await _context.SaveChangesAsync();
+            await tx.CommitAsync();
         }
 
         // ==================== User Management ====================
@@ -106,10 +123,10 @@ namespace MiNet.Data.Services
                 .ToListAsync();
         }
 
-        public async Task<User> GetUserByIdAsync(int userId)
+        public async Task<User?> GetUserByIdAsync(int userId)
         {
             return await _context.Users
-                .Include(u => u.Posts)
+                .Include(u => u.Posts.Where(p => !p.IsDeleted))
                 .Include(u => u.Comments) 
                 .Include(u => u.Likes)  
                 .FirstOrDefaultAsync(u => u.Id == userId);
@@ -124,6 +141,7 @@ namespace MiNet.Data.Services
             await _context.SaveChangesAsync();
 
             await RevokeUserSessionsAndDevicesAsync(user);
+            await _chat.RefreshAccountChatStateAsync(userId);
         }
 
         public async Task UnlockUserAsync(int userId)
@@ -133,6 +151,7 @@ namespace MiNet.Data.Services
             {
                 user.LockoutEnd = null;
                 await _context.SaveChangesAsync();
+                await _chat.RefreshAccountChatStateAsync(userId);
             }
         }
 
@@ -239,6 +258,7 @@ namespace MiNet.Data.Services
             await _context.SaveChangesAsync();
 
             await RevokeUserSessionsAndDevicesAsync(user);
+            await _chat.RefreshAccountChatStateAsync(userId);
         }
 
         private async Task RevokeUserSessionsAndDevicesAsync(User user)
@@ -259,17 +279,17 @@ namespace MiNet.Data.Services
         // ==================== Analytics ====================
         public async Task<int> GetTotalUsersCountAsync()
         {
-            return await _context.Users.CountAsync();
+            return await _context.Users.CountAsync(u => !u.IsDeleted);
         }
 
         public async Task<int> GetTotalPostsCountAsync()
         {
-            return await _context.Posts.Where(p => !p.IsDeleted).CountAsync();
+            return await _context.Posts.Where(p => !p.IsDeleted && !p.User.IsDeleted).CountAsync();
         }
 
         public async Task<int> GetTotalReportsCountAsync()
         {
-            return await _context.Reports.CountAsync();
+            return await _context.Reports.CountAsync(r => !r.Post.IsDeleted && !r.Post.User.IsDeleted);
         }
 
 
@@ -277,16 +297,57 @@ namespace MiNet.Data.Services
         {
             return await _context.Posts
                 .Include(p => p.User)
-                .Include(p => p.Likes)
-                .Where(p => !p.IsDeleted)
-                .OrderByDescending(p => p.Likes.Count)
+                .Include(p => p.Likes).Include(p => p.Comments).Include(p => p.Favorites).Include(p => p.RepoShare)
+                .AsNoTracking().AsSplitQuery()
+                .Where(p => !p.IsDeleted && !p.User.IsDeleted)
+                .OrderByDescending(p => p.Likes.Count).ThenByDescending(p => p.Id)
                 .Take(count)
                 .ToListAsync();
         }
 
-        public Task<int> GetOnlineUsersCountAsync()
+        public async Task<int> GetOnlineUsersCountAsync()
         {
-            throw new NotImplementedException();
+            var onlineIds = _connectionTracker.GetOnlineUserIds().Distinct().ToList();
+            var now = DateTimeOffset.Now;
+            return onlineIds.Count == 0 ? 0 : await _context.Users.CountAsync(u => onlineIds.Contains(u.Id) && !u.IsDeleted &&
+                (!u.LockoutEnd.HasValue || u.LockoutEnd <= now));
+        }
+
+        public async Task<Post?> GetPostByIdAsync(int postId) => await _context.Posts.AsNoTracking().AsSplitQuery()
+            .Include(p => p.User).Include(p => p.Likes).Include(p => p.Comments).ThenInclude(c => c.User)
+            .Include(p => p.Favorites).Include(p => p.Reports).Include(p => p.RepoShare)
+            .FirstOrDefaultAsync(p => p.Id == postId && !p.IsDeleted);
+
+        public async Task<bool> IsAdministratorAsync(int userId)
+        {
+            var user = await _userManager.FindByIdAsync(userId.ToString());
+            return user != null && await _userManager.IsInRoleAsync(user, MiNet.Data.Helpers.Constants.AppRoles.Admin);
+        }
+
+        public async Task<AdminUsersPage> GetUsersPageAsync(string? query, string? status, int skip = 0, int take = 20)
+        {
+            skip = Math.Max(0, skip);
+            take = Math.Clamp(take, 1, 50);
+            var users = _context.Users.AsNoTracking().AsQueryable();
+            var now = DateTimeOffset.Now;
+            if (status == "deleted") users = users.Where(u => u.IsDeleted);
+            else
+            {
+                users = users.Where(u => !u.IsDeleted);
+                if (status == "locked") users = users.Where(u => u.LockoutEnd.HasValue && u.LockoutEnd > now);
+                if (status == "active") users = users.Where(u => !u.LockoutEnd.HasValue || u.LockoutEnd <= now);
+            }
+            if (!string.IsNullOrWhiteSpace(query))
+            {
+                var term = query.Trim();
+                users = users.Where(u => u.Name.Contains(term) || (u.UserName != null && u.UserName.Contains(term)) ||
+                    (u.Email != null && u.Email.Contains(term)));
+            }
+            var result = new AdminUsersPage { TotalCount = await users.CountAsync() };
+            if (skip < result.TotalCount)
+                result.Items = await users.Include(u => u.Posts.Where(p => !p.IsDeleted)).AsSplitQuery()
+                    .OrderByDescending(u => u.Id).Skip(skip).Take(take).ToListAsync();
+            return result;
         }
 
         public Task ApprovePostAsync(int id)

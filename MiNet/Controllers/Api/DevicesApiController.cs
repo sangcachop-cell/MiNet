@@ -57,6 +57,14 @@ namespace MiNet.Controllers.Api
                     "Device token cannot contain whitespace or control characters.");
             }
 
+            if (request.RegistrationSequence <= 0)
+            {
+                return ApiProblem(
+                    StatusCodes.Status400BadRequest,
+                    "Invalid Registration Sequence",
+                    "Device registration sequence must be greater than zero.");
+            }
+
             var normalizedPlatform = (request.Platform ?? string.Empty).Trim().ToLowerInvariant();
             if (!AllowedPlatforms.Contains(normalizedPlatform))
             {
@@ -66,13 +74,24 @@ namespace MiNet.Controllers.Api
                     "Platform must be one of: android, ios, web.");
             }
 
-            var saved = await _deviceTokensService.RegisterOrUpdateAsync(
-                userId.Value,
-                trimmedToken,
-                normalizedPlatform,
-                request.DeviceName);
+            try
+            {
+                var saved = await _deviceTokensService.RegisterOrUpdateAsync(
+                    userId.Value,
+                    trimmedToken,
+                    normalizedPlatform,
+                    request.DeviceName,
+                    request.RegistrationSequence);
 
-            return Ok(MapToDto(saved));
+                return Ok(MapToDto(saved));
+            }
+            catch (DeviceTokenRegistrationConflictException)
+            {
+                return ApiProblem(
+                    StatusCodes.Status409Conflict,
+                    "Stale Device Registration",
+                    "A newer device token registration is already active.");
+            }
         }
 
         [HttpPost("unregister")]
@@ -91,16 +110,47 @@ namespace MiNet.Controllers.Api
                     "Device token is required.");
             }
 
-            var removed = await _deviceTokensService.UnregisterAsync(userId.Value, trimmedToken);
-            if (!removed)
-            {
-                return ApiProblem(
-                    StatusCodes.Status404NotFound,
-                    "Not Found",
-                    "Device token was not found.");
-            }
+            if (request.RegistrationSequence <= 0)
+                return ApiProblem(StatusCodes.Status400BadRequest, "Invalid Registration Sequence", "Device registration sequence must be greater than zero.");
 
-            return NoContent();
+            try
+            {
+                var removed = await _deviceTokensService.UnregisterAsync(
+                    userId.Value, trimmedToken, request.RegistrationSequence);
+                if (!removed)
+                {
+                    return ApiProblem(
+                        StatusCodes.Status404NotFound,
+                        "Not Found",
+                        "Device token was not found.");
+                }
+
+                return NoContent();
+            }
+            catch (DeviceTokenRegistrationConflictException)
+            {
+                return ApiProblem(StatusCodes.Status409Conflict, "Stale Device Registration", "A newer device token registration is already active.");
+            }
+        }
+
+        [HttpDelete("{id:int}")]
+        public async Task<IActionResult> DeleteDevice(int id)
+        {
+            var userId = GetUserId();
+            if (!userId.HasValue)
+                return ApiProblem(StatusCodes.Status401Unauthorized, "Unauthorized", "Invalid user token.");
+
+            try
+            {
+                if (!await _deviceTokensService.UnregisterByIdAsync(userId.Value, id))
+                    return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Device token was not found.");
+
+                return NoContent();
+            }
+            catch (DeviceTokenRegistrationConflictException)
+            {
+                return ApiProblem(StatusCodes.Status409Conflict, "Stale Device Registration", "A newer device token registration is already active.");
+            }
         }
 
         private static DeviceTokenApiDto MapToDto(DeviceToken device)

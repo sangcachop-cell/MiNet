@@ -121,15 +121,21 @@ class FriendsRequestsOverview {
     return FriendsRequestsOverview(
       received: rawReceived is List
           ? rawReceived
-              .whereType<Map>()
-              .map((e) => FriendRequestItem.fromJson(Map<String, dynamic>.from(e)))
-              .toList()
+                .whereType<Map>()
+                .map(
+                  (e) =>
+                      FriendRequestItem.fromJson(Map<String, dynamic>.from(e)),
+                )
+                .toList()
           : const <FriendRequestItem>[],
       sent: rawSent is List
           ? rawSent
-              .whereType<Map>()
-              .map((e) => FriendRequestItem.fromJson(Map<String, dynamic>.from(e)))
-              .toList()
+                .whereType<Map>()
+                .map(
+                  (e) =>
+                      FriendRequestItem.fromJson(Map<String, dynamic>.from(e)),
+                )
+                .toList()
           : const <FriendRequestItem>[],
     );
   }
@@ -174,9 +180,7 @@ class NotificationItem {
     this.dateUpdated,
   });
 
-  NotificationItem copyWith({
-    bool? isRead,
-  }) {
+  NotificationItem copyWith({bool? isRead}) {
     return NotificationItem(
       id: id,
       message: message,
@@ -204,21 +208,34 @@ class NotificationItem {
 class NotificationsResponse {
   final int unreadCount;
   final List<NotificationItem> items;
+  final int totalCount, skip, take;
+  final bool hasMore;
 
   const NotificationsResponse({
     required this.unreadCount,
     this.items = const [],
+    this.totalCount = 0,
+    this.skip = 0,
+    this.take = 20,
+    this.hasMore = false,
   });
 
   factory NotificationsResponse.fromJson(Map<String, dynamic> json) {
     final rawItems = json['items'];
     return NotificationsResponse(
       unreadCount: _asInt(json['unreadCount']),
+      totalCount: _asInt(json['totalCount']),
+      skip: _asInt(json['skip']),
+      take: _asInt(json['take'], fallback: 20),
+      hasMore: _asBool(json['hasMore']),
       items: rawItems is List
           ? rawItems
-              .whereType<Map>()
-              .map((e) => NotificationItem.fromJson(Map<String, dynamic>.from(e)))
-              .toList()
+                .whereType<Map>()
+                .map(
+                  (e) =>
+                      NotificationItem.fromJson(Map<String, dynamic>.from(e)),
+                )
+                .toList()
           : const <NotificationItem>[],
     );
   }

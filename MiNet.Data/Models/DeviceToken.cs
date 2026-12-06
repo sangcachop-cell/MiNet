@@ -27,6 +27,9 @@ namespace MiNet.Data.Models
         public DateTime DateCreated { get; set; }
         public DateTime LastUsedAt { get; set; }
 
+        /// <summary>Monotonic client-issued fencing sequence for this installation token.</summary>
+        public long RegistrationSequence { get; set; }
+
         // Navigation property
         public User User { get; set; } = null!;
     }

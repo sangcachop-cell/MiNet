@@ -29,7 +29,7 @@ namespace MiNet.Controllers.Api
                 {
                     Id = post.User?.Id ?? post.UserId,
                     Name = post.User?.Name ?? string.Empty,
-                    UserName = post.User?.UserName,
+                    UserName = PublicUserApiMapper.UserName(post.User?.UserName, post.User?.Email),
                     ProfilePictureUrl = ApiUrlHelper.NormalizeRelativePath(post.User?.ProfilePictureUrl)
                 },
                 RepoShare = post.RepoShare == null
@@ -64,7 +64,7 @@ namespace MiNet.Controllers.Api
                 {
                     Id = comment.User?.Id ?? comment.UserId,
                     Name = comment.User?.Name ?? string.Empty,
-                    UserName = comment.User?.UserName,
+                    UserName = PublicUserApiMapper.UserName(comment.User?.UserName, comment.User?.Email),
                     ProfilePictureUrl = ApiUrlHelper.NormalizeRelativePath(comment.User?.ProfilePictureUrl)
                 }
             };

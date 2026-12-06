@@ -12,10 +12,12 @@ import '../providers/social_provider.dart';
 
 class FriendsScreen extends StatefulWidget {
   final FutureOr<void> Function(int userId)? onStartChat;
+  final int initialTabIndex;
 
   const FriendsScreen({
     super.key,
     this.onStartChat,
+    this.initialTabIndex = 0,
   });
 
   @override
@@ -100,6 +102,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
 
     return DefaultTabController(
       length: 3,
+      initialIndex: widget.initialTabIndex,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Friends'),

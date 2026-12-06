@@ -34,6 +34,22 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     });
   }
 
+  Future<void> _markAllAsRead() async {
+    try {
+      await context.read<SocialProvider>().markAllNotificationsRead();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to mark notifications as read.')),
+      );
+    }
+  }
+
   Future<void> _handleTap(NotificationItem item) async {
     if (!item.isRead) {
       try {
@@ -97,6 +113,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       appBar: AppBar(
         title: const Text('Notifications'),
         actions: [
+          if (provider.unreadCount > 0)
+            IconButton(
+              tooltip: 'Mark all as read',
+              icon: const Icon(Icons.done_all),
+              onPressed: provider.isBusy('read_all') ? null : _markAllAsRead,
+            ),
           if (provider.unreadCount > 0)
             Center(
               child: Container(
@@ -199,9 +221,27 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
     return ListView.separated(
       physics: const AlwaysScrollableScrollPhysics(),
-      itemCount: items.length,
+      itemCount: items.length + (provider.hasMoreNotifications ? 1 : 0),
       separatorBuilder: (_, _) => const Divider(height: 1),
       itemBuilder: (context, index) {
+        if (index == items.length) {
+          return Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Center(
+              child: provider.isLoadingNotifications
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : TextButton.icon(
+                      onPressed: () => provider.loadNotifications(more: true),
+                      icon: const Icon(Icons.expand_more),
+                      label: const Text('Load more'),
+                    ),
+            ),
+          );
+        }
         final item = items[index];
         final isUnread = !item.isRead;
         final isBusy = provider.isBusy('notif_${item.id}');

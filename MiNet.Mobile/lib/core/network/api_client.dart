@@ -1,5 +1,7 @@
 import 'dart:async';
+
 import 'package:dio/dio.dart';
+
 import '../config/app_config.dart';
 import '../storage/token_storage.dart';
 import 'api_exception.dart';
@@ -16,30 +18,26 @@ class ApiClient {
   Completer<bool>? _refreshCompleter;
   int _sessionEpoch = 0;
 
-  ApiClient({
-    required this._tokenStorage,
-    Dio? dio,
-    this.onSessionExpired,
-  }) : _dio = dio ??
-            Dio(
-              BaseOptions(
-                baseUrl: AppConfig.baseUrl,
-                connectTimeout: const Duration(seconds: 15),
-                receiveTimeout: const Duration(seconds: 20),
-                headers: const {
-                  'Accept': 'application/json, application/problem+json',
-                },
-              ),
-            ) {
+  ApiClient({required this._tokenStorage, Dio? dio, this.onSessionExpired})
+    : _dio =
+          dio ??
+          Dio(
+            BaseOptions(
+              baseUrl: AppConfig.baseUrl,
+              connectTimeout: const Duration(seconds: 15),
+              receiveTimeout: const Duration(seconds: 20),
+              headers: const {
+                'Accept': 'application/json, application/problem+json',
+              },
+            ),
+          ) {
     _dio.interceptors.add(
-      InterceptorsWrapper(
-        onRequest: _onRequest,
-        onError: _onError,
-      ),
+      InterceptorsWrapper(onRequest: _onRequest, onError: _onError),
     );
   }
 
   Dio get rawDio => _dio;
+  int get sessionEpoch => _sessionEpoch;
 
   /// Invalidates any in-flight refresh so stale responses cannot overwrite
   /// cleared or newly logged-in session tokens.
@@ -51,10 +49,17 @@ class ApiClient {
   /// Refreshes the active session using the single-flight refresh lock.
   Future<bool> refreshSessionIfNeeded() => _tryRefreshTokens();
 
+  static const _requestSessionKey = '_minetSessionEpoch';
+
   void updateBaseUrl(String newBaseUrl) {
+    final previousBaseUrl = AppConfig.baseUrl;
     AppConfig.setBaseUrl(newBaseUrl);
+    if (AppConfig.baseUrl != previousBaseUrl) invalidateSession();
     _dio.options.baseUrl = AppConfig.baseUrl;
   }
+
+  bool _isCurrentRequest(RequestOptions options) =>
+      options.extra[_requestSessionKey] == _sessionEpoch;
 
   static bool _isPublicAuthPath(String path) {
     final normalized = path.toLowerCase();
@@ -88,9 +93,31 @@ class ApiClient {
     RequestOptions options,
     RequestInterceptorHandler handler,
   ) async {
+    options.extra.putIfAbsent(_requestSessionKey, () => _sessionEpoch);
+    if (!_isCurrentRequest(options)) {
+      handler.reject(
+        DioException(
+          requestOptions: options,
+          type: DioExceptionType.cancel,
+          error:
+              'The authentication session changed before sending the request.',
+        ),
+      );
+      return;
+    }
     options.baseUrl = AppConfig.baseUrl;
     if (!_isPublicAuthPath(options.path)) {
       final token = await _tokenStorage.readAccessToken();
+      if (!_isCurrentRequest(options)) {
+        handler.reject(
+          DioException(
+            requestOptions: options,
+            type: DioExceptionType.cancel,
+            error: 'The authentication session changed before sending the request.',
+          ),
+        );
+        return;
+      }
       if (token != null && token.isNotEmpty) {
         options.headers['Authorization'] = 'Bearer $token';
       }
@@ -108,9 +135,11 @@ class ApiClient {
 
     if (statusCode == 401 &&
         !alreadyRetried &&
+        _isCurrentRequest(requestOptions) &&
         !_shouldSkipAutoRefresh(requestOptions.path)) {
       final failedToken = _extractBearerToken(requestOptions.headers);
       final currentStoredToken = await _tokenStorage.readAccessToken();
+      if (!_isCurrentRequest(requestOptions)) return handler.next(err);
 
       String? retryToken;
       if (currentStoredToken != null &&
@@ -128,6 +157,7 @@ class ApiClient {
         }
       }
 
+      if (!_isCurrentRequest(requestOptions)) return handler.next(err);
       if (retryToken != null) {
         requestOptions.extra['_retried'] = true;
         requestOptions.headers['Authorization'] = 'Bearer $retryToken';
@@ -156,10 +186,15 @@ class ApiClient {
     final completer = Completer<bool>();
     _refreshCompleter = completer;
     final epochAtStart = _sessionEpoch;
+    final refreshBaseUrl = AppConfig.baseUrl;
     Dio? refreshDio;
 
     try {
       final refreshToken = await _tokenStorage.readRefreshToken();
+      if (epochAtStart != _sessionEpoch) {
+        completer.complete(false);
+        return false;
+      }
       if (refreshToken == null || refreshToken.isEmpty) {
         if (epochAtStart == _sessionEpoch) {
           await _handleExpired();
@@ -170,7 +205,7 @@ class ApiClient {
 
       refreshDio = Dio(
         BaseOptions(
-          baseUrl: AppConfig.baseUrl,
+          baseUrl: refreshBaseUrl,
           connectTimeout: const Duration(seconds: 15),
           receiveTimeout: const Duration(seconds: 15),
           headers: const {
@@ -241,10 +276,7 @@ class ApiClient {
     }
   }
 
-  Future<T> get<T>(
-    String path, {
-    Map<String, dynamic>? queryParameters,
-  }) async {
+  Future<T> get<T>(String path, {Map<String, dynamic>? queryParameters}) async {
     try {
       final resp = await _dio.get<T>(path, queryParameters: queryParameters);
       return resp.data as T;
@@ -278,11 +310,7 @@ class ApiClient {
     Map<String, dynamic>? queryParameters,
   }) async {
     try {
-      await _dio.post<void>(
-        path,
-        data: data,
-        queryParameters: queryParameters,
-      );
+      await _dio.post<void>(path, data: data, queryParameters: queryParameters);
     } on DioException catch (e) {
       throw ApiException.fromDio(e);
     }
@@ -300,6 +328,15 @@ class ApiClient {
         queryParameters: queryParameters,
       );
       return resp.data as T;
+    } on DioException catch (e) {
+      throw ApiException.fromDio(e);
+    }
+  }
+
+  Future<T> deleteJson<T>(String path) async {
+    try {
+      final response = await _dio.delete<T>(path);
+      return response.data as T;
     } on DioException catch (e) {
       throw ApiException.fromDio(e);
     }

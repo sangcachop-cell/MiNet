@@ -1,20 +1,26 @@
 @model string
+@using System.Text.RegularExpressions
 @using MiNet.Data.Helpers
-
-@* Renders a post body: plain text (line breaks preserved) + ``` fenced code blocks.
-   Code text is always output through Razor encoding, never Html.Raw. *@
-@{
-    var segments = CodeBlockParser.Parse(Model);
-}
-
-@foreach (var segment in segments)
+@* Razor encodes both plain text and code, including hashtag labels. *@
+@foreach (var segment in CodeBlockParser.Parse(Model))
 {
     if (segment.IsCode)
     {
-        <pre class="post-code border1 rounded-xl mt-2"><code class="@(segment.Language != null ? "language-" + segment.Language : "")">@segment.Text</code></pre>
+        <div class="post-code-block">
+            <div class="post-code-toolbar"><span>@(segment.Language == null ? "Code" : PostLanguage.Label(segment.Language))</span><button type="button" class="copy-code-button" aria-label="Copy code">Copy code</button><span class="copy-code-status" role="status" aria-live="polite"></span></div>
+            <pre class="post-code"><code class="@(segment.Language != null ? "language-" + segment.Language : "")">@segment.Text</code></pre>
+        </div>
     }
     else
     {
-        <p class="font-normal" style="white-space:pre-wrap">@segment.Text</p>
+        <p class="font-normal post-text">@{
+            var offset = 0;
+            foreach (Match match in Regex.Matches(segment.Text, @"#\w+"))
+            {
+                @segment.Text.Substring(offset, match.Index - offset)<a asp-controller="Search" asp-action="Index" asp-route-hashtag="@match.Value" asp-route-type="posts" class="text-blue-600">@match.Value</a>
+                offset = match.Index + match.Length;
+            }
+            @segment.Text.Substring(offset)
+        }</p>
     }
 }

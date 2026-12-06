@@ -1,5 +1,5 @@
-﻿@using System.Security.Claims;
-@inject UserManager<User> UserManager
+@using System.Security.Claims;
+@inject MiNet.Data.Services.IUsersService UsersService
 @model Post
 
 @{
@@ -13,7 +13,7 @@
     string? loggedInUserAvatar = Context.Items["__LoggedInUserAvatar"] as string;
     if (loggedInUserAvatar == null && User.Identity?.IsAuthenticated == true)
     {
-        var currentUser = await UserManager.GetUserAsync(User);
+        var currentUser = await UsersService.GetUser(loggedInUserId);
         loggedInUserAvatar = MediaUrlHelper.Avatar(currentUser?.ProfilePictureUrl);
         Context.Items["__LoggedInUserAvatar"] = loggedInUserAvatar;
     }
@@ -21,6 +21,9 @@
 
     bool showAllComments = ViewData["ShowAllComment"] as bool? ?? false;
     bool showDetails = ViewData["ShowDetails"] as bool? ?? true;
+    var returnUrl = ViewData["PostReturnUrl"] as string
+        ?? (Context.Request.PathBase + Context.Request.Path + Context.Request.QueryString).ToString();
+    if (!Url.IsLocalUrl(returnUrl)) returnUrl = Url.Action("Index", "Home");
 
     // DateCreated/DateUpdate are set separately on create, so a few microseconds of drift is not an edit
     bool isEdited = (Model.DateUpdate - Model.DateCreated) > TimeSpan.FromSeconds(1);
@@ -68,6 +71,7 @@
                 @if (Model.UserId == loggedInUserId)
                 {
                     <form asp-controller="Home" asp-action="TogglePostVisibility">
+                        <input type="hidden" name="returnUrl" value="@returnUrl" />
                         <input type="hidden" name="postId" value="@Model.Id" />
                         <button type="submit" class="hover:!bg-red-50 icon-link">
                             <ion-icon class="text-xl shrink-0" name="@(isPrivate ? "lock-open-outline" : "lock-closed-outline")"></ion-icon>  Set as @(isPrivate ? "public" : "private")
@@ -87,6 +91,7 @@
                 @if (!isReported && Model.UserId != loggedInUserId)
                 {
                     <form asp-controller="Home" asp-action="AddPostReport">
+                        <input type="hidden" name="returnUrl" value="@returnUrl" />
                         <input type="hidden" name="postId" value="@Model.Id" />
                         <button type="submit" class="hover:!bg-red-50 icon-link">
                             <ion-icon class="text-xl shrink-0" name="flag-outline"></ion-icon>  Report
@@ -126,6 +131,7 @@
         <div class="flex items-center gap-2.5">
             <form asp-controller="Home" asp-action="TogglePostLike">
                 @Html.AntiForgeryToken()
+                <input type="hidden" name="returnUrl" value="@returnUrl" />
                 <input type="hidden" name="postId" value="@Model.Id"/>
                 <button type="submit" class="button-icon like-button @(isLiked ? "text-red-500 bg-red-100" : "")">
                     <ion-icon class="text-lg" name="@(isLiked ? "heart" : "heart-outline")"></ion-icon>
@@ -147,6 +153,7 @@
         <div class="ml-auto"></div>
         <div class="flex items-center gap-2">
             <form asp-controller="Home" asp-action="TogglePostFavorite">
+                <input type="hidden" name="returnUrl" value="@returnUrl" />
                 <input type="hidden" name="postId" value="@Model.Id"/>
                 <button type="submit" class="button-icon favorite-button ml-auto @(isFavorited ? "text-orange-500 bt-orange-100" : "")">
                     <ion-icon class="text-lg" name="@(isFavorited ? "bookmark" : "bookmark-outline" )"></ion-icon>
@@ -197,6 +204,7 @@
                             {
                                 <form asp-controller="Home" asp-action="RemovePostComment" class="remove-comment-form" >
                                     @Html.AntiForgeryToken()
+                                    <input type="hidden" name="returnUrl" value="@returnUrl" />
                                     <input type="hidden" name="commentId" value="@comment.Id" />
                                     <input type="hidden" name="postId" value="@comment.PostId" />
                                     <button type="submit" class="text-red-500 text-xs ml-2" title="Remove post comment">
@@ -224,6 +232,7 @@
                     <a asp-controller="Users" asp-action="Details" asp-route-userId="@loggedInUserId">
                         <img src="@loggedInUserAvatar" class="w-6 h-6 rounded-full" />
                     </a>
+                    <input type="hidden" name="returnUrl" value="@returnUrl" />
                     <input type="hidden" name="postId" value="@Model.Id" />
                     <div class="flex-1 relative overflow-hidden h-10">
                         <textarea name="content" placeholder="Add Comment...." 

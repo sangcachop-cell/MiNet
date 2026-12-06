@@ -19,16 +19,110 @@ class ChatRepository {
         .toList();
   }
 
+  Future<PagedConversations> getConversationPage({
+    int skip = 0,
+    int take = 30,
+    String? query,
+  }) async {
+    final data = await _apiClient.get<Map<String, dynamic>>(
+      '/api/conversations/paged',
+      queryParameters: {
+        'skip': skip,
+        'take': take,
+        if (query?.trim().isNotEmpty == true) 'q': query!.trim(),
+      },
+    );
+    return PagedConversations.fromJson(data);
+  }
+
+  Future<ConversationSummary> getConversation(int id) async =>
+      ConversationSummary.fromJson(
+        await _apiClient.get<Map<String, dynamic>>('/api/conversations/$id'),
+      );
+
+  Future<List<ConversationMember>> getFriends() async {
+    final data = await _apiClient.get<List<dynamic>>('/api/friends');
+    return data
+        .whereType<Map>()
+        .where((e) => e['user'] is Map)
+        .map(
+          (e) => ConversationMember.fromJson(
+            Map<String, dynamic>.from(e['user'] as Map),
+          ),
+        )
+        .where((e) => !e.isDeleted)
+        .toList();
+  }
+
+  Future<Map<String, dynamic>> markRead(int id, int lastReadMessageId) =>
+      _apiClient.post<Map<String, dynamic>>(
+        '/api/conversations/$id/read',
+        data: {'lastReadMessageId': lastReadMessageId},
+      );
+
+  Future<ConversationSummary> setMute(int id, bool isMuted) async =>
+      ConversationSummary.fromJson(
+        await _apiClient.post<Map<String, dynamic>>(
+          '/api/conversations/$id/mute',
+          data: {'isMuted': isMuted},
+        ),
+      );
+
+  Future<ChatMessage> editMessage(int id, String content) async =>
+      ChatMessage.fromJson(
+        await _apiClient.put<Map<String, dynamic>>(
+          '/api/messages/$id',
+          data: {'content': content},
+        ),
+      );
+
+  Future<void> deleteMessage(int id) => _apiClient.delete('/api/messages/$id');
+
+  Future<ConversationSummary> renameGroup(int id, String title) async =>
+      ConversationSummary.fromJson(
+        await _apiClient.put<Map<String, dynamic>>(
+          '/api/conversations/$id',
+          data: {'title': title},
+        ),
+      );
+
+  Future<ConversationSummary> addMembers(int id, List<int> ids) async =>
+      ConversationSummary.fromJson(
+        await _apiClient.post<Map<String, dynamic>>(
+          '/api/conversations/$id/members',
+          data: {'memberIds': ids},
+        ),
+      );
+
+  Future<ConversationSummary> transferOwnership(int id, int userId) async =>
+      ConversationSummary.fromJson(
+        await _apiClient.put<Map<String, dynamic>>(
+          '/api/conversations/$id/owner',
+          data: {'userId': userId},
+        ),
+      );
+
+  Future<void> removeMember(int id, int userId) =>
+      _apiClient.delete('/api/conversations/$id/members/$userId');
+
   Future<PagedMessages> getMessages(
     int conversationId, {
     int skip = 0,
     int take = AppConfig.defaultChatPageSize,
+    int? beforeId,
+    int? afterId,
+    int? throughId,
+    String? query,
   }) async {
     final data = await _apiClient.get<Map<String, dynamic>>(
       '/api/conversations/$conversationId/messages',
       queryParameters: <String, dynamic>{
         'skip': skip,
         'take': take,
+        'beforeId': ?beforeId,
+        'afterId': ?afterId,
+        'throughId': ?throughId,
+        if (query?.trim().isNotEmpty == true) 'q': query!.trim(),
       },
     );
     return PagedMessages.fromJson(data);
@@ -37,9 +131,7 @@ class ChatRepository {
   Future<ConversationSummary> startPrivateChat(int targetUserId) async {
     final data = await _apiClient.post<Map<String, dynamic>>(
       '/api/conversations/private',
-      data: <String, dynamic>{
-        'targetUserId': targetUserId,
-      },
+      data: <String, dynamic>{'targetUserId': targetUserId},
     );
     return ConversationSummary.fromJson(data);
   }
@@ -50,10 +142,7 @@ class ChatRepository {
   }) async {
     final data = await _apiClient.post<Map<String, dynamic>>(
       '/api/conversations/group',
-      data: <String, dynamic>{
-        'title': title.trim(),
-        'memberIds': memberIds,
-      },
+      data: <String, dynamic>{'title': title.trim(), 'memberIds': memberIds},
     );
     return ConversationSummary.fromJson(data);
   }
@@ -73,9 +162,7 @@ class ChatRepository {
       contentType: _inferImageMediaType(fileName),
     );
 
-    final formData = FormData.fromMap(<String, dynamic>{
-      'file': multipart,
-    });
+    final formData = FormData.fromMap(<String, dynamic>{'file': multipart});
 
     final data = await _apiClient.post<Map<String, dynamic>>(
       '/api/upload/image',
@@ -96,9 +183,7 @@ class ChatRepository {
       contentType: _inferImageMediaType(fileName),
     );
 
-    final formData = FormData.fromMap(<String, dynamic>{
-      'file': multipart,
-    });
+    final formData = FormData.fromMap(<String, dynamic>{'file': multipart});
 
     final data = await _apiClient.post<Map<String, dynamic>>(
       '/api/upload/image',
@@ -117,9 +202,7 @@ class ChatRepository {
       filename: fileName,
     );
 
-    final formData = FormData.fromMap(<String, dynamic>{
-      'file': multipart,
-    });
+    final formData = FormData.fromMap(<String, dynamic>{'file': multipart});
 
     final data = await _apiClient.post<Map<String, dynamic>>(
       '/api/upload/file',
@@ -132,14 +215,9 @@ class ChatRepository {
     required List<int> bytes,
     required String fileName,
   }) async {
-    final multipart = MultipartFile.fromBytes(
-      bytes,
-      filename: fileName,
-    );
+    final multipart = MultipartFile.fromBytes(bytes, filename: fileName);
 
-    final formData = FormData.fromMap(<String, dynamic>{
-      'file': multipart,
-    });
+    final formData = FormData.fromMap(<String, dynamic>{'file': multipart});
 
     final data = await _apiClient.post<Map<String, dynamic>>(
       '/api/upload/file',

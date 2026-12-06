@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using MiNet.Data.Dtos.Api;
 using MiNet.Data.Helpers;
@@ -16,16 +15,13 @@ namespace MiNet.Controllers.Api
     {
         private readonly IFriendsService _friendsService;
         private readonly INotificationsService _notificationsService;
-        private readonly UserManager<User> _userManager;
 
         public FriendsApiController(
             IFriendsService friendsService,
-            INotificationsService notificationsService,
-            UserManager<User> userManager)
+            INotificationsService notificationsService)
         {
             _friendsService = friendsService;
             _notificationsService = notificationsService;
-            _userManager = userManager;
         }
 
         [HttpGet]
@@ -57,12 +53,8 @@ namespace MiNet.Controllers.Api
             if (!userId.HasValue)
                 return ApiProblem(StatusCodes.Status401Unauthorized, "Unauthorized", "Invalid user token.");
 
-            var admins = await _userManager.GetUsersInRoleAsync(AppRoles.Admin);
-            var adminIds = new HashSet<int>(admins.Select(a => a.Id));
-
             var suggested = await _friendsService.GetSuggestedFriendsAsync(userId.Value);
             var items = suggested
-                .Where(s => s.User != null && !s.User.IsDeleted && !adminIds.Contains(s.User.Id))
                 .Select(s => new SuggestedFriendApiDto
                 {
                     User = MapUser(s.User),
@@ -101,17 +93,23 @@ namespace MiNet.Controllers.Api
             if (request.ReceiverId == userId.Value)
                 return ApiProblem(StatusCodes.Status400BadRequest, "Bad Request", "You cannot send a friend request to yourself.");
 
-            var receiver = await _userManager.FindByIdAsync(request.ReceiverId.ToString());
-            if (receiver == null || receiver.IsDeleted)
+            var targetStatus = await _friendsService.GetTargetStatusAsync(request.ReceiverId);
+            if (targetStatus == FriendTargetStatus.Unavailable)
                 return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Target user was not found.");
 
-            if (await _userManager.IsInRoleAsync(receiver, AppRoles.Admin))
+            if (targetStatus == FriendTargetStatus.Administrator)
                 return ApiProblem(StatusCodes.Status403Forbidden, "Forbidden", "You cannot send friend requests to an administrator.");
 
-            if (await _friendsService.AreFriendsOrPendingAsync(userId.Value, request.ReceiverId))
-                return ApiProblem(StatusCodes.Status409Conflict, "Conflict", "A friendship or pending request already exists.");
+            if (!await _friendsService.TrySendRequestAsync(userId.Value, request.ReceiverId))
+            {
+                targetStatus = await _friendsService.GetTargetStatusAsync(request.ReceiverId);
+                if (targetStatus == FriendTargetStatus.Unavailable)
+                    return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Target user was not found.");
+                if (targetStatus == FriendTargetStatus.Administrator)
+                    return ApiProblem(StatusCodes.Status403Forbidden, "Forbidden", "You cannot send friend requests to an administrator.");
 
-            await _friendsService.SendRequestAsync(userId.Value, request.ReceiverId);
+                return ApiProblem(StatusCodes.Status409Conflict, "Conflict", "A friendship or pending request already exists.");
+            }
 
             var userName = GetUserFullName() ?? "Someone";
             await _notificationsService.AddNewNotificationAsync(request.ReceiverId, NotificationType.FriendRequest, userName, null);
@@ -177,7 +175,10 @@ namespace MiNet.Controllers.Api
             }
 
             var updated = await _friendsService.GetFriendRequestByIdAsync(id);
-            return Ok(MapRequest(updated ?? existing));
+            if (updated == null)
+                return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Friend request was not found.");
+
+            return Ok(MapRequest(updated));
         }
 
         [HttpDelete("{friendshipId:int}")]
@@ -204,7 +205,7 @@ namespace MiNet.Controllers.Api
             {
                 Id = user?.Id ?? 0,
                 Name = user?.Name ?? string.Empty,
-                UserName = user?.UserName,
+                UserName = PublicUserApiMapper.UserName(user?.UserName, user?.Email),
                 ProfilePictureUrl = ApiUrlHelper.NormalizeRelativePath(user?.ProfilePictureUrl)
             };
         }

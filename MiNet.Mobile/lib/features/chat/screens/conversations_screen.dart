@@ -1,7 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/date_formatter.dart';
 import '../../../core/widgets/user_avatar.dart';
@@ -12,574 +13,458 @@ import 'chat_room_screen.dart';
 class ConversationsScreen extends StatefulWidget {
   final int currentUserId;
   final List<ConversationMember>? suggestedMembers;
-
+  final ValueChanged<int>? onUserTap;
   const ConversationsScreen({
     super.key,
     required this.currentUserId,
     this.suggestedMembers,
+    this.onUserTap,
   });
-
   @override
   State<ConversationsScreen> createState() => _ConversationsScreenState();
 }
 
 class _ConversationsScreenState extends State<ConversationsScreen> {
+  Timer? _searchTimer;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final provider = context.read<ChatProvider>();
-      if (!provider.hasLoadedConversations && !provider.isLoadingConversations) {
-        provider.loadConversations();
+      provider.setCurrentUser(widget.currentUserId);
+      if (!provider.hasLoadedConversations) {
+        unawaited(provider.loadConversations());
       }
     });
   }
 
-  List<ConversationMember> _collectKnownContacts(ChatProvider provider) {
-    final byId = <int, ConversationMember>{};
-
-    final external = widget.suggestedMembers;
-    if (external != null) {
-      for (final member in external) {
-        if (member.userId > 0 &&
-            member.userId != widget.currentUserId &&
-            !member.isDeleted) {
-          byId[member.userId] = member;
-        }
-      }
-    }
-
-    for (final conv in provider.conversations) {
-      for (final member in conv.members) {
-        if (member.userId > 0 &&
-            member.userId != widget.currentUserId &&
-            !member.isDeleted) {
-          byId.putIfAbsent(member.userId, () => member);
-        }
-      }
-    }
-
-    final list = byId.values.toList()
-      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    return list;
+  @override
+  void dispose() {
+    _searchTimer?.cancel();
+    super.dispose();
   }
 
-  Future<void> _openRoom(ConversationSummary conversation) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ChatRoomScreen(
-          conversation: conversation,
-          currentUserId: widget.currentUserId,
-        ),
-      ),
-    );
-  }
-
-  Future<void> _showCreateGroupSheet() async {
-    final provider = context.read<ChatProvider>();
-    final contacts = _collectKnownContacts(provider);
-
+  Future<void> _newConversation() async {
     final created = await showModalBottomSheet<ConversationSummary>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (_) => _CreateGroupSheet(
-        contacts: contacts,
-        currentUserId: widget.currentUserId,
-      ),
+      builder: (_) => const ChatFriendsPicker(),
     );
-
-    if (created != null && mounted) {
-      await _openRoom(created);
-    }
+    if (created != null && mounted) await _openRoom(created);
   }
 
-  String _subtitleFor(ConversationSummary conversation) {
-    final last = conversation.lastMessage;
-    if (last == null) {
-      if (conversation.isGroup) {
-        final count = conversation.members.length;
-        return '$count ${count == 1 ? 'member' : 'members'} · No messages yet';
-      }
-      return 'No messages yet';
-    }
-
-    final preview = last.previewText;
-    if (last.senderId == widget.currentUserId) {
-      return 'You: $preview';
-    }
-    if (conversation.isGroup && last.senderName.trim().isNotEmpty) {
-      return '${last.senderName}: $preview';
-    }
-    return preview;
-  }
+  Future<void> _openRoom(ConversationSummary conversation) =>
+      Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => ChatRoomScreen(
+            conversation: conversation,
+            currentUserId: widget.currentUserId,
+            onUserTap: widget.onUserTap,
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final provider = context.watch<ChatProvider>();
-    final conversations = provider.conversations;
-
+    final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Messages'),
         actions: [
           IconButton(
-            tooltip: 'New group',
-            icon: const Icon(Icons.group_add_outlined),
-            onPressed: _showCreateGroupSheet,
+            tooltip: 'New message or group',
+            icon: const Icon(Icons.edit_square),
+            onPressed: _newConversation,
           ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: () => context.read<ChatProvider>().loadConversations(),
-        child: _buildBody(theme, provider, conversations),
-      ),
-    );
-  }
-
-  Widget _buildBody(
-    ThemeData theme,
-    ChatProvider provider,
-    List<ConversationSummary> conversations,
-  ) {
-    if (provider.isLoadingConversations && conversations.isEmpty) {
-      return const Center(child: CircularProgressIndicator(strokeWidth: 2));
-    }
-
-    if (provider.error != null && conversations.isEmpty) {
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(AppSpacing.xxl),
+      body: Column(
         children: [
-          const SizedBox(height: 64),
-          Icon(
-            Icons.error_outline,
-            size: 36,
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            provider.error!,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Center(
-            child: OutlinedButton.icon(
-              onPressed: () => context.read<ChatProvider>().loadConversations(),
-              icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('Retry'),
-            ),
-          ),
-        ],
-      );
-    }
-
-    if (conversations.isEmpty) {
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(AppSpacing.xxl),
-        children: [
-          const SizedBox(height: 72),
-          Icon(
-            Icons.chat_bubble_outline,
-            size: 40,
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            'No conversations yet',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.titleMedium,
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            'Start a direct chat from your friends list or create a group conversation.',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Center(
-            child: OutlinedButton.icon(
-              onPressed: _showCreateGroupSheet,
-              icon: const Icon(Icons.group_add_outlined, size: 18),
-              label: const Text('New group'),
-            ),
-          ),
-        ],
-      );
-    }
-
-    return ListView.separated(
-      physics: const AlwaysScrollableScrollPhysics(),
-      itemCount: conversations.length,
-      separatorBuilder: (_, _) => const Divider(height: 1),
-      itemBuilder: (context, index) {
-        final conv = conversations[index];
-        final title = conv.displayTitle(widget.currentUserId);
-        final subtitle = _subtitleFor(conv);
-        final timestamp = DateFormatter.formatRelative(conv.sortTimestamp);
-        final other = conv.isGroup ? null : conv.otherMember(widget.currentUserId);
-
-        return Material(
-          color: theme.colorScheme.surface,
-          child: InkWell(
-            onTap: () => _openRoom(conv),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.lg,
-                vertical: AppSpacing.md,
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: TextField(
+              decoration: const InputDecoration(
+                labelText: 'Search conversations',
+                prefixIcon: Icon(Icons.search),
               ),
-              child: Row(
-                children: [
-                  if (conv.isGroup)
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.surfaceContainerHighest,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: theme.colorScheme.outline),
+              onChanged: (query) {
+                _searchTimer?.cancel();
+                _searchTimer = Timer(const Duration(milliseconds: 300), () {
+                  if (mounted) {
+                    unawaited(
+                      context.read<ChatProvider>().loadConversations(
+                        query: query,
                       ),
-                      child: Icon(
-                        Icons.groups_outlined,
-                        size: 20,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    )
-                  else
-                    UserAvatar(
-                      name: other?.name ?? title,
-                      imageUrl: other?.profilePictureUrl,
-                      isDeleted: other?.isDeleted ?? false,
-                      radius: 22,
-                    ),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w600,
+                    );
+                  }
+                });
+              },
+            ),
+          ),
+          if (provider.error != null)
+            MaterialBanner(
+              content: Text(provider.error!),
+              actions: [
+                TextButton(
+                  onPressed: () => provider.loadConversations(),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: () => provider.loadConversations(),
+              child:
+                  provider.isLoadingConversations &&
+                      provider.conversations.isEmpty
+                  ? const Center(child: CircularProgressIndicator())
+                  : ListView.separated(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      itemCount: provider.conversations.isEmpty
+                          ? 1
+                          : provider.conversations.length +
+                                (provider.hasMoreConversations ? 1 : 0),
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        if (provider.conversations.isEmpty) {
+                          return const Padding(
+                            padding: EdgeInsets.all(48),
+                            child: Column(
+                              children: [
+                                Icon(Icons.chat_bubble_outline, size: 40),
+                                SizedBox(height: 16),
+                                Text('No conversations found'),
+                                SizedBox(height: 8),
+                                Text(
+                                  'Use New message to choose a friend or create a group.',
+                                  textAlign: TextAlign.center,
                                 ),
-                              ),
+                              ],
                             ),
-                            if (timestamp.isNotEmpty) ...[
-                              const SizedBox(width: AppSpacing.sm),
-                              Text(
-                                timestamp,
-                                style: theme.textTheme.labelSmall?.merge(
-                                  AppTheme.tabularStyle,
+                          );
+                        }
+                        if (index == provider.conversations.length) {
+                          return TextButton(
+                            onPressed: provider.isLoadingConversations
+                                ? null
+                                : () => provider.loadConversations(
+                                    loadMore: true,
+                                  ),
+                            child: Text(
+                              provider.isLoadingConversations
+                                  ? 'Loading…'
+                                  : 'Load more conversations',
+                            ),
+                          );
+                        }
+                        final conversation = provider.conversations[index];
+                        final other = conversation.otherMember(
+                          widget.currentUserId,
+                        );
+                        final title = conversation.displayTitle(
+                          widget.currentUserId,
+                        );
+                        final last = conversation.lastMessage;
+                        final prefix = last?.senderId == widget.currentUserId
+                            ? 'You: '
+                            : conversation.isGroup &&
+                                  last != null &&
+                                  !last.isSystem
+                            ? '${last.senderName}: '
+                            : '';
+                        return ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 8,
+                          ),
+                          onTap: () => _openRoom(conversation),
+                          leading: conversation.isGroup
+                              ? const CircleAvatar(
+                                  child: Icon(Icons.groups_outlined),
+                                )
+                              : UserAvatar(
+                                  name: other?.name ?? title,
+                                  imageUrl: other?.profilePictureUrl,
+                                  isDeleted: other?.isDeleted ?? false,
+                                  radius: 22,
                                 ),
+                          title: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: conversation.unreadCount > 0
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '$prefix${last?.previewText ?? 'No messages yet'}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                DateFormatter.formatRelative(
+                                  conversation.sortTimestamp,
+                                ),
+                                style: theme.textTheme.labelSmall,
+                              ),
+                              const SizedBox(height: 4),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (conversation.isMuted)
+                                    const Icon(
+                                      Icons.notifications_off_outlined,
+                                      size: 16,
+                                    ),
+                                  if (conversation.unreadCount > 0)
+                                    Padding(
+                                      padding: const EdgeInsets.only(left: 6),
+                                      child: Badge(
+                                        label: Text(
+                                          '${conversation.unreadCount}',
+                                        ),
+                                        child: const SizedBox(
+                                          width: 12,
+                                          height: 12,
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
                             ],
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ],
+                          ),
+                        );
+                      },
                     ),
-                  ),
-                ],
-              ),
             ),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 }
 
-class _CreateGroupSheet extends StatefulWidget {
-  final List<ConversationMember> contacts;
-  final int currentUserId;
-
-  const _CreateGroupSheet({
-    required this.contacts,
-    required this.currentUserId,
+/// Uses the actual friends endpoint, including when no conversation exists yet.
+class ChatFriendsPicker extends StatefulWidget {
+  final bool addMembers;
+  final Set<int> excludedIds;
+  const ChatFriendsPicker({
+    super.key,
+    this.addMembers = false,
+    this.excludedIds = const {},
   });
-
   @override
-  State<_CreateGroupSheet> createState() => _CreateGroupSheetState();
+  State<ChatFriendsPicker> createState() => _ChatFriendsPickerState();
 }
 
-class _CreateGroupSheetState extends State<_CreateGroupSheet> {
-  final TextEditingController _titleController = TextEditingController();
-  final TextEditingController _memberIdController = TextEditingController();
-  final Set<int> _selectedIds = <int>{};
-  final Set<int> _manualIds = <int>{};
-  bool _submitting = false;
+class _ChatFriendsPickerState extends State<ChatFriendsPicker> {
+  final _title = TextEditingController();
+  final Set<int> _selected = {};
+  List<ConversationMember> _friends = [];
+  String _search = '';
   String? _error;
+  bool _loading = true;
+  bool _busy = false;
+  bool _group = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _group = widget.addMembers;
+    unawaited(_load());
+  }
 
   @override
   void dispose() {
-    _titleController.dispose();
-    _memberIdController.dispose();
+    _title.dispose();
     super.dispose();
   }
 
-  void _addManualId() {
-    final raw = _memberIdController.text.trim();
-    if (raw.isEmpty) return;
-
-    final parsed = int.tryParse(raw);
-    if (parsed == null || parsed <= 0) {
-      setState(() => _error = 'Enter a valid positive user ID.');
-      return;
-    }
-    if (parsed == widget.currentUserId) {
-      setState(() => _error = 'You are added to the group automatically.');
-      return;
-    }
-
-    setState(() {
-      _error = null;
-      _selectedIds.add(parsed);
-      if (!widget.contacts.any((c) => c.userId == parsed)) {
-        _manualIds.add(parsed);
+  Future<void> _load() async {
+    try {
+      final friends = await context.read<ChatProvider>().getFriends();
+      if (mounted) {
+        setState(() {
+          _friends = friends
+              .where((f) => !widget.excludedIds.contains(f.userId))
+              .toList();
+          _error = null;
+        });
       }
-      _memberIdController.clear();
-    });
+    } catch (error) {
+      if (mounted) setState(() => _error = ChatProvider.friendlyError(error));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   Future<void> _submit() async {
-    final title = _titleController.text.trim();
-    if (title.isEmpty) {
-      setState(() => _error = 'Group title is required.');
+    if (_selected.isEmpty) return;
+    if (widget.addMembers) {
+      Navigator.of(context).pop(_selected.toList());
       return;
     }
-    if (title.length > 100) {
-      setState(() => _error = 'Group title cannot exceed 100 characters.');
+    if (_group && _title.text.trim().isEmpty) {
+      setState(() => _error = 'Enter a group title.');
       return;
     }
-    if (_selectedIds.isEmpty) {
-      setState(() => _error = 'Select at least one member.');
-      return;
-    }
-
     setState(() {
-      _submitting = true;
+      _busy = true;
       _error = null;
     });
-
     try {
-      final created = await context.read<ChatProvider>().createGroup(
-            title,
-            _selectedIds.toList(),
-          );
-      if (!mounted) return;
-      Navigator.of(context).pop(created);
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() => _error = e.message);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _error = e.toString());
+      final provider = context.read<ChatProvider>();
+      final value = _group
+          ? await provider.createGroup(_title.text.trim(), _selected.toList())
+          : await provider.startPrivateChat(_selected.single);
+      if (mounted) Navigator.of(context).pop(value);
+    } catch (error) {
+      if (mounted) setState(() => _error = ChatProvider.friendlyError(error));
     } finally {
-      if (mounted) {
-        setState(() => _submitting = false);
-      }
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-
+    final visible = _friends
+        .where(
+          (f) => '${f.name} ${f.userName ?? ''}'.toLowerCase().contains(
+            _search.toLowerCase(),
+          ),
+        )
+        .toList();
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        AppSpacing.lg,
-        AppSpacing.lg,
-        AppSpacing.lg + bottomInset,
+        16,
+        16,
+        16,
+        16 + MediaQuery.viewInsetsOf(context).bottom,
       ),
-      child: SingleChildScrollView(
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * .68,
         child: Column(
-          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
                 Expanded(
                   child: Text(
-                    'New group',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                    widget.addMembers ? 'Add friends to group' : 'New message',
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
                 IconButton(
                   tooltip: 'Close',
-                  onPressed: _submitting ? null : () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close, size: 20),
+                  onPressed: _busy ? null : () => Navigator.pop(context),
+                  icon: const Icon(Icons.close),
                 ),
               ],
             ),
-            const SizedBox(height: AppSpacing.md),
-            TextField(
-              controller: _titleController,
-              maxLength: 100,
-              textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                labelText: 'Group title',
-                hintText: 'Backend architecture',
-                counterText: '',
+            if (!widget.addMembers)
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, label: Text('Direct message')),
+                  ButtonSegment(value: true, label: Text('Group')),
+                ],
+                selected: {_group},
+                onSelectionChanged: _busy
+                    ? null
+                    : (value) => setState(() {
+                        _group = value.single;
+                        _selected.clear();
+                      }),
+              ),
+            if (_group && !widget.addMembers)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: TextField(
+                  controller: _title,
+                  maxLength: 100,
+                  decoration: const InputDecoration(labelText: 'Group title'),
+                  enabled: !_busy,
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: TextField(
+                onChanged: (value) => setState(() => _search = value),
+                decoration: const InputDecoration(
+                  labelText: 'Search friends',
+                  prefixIcon: Icon(Icons.search),
+                ),
               ),
             ),
-            const SizedBox(height: AppSpacing.md),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _memberIdController,
-                    keyboardType: TextInputType.number,
-                    textInputAction: TextInputAction.done,
-                    onSubmitted: (_) => _addManualId(),
-                    decoration: const InputDecoration(
-                      labelText: 'Add member by user ID',
-                      hintText: 'User ID',
-                    ),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                OutlinedButton(
-                  onPressed: _submitting ? null : _addManualId,
-                  child: const Text('Add'),
-                ),
-              ],
-            ),
-            if (_manualIds.isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Wrap(
-                spacing: AppSpacing.sm,
-                runSpacing: AppSpacing.xs,
-                children: _manualIds.map((id) {
-                  return InputChip(
-                    label: Text(
-                      'User #$id',
-                      style: AppTheme.monoStyle.copyWith(fontSize: 12),
-                    ),
-                    onDeleted: _submitting
-                        ? null
-                        : () {
-                            setState(() {
-                              _manualIds.remove(id);
-                              _selectedIds.remove(id);
-                            });
-                          },
-                  );
-                }).toList(),
-              ),
-            ],
-            if (widget.contacts.isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                'People',
-                style: theme.textTheme.labelMedium,
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 220),
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: theme.colorScheme.outline),
-                  ),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: widget.contacts.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      final contact = widget.contacts[index];
-                      final selected = _selectedIds.contains(contact.userId);
-                      return CheckboxListTile(
-                        value: selected,
-                        dense: true,
-                        controlAffinity: ListTileControlAffinity.trailing,
-                        secondary: UserAvatar(
-                          name: contact.name,
-                          imageUrl: contact.profilePictureUrl,
-                          radius: 16,
-                        ),
-                        title: Text(
-                          contact.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                        subtitle: contact.userName != null &&
-                                contact.userName!.trim().isNotEmpty
-                            ? Text(
-                                '@${contact.userName}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall,
-                              )
-                            : null,
-                        onChanged: _submitting
-                            ? null
-                            : (checked) {
-                                setState(() {
-                                  if (checked == true) {
-                                    _selectedIds.add(contact.userId);
-                                  } else {
-                                    _selectedIds.remove(contact.userId);
-                                  }
-                                });
-                              },
-                      );
-                    },
-                  ),
-                ),
-              ),
-            ],
-            if (_error != null) ...[
-              const SizedBox(height: AppSpacing.md),
+            if (_error != null)
               Text(
                 _error!,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
-            ],
-            const SizedBox(height: AppSpacing.lg),
-            FilledButton(
-              onPressed: _submitting ? null : _submit,
-              child: _submitting
-                  ? SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: theme.colorScheme.onPrimary,
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error != null && _friends.isEmpty
+                  ? Center(
+                      child: TextButton(
+                        onPressed: _load,
+                        child: const Text('Retry'),
                       ),
                     )
-                  : Text(
-                      _selectedIds.isEmpty
-                          ? 'Create group'
-                          : 'Create group (${_selectedIds.length + 1})',
+                  : visible.isEmpty
+                  ? const Center(
+                      child: Text(
+                        'No friends found. Add friends to start a conversation.',
+                      ),
+                    )
+                  : ListView.builder(
+                      itemCount: visible.length,
+                      itemBuilder: (_, index) {
+                        final friend = visible[index];
+                        return CheckboxListTile(
+                          value: _selected.contains(friend.userId),
+                          title: Text(friend.name),
+                          subtitle: friend.userName == null
+                              ? null
+                              : Text('@${friend.userName}'),
+                          secondary: UserAvatar(
+                            name: friend.name,
+                            imageUrl: friend.profilePictureUrl,
+                            radius: 20,
+                          ),
+                          onChanged: _busy
+                              ? null
+                              : (selected) => setState(() {
+                                  if (!_group) _selected.clear();
+                                  if (selected == true) {
+                                    _selected.add(friend.userId);
+                                  } else {
+                                    _selected.remove(friend.userId);
+                                  }
+                                }),
+                        );
+                      },
                     ),
+            ),
+            FilledButton(
+              onPressed: _busy || _selected.isEmpty ? null : _submit,
+              child: Text(
+                _busy
+                    ? 'Creating…'
+                    : widget.addMembers
+                    ? 'Add selected friends'
+                    : _group
+                    ? 'Create group (${_selected.length + 1})'
+                    : 'Start conversation',
+              ),
             ),
           ],
         ),

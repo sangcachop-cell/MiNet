@@ -1,4 +1,4 @@
-﻿@model List<Post>;
+@model List<Post>;
 
 <main id="site__main" class="2xl:ml-[--w-side]  xl:ml-[--w-side-sm] p-2.5 h-[calc(100vh-var(--m-top))] mt-[--m-top]">
     <div class="lg:flex 2xl:gap-16 gap-12 max-w-[1065px] mx-auto" id="js-oversized">
@@ -62,8 +62,8 @@
                 <div id="posts-container" class="space-y-4">
                     @if (Model.Count == 0)
                     {
-                        <div class="bg-white rounded-xl shadow-sm md:p-4 p-2 space-y-4 text-sm font-medium border1" style="width: 580px;">
-                            Currently, there are no posts available. Would you like to create the first one?
+                        <div class="bg-white rounded-xl shadow-sm md:p-4 p-2 space-y-4 text-sm font-medium border1" style="width:100%; max-width:580px;">
+                            @(selectedLanguage == null ? "No posts yet. Share something with the community." : "No posts match this language. Try All posts.")
                         </div>
                     }
                     @* load all post *@
@@ -91,6 +91,7 @@
             </div>
         </div>
     </div>
+    <partial name="_Pagination" model="(MiNet.ViewModels.PaginationVM)ViewBag.Pagination" />
 </main>
 
 <partial name="Modals/_CreateStory" model="new StoryVM()"/>

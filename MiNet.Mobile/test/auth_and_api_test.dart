@@ -72,6 +72,9 @@ class _ThrowingTokenStorage implements TokenStorage {
   Future<void> clearTokens() async => _fail();
 
   @override
+  Future<int> nextDeviceRegistrationSequence() async => _fail();
+
+  @override
   Future<void> saveBaseUrl(String url) async => _fail();
 
   @override
@@ -111,6 +114,22 @@ void main() {
 
       await storage.clearPendingPkce();
       expect(await storage.readPendingPkce(), isNull);
+    });
+  });
+
+  group('MemoryTokenStorage device registration fencing', () {
+    test('keeps sequence monotonic across token clear and concurrent calls', () async {
+      final storage = MemoryTokenStorage();
+      expect(await storage.nextDeviceRegistrationSequence(), 1);
+      await storage.saveTokens(accessToken: 'access-A', refreshToken: 'refresh-A');
+      await storage.clearTokens();
+
+      final sequences = await Future.wait(
+        List.generate(16, (_) => storage.nextDeviceRegistrationSequence()),
+      );
+      expect(sequences.toSet(), hasLength(16));
+      expect(sequences.toSet(), unorderedEquals(List.generate(16, (i) => i + 2)));
+      expect(await storage.nextDeviceRegistrationSequence(), 18);
     });
   });
 

@@ -60,6 +60,7 @@ namespace MiNet.Data.Services
                 throw new ArgumentException("Only JPG, PNG, GIF or WEBP images are allowed.");
             }
 
+            await ValidateImageContentAsync(file);
             return await SaveAsync(file, folderPath);
         }
 
@@ -70,7 +71,53 @@ namespace MiNet.Data.Services
 
             Validate(file, AllowedAttachmentExtensions, "This file type is not allowed.");
 
+            if (AllowedImageExtensions.Contains(Path.GetExtension(file.FileName)))
+                await ValidateImageContentAsync(file);
+
             return await SaveAsync(file, subFolder);
+        }
+
+        private static async Task ValidateImageContentAsync(IFormFile file)
+        {
+            var header = new byte[12];
+            await using var stream = file.OpenReadStream();
+            var length = await stream.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false);
+            var valid = Path.GetExtension(file.FileName).ToLowerInvariant() switch
+            {
+                ".jpg" or ".jpeg" => length >= 3 && header[0] == 0xff && header[1] == 0xd8 && header[2] == 0xff,
+                ".png" => length >= 8 && header.AsSpan(0, 8).SequenceEqual(new byte[] { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a }),
+                ".gif" => length >= 6 && (header.AsSpan(0, 6).SequenceEqual("GIF87a"u8) || header.AsSpan(0, 6).SequenceEqual("GIF89a"u8)),
+                ".webp" => length >= 12 && header.AsSpan(0, 4).SequenceEqual("RIFF"u8) && header.AsSpan(8, 4).SequenceEqual("WEBP"u8),
+                _ => false
+            };
+            if (!valid)
+                throw new ArgumentException("Image content does not match the JPG, PNG, GIF or WEBP file extension.");
+        }
+
+        public Task DeleteUploadedImageAsync(string path, ImageFileType imageFileType)
+        {
+            var folder = imageFileType switch
+            {
+                ImageFileType.PostImage => "images/posts",
+                ImageFileType.StoryImage => "images/stories",
+                ImageFileType.ProfilePicture => "images/profilePictures",
+                ImageFileType.CoverImage => "images/covers",
+                _ => throw new ArgumentException("Invalid image type.")
+            };
+            var normalized = (path ?? string.Empty).Replace('\\', '/').TrimStart('/');
+            var filename = Path.GetFileName(normalized);
+            if (!normalized.Equals($"{folder}/{filename}", StringComparison.Ordinal) ||
+                !Guid.TryParseExact(Path.GetFileNameWithoutExtension(filename), "D", out _) ||
+                !AllowedImageExtensions.Contains(Path.GetExtension(filename)))
+                throw new ArgumentException("Invalid uploaded image path.");
+
+            var directory = Path.GetFullPath(Path.Combine(_webRootPath, folder));
+            var target = Path.GetFullPath(Path.Combine(directory, filename));
+            if (!target.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Invalid uploaded image path.");
+            if (File.Exists(target))
+                File.Delete(target);
+            return Task.CompletedTask;
         }
 
         private static void Validate(IFormFile file, HashSet<string> allowedExtensions, string errorMessage)

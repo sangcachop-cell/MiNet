@@ -6,7 +6,7 @@ namespace MiNet.Data.Dtos.Api
         public int Skip { get; set; }
         public int Take { get; set; }
         public int TotalCount { get; set; }
-        public bool HasMore => Skip + Items.Count < TotalCount;
+        public bool HasMore => (long)Skip + Items.Count < TotalCount;
     }
 
     public class PostAuthorApiDto

@@ -1,9 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:signalr_netcore/signalr_client.dart';
+
 import '../config/app_config.dart';
 import '../storage/token_storage.dart';
+
+enum ChatConnectionStatus { connecting, connected, reconnecting, offline }
 
 /// Manages real-time SignalR connections to `/chatHub` and `/notificationHub`
 /// using JWT passed via `accessTokenFactory` (`?access_token=<jwt>`).
@@ -23,17 +27,52 @@ class SignalRService {
       StreamController<Map<String, dynamic>>.broadcast();
   final StreamController<int> _unreadCountController =
       StreamController<int>.broadcast();
+  final _events = StreamController<Map<String, dynamic>>.broadcast();
+  final _status = StreamController<ChatConnectionStatus>.broadcast();
+  final _reconnected = StreamController<void>.broadcast();
+  final _notificationReconnected = StreamController<void>.broadcast();
+  ChatConnectionStatus _chatStatus = ChatConnectionStatus.offline;
+  static const _eventNames = [
+    'ConversationUpdated',
+    'MessageUpdated',
+    'MessageDeleted',
+    'MessagesRead',
+    'UserTyping',
+    'UserPresenceChanged',
+    'ConversationRemoved',
+  ];
 
-  Stream<Map<String, dynamic>> get onReceiveMessage => _messageController.stream;
+  Stream<Map<String, dynamic>> _event(String name) => _events.stream
+      .where((e) => e['event'] == name)
+      .map((e) => e['payload'] as Map<String, dynamic>);
+  Stream<Map<String, dynamic>> get onConversationUpdated =>
+      _event('ConversationUpdated');
+  Stream<Map<String, dynamic>> get onMessageUpdated => _event('MessageUpdated');
+  Stream<Map<String, dynamic>> get onMessageDeleted => _event('MessageDeleted');
+  Stream<Map<String, dynamic>> get onMessagesRead => _event('MessagesRead');
+  Stream<Map<String, dynamic>> get onUserTyping => _event('UserTyping');
+  Stream<Map<String, dynamic>> get onUserPresenceChanged =>
+      _event('UserPresenceChanged');
+  Stream<Map<String, dynamic>> get onConversationRemoved =>
+      _event('ConversationRemoved');
+  Stream<ChatConnectionStatus> get onChatConnectionStatus => _status.stream;
+  Stream<void> get onChatReconnected => _reconnected.stream;
+  Stream<void> get onNotificationReconnected => _notificationReconnected.stream;
+  ChatConnectionStatus get chatStatus => _chatStatus;
+
+  void _setStatus(ChatConnectionStatus status) {
+    _chatStatus = status;
+    if (!_status.isClosed) _status.add(status);
+  }
+
+  Stream<Map<String, dynamic>> get onReceiveMessage =>
+      _messageController.stream;
   Stream<int> get onUnreadNotificationCount => _unreadCountController.stream;
 
   bool get isChatConnected =>
       _chatConnection?.state == HubConnectionState.Connected;
 
-  SignalRService({
-    required this._tokenStorage,
-    this._onTokenRefresh,
-  });
+  SignalRService({required this._tokenStorage, this._onTokenRefresh});
 
   Future<void> connect() async {
     final inFlight = _startFuture;
@@ -65,14 +104,15 @@ class SignalRService {
     final chat = HubConnectionBuilder()
         .withUrl(
           AppConfig.chatHubUrl,
-          options: HttpConnectionOptions(
-            accessTokenFactory: _readToken,
-          ),
+          options: HttpConnectionOptions(accessTokenFactory: _readToken),
         )
         .withAutomaticReconnect()
         .build();
 
     chat.on('ReceiveMessage', (arguments) {
+      if (gen != _connectionGeneration || !identical(_chatConnection, chat)) {
+        return;
+      }
       if (arguments != null && arguments.isNotEmpty) {
         final raw = arguments.first;
         if (raw is Map && !_messageController.isClosed) {
@@ -81,16 +121,46 @@ class SignalRService {
       }
     });
 
+    for (final event in _eventNames) {
+      chat.on(event, (arguments) {
+        if (gen != _connectionGeneration || !identical(_chatConnection, chat)) {
+          return;
+        }
+        final raw = arguments?.isNotEmpty == true ? arguments!.first : null;
+        if (raw is Map && !_events.isClosed) {
+          _events.add({
+            'event': event,
+            'payload': Map<String, dynamic>.from(raw),
+          });
+        }
+      });
+    }
+    chat.onreconnecting(({error}) {
+      if (identical(_chatConnection, chat)) {
+        _setStatus(ChatConnectionStatus.reconnecting);
+      }
+    });
+    chat.onclose(({error}) {
+      if (identical(_chatConnection, chat)) {
+        _setStatus(ChatConnectionStatus.offline);
+      }
+    });
     chat.onreconnected(({connectionId}) async {
+      if (gen != _connectionGeneration || !identical(_chatConnection, chat)) {
+        return;
+      }
       await _rejoinAllConversations(chat);
+      if (gen != _connectionGeneration || !identical(_chatConnection, chat)) {
+        return;
+      }
+      _setStatus(ChatConnectionStatus.connected);
+      if (!_reconnected.isClosed) _reconnected.add(null);
     });
 
     final notif = HubConnectionBuilder()
         .withUrl(
           AppConfig.notificationHubUrl,
-          options: HttpConnectionOptions(
-            accessTokenFactory: _readToken,
-          ),
+          options: HttpConnectionOptions(accessTokenFactory: _readToken),
         )
         .withAutomaticReconnect()
         .build();
@@ -106,6 +176,13 @@ class SignalRService {
 
     _chatConnection = chat;
     _notificationConnection = notif;
+    _setStatus(ChatConnectionStatus.connecting);
+    notif.onreconnected(({connectionId}) {
+      if (identical(_notificationConnection, notif) &&
+          !_notificationReconnected.isClosed) {
+        _notificationReconnected.add(null);
+      }
+    });
 
     // Connect both hubs best-effort; REST features still work even if sockets reconnect later.
     await Future.wait([
@@ -115,6 +192,11 @@ class SignalRService {
             identical(_chatConnection, chat) &&
             chat.state == HubConnectionState.Connected) {
           await _rejoinAllConversations(chat);
+          _setStatus(ChatConnectionStatus.connected);
+          if (!_reconnected.isClosed) _reconnected.add(null);
+        } else if (gen == _connectionGeneration &&
+            identical(_chatConnection, chat)) {
+          _setStatus(ChatConnectionStatus.offline);
         }
       }),
       _safeStart(notif, 'notificationHub'),
@@ -181,6 +263,8 @@ class SignalRService {
           conn.state == HubConnectionState.Connected) {
         started = true;
         await _rejoinAllConversations(conn);
+        _setStatus(ChatConnectionStatus.connected);
+        if (!_reconnected.isClosed) _reconnected.add(null);
       }
     } catch (e, st) {
       debugPrint('SignalR chatHub start failed: $e');
@@ -273,6 +357,20 @@ class SignalRService {
     }
   }
 
+  Future<void> setActiveConversation(int id, bool active) async {
+    final connection = _chatConnection;
+    if (connection?.state == HubConnectionState.Connected) {
+      await connection!.invoke('SetActiveConversation', args: [id, active]);
+    }
+  }
+
+  Future<void> sendTyping(int id, bool typing) async {
+    final connection = _chatConnection;
+    if (connection?.state == HubConnectionState.Connected) {
+      await connection!.invoke('SendTyping', args: [id, typing]);
+    }
+  }
+
   Future<void> sendMessage({
     required int conversationId,
     required String content,
@@ -296,12 +394,7 @@ class SignalRService {
     }
     await conn.invoke(
       'SendMessage',
-      args: <Object>[
-        conversationId,
-        content,
-        fileUrl ?? '',
-        type,
-      ],
+      args: <Object>[conversationId, content, fileUrl ?? '', type],
     );
   }
 
@@ -312,6 +405,9 @@ class SignalRService {
     _notificationConnection = null;
 
     chat?.off('ReceiveMessage');
+    for (final event in _eventNames) {
+      chat?.off(event);
+    }
     notif?.off('ReceiveNotification');
 
     await Future.wait([
@@ -326,10 +422,15 @@ class SignalRService {
     _startFuture = null;
     _isConnectingAll = false;
     await _stopHubs();
+    _setStatus(ChatConnectionStatus.offline);
   }
 
   Future<void> dispose() async {
     await disconnect();
+    await _events.close();
+    await _status.close();
+    await _reconnected.close();
+    await _notificationReconnected.close();
     if (!_messageController.isClosed) {
       await _messageController.close();
     }

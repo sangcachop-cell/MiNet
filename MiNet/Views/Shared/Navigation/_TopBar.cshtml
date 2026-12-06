@@ -1,6 +1,7 @@
-@inject UserManager<User> UserManager;
+@inject MiNet.Data.Services.IUsersService UsersService
 @{
-    var loggedInUser = await UserManager.GetUserAsync(User);
+    var userId = int.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
+    var loggedInUser = userId > 0 ? await UsersService.GetUser(userId) : null;
     var userName = loggedInUser?.UserName;
     var fullName = loggedInUser?.Name;
     var profilePictureUrl = loggedInUser?.ProfilePictureUrl;
@@ -26,11 +27,11 @@
     </div>
     <div class="flex-1 relative">
         <div class="max-w-[1220px] mx-auto flex items-center">
-            <form id="search--box"
+            <form id="search--box" asp-controller="Search" asp-action="Index" method="get" role="search"
                   class="xl:w-[680px] sm:w-96 sm:relative rounded-xl overflow-hidden z-20 bg-secondery max-md:hidden w-screen left-0 max-sm:fixed max-sm:top-2">
 
                 <ion-icon name="search" class="absolute left-4 top-1/2 -translate-y-1/2"></ion-icon>
-                <input type="text" name="query" placeholder="Search Posts, Friends..." class="w-full !pl-10 !font-normal !bg-transparent h-12 !text-sm" />
+                <input type="search" name="q" maxlength="200" aria-label="Search posts, people, and hashtags" value="@Context.Request.Query["q"]" placeholder="Search posts, people, #hashtags" class="w-full !pl-10 !font-normal !bg-transparent h-12 !text-sm" />
             </form>
         </div>
 
@@ -49,7 +50,8 @@
                 <div class="bg-white pr-1.5 rounded-lg drop-shadow-xl md:w-[365px] w-screen border2" uk-drop="offset:6;pos: bottom-right; mode: click; animate-out: true;">
 
                     <div class="flex items-center justify-between gap-2 p-4 pb-2">
-                        <h3 class="font-bold text-xl">Notifications</h3>
+                        <div class="font-bold text-xl text-black">Notifications</div>
+                        <a asp-controller="Notifications" asp-action="Index" class="text-blue-600 text-sm">View all</a>
                     </div>
 
                     <div class="text-sm h-[400px] w-full overflow-y-auto pr-2">
@@ -65,7 +67,7 @@
                 </button>
                 <div class="bg-white rounded-lg drop-shadow-xl w-64 border2" uk-drop="offset:6;pos: bottom-right; mode: click; animate-out: true;">
 
-                    <a>
+                    <a asp-controller="Users" asp-action="Details" asp-route-userId="@loggedInUser?.Id">
                         <div class="p-4 py-5 flex items-center gap-4">
                             <img src="@MediaUrlHelper.Avatar(profilePictureUrl)" alt="Account avatar" class="w-10 h-10 rounded-full shadow" />
                             <div class="flex-1">

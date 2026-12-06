@@ -1,11 +1,18 @@
+import 'package:dio/dio.dart';
+import 'package:http_parser/http_parser.dart';
+
 import '../../../core/network/api_client.dart';
+import '../../../core/storage/token_storage.dart';
+import '../../auth/models/auth_models.dart';
+import '../../feed/models/post_models.dart';
 import '../models/social_models.dart';
+import '../models/parity_models.dart';
 
 /// REST client for friends, notifications, user posts, and push device tokens.
 class SocialRepository {
   final ApiClient _apiClient;
 
-  SocialRepository({required this._apiClient});
+  SocialRepository({required this._apiClient, required TokenStorage tokenStorage});
 
   Future<List<FriendItem>> getFriends() async {
     final data = await _apiClient.get<List<dynamic>>('/api/friends');
@@ -16,7 +23,9 @@ class SocialRepository {
   }
 
   Future<List<SuggestedFriend>> getSuggestions() async {
-    final data = await _apiClient.get<List<dynamic>>('/api/friends/suggestions');
+    final data = await _apiClient.get<List<dynamic>>(
+      '/api/friends/suggestions',
+    );
     return data
         .whereType<Map>()
         .map((e) => SuggestedFriend.fromJson(Map<String, dynamic>.from(e)))
@@ -24,7 +33,9 @@ class SocialRepository {
   }
 
   Future<FriendsRequestsOverview> getFriendRequests() async {
-    final data = await _apiClient.get<Map<String, dynamic>>('/api/friends/requests');
+    final data = await _apiClient.get<Map<String, dynamic>>(
+      '/api/friends/requests',
+    );
     return FriendsRequestsOverview.fromJson(data);
   }
 
@@ -51,8 +62,14 @@ class SocialRepository {
     await _apiClient.delete('/api/friends/$friendshipId');
   }
 
-  Future<NotificationsResponse> getNotifications() async {
-    final data = await _apiClient.get<Map<String, dynamic>>('/api/notifications');
+  Future<NotificationsResponse> getNotifications({
+    int skip = 0,
+    int take = 20,
+  }) async {
+    final data = await _apiClient.get<Map<String, dynamic>>(
+      '/api/notifications',
+      queryParameters: {'skip': skip, 'take': take},
+    );
     return NotificationsResponse.fromJson(data);
   }
 
@@ -63,12 +80,123 @@ class SocialRepository {
     return MarkNotificationReadResult.fromJson(data);
   }
 
-  Future<List<UserPostSummary>> getUserPosts(int userId) async {
-    final data = await _apiClient.get<List<dynamic>>('/api/users/$userId/posts');
-    return data
-        .whereType<Map>()
-        .map((e) => UserPostSummary.fromJson(Map<String, dynamic>.from(e)))
-        .toList();
+  Future<PagedPosts> getUserPosts(
+    int userId, {
+    int skip = 0,
+    int take = 20,
+  }) async {
+    final data = await _apiClient.get<Map<String, dynamic>>(
+      '/api/users/$userId/posts',
+      queryParameters: {'skip': skip, 'take': take},
+    );
+    return PagedPosts.fromJson(data);
+  }
+
+  Future<PagedPosts> getFavorites({int skip = 0, int take = 20}) async {
+    final data = await _apiClient.get<Map<String, dynamic>>(
+      '/api/favorites',
+      queryParameters: {'skip': skip, 'take': take},
+    );
+    return PagedPosts.fromJson(data);
+  }
+
+  Future<PublicUserProfile> getUserProfile(int id) async =>
+      PublicUserProfile.fromJson(
+        await _apiClient.get<Map<String, dynamic>>('/api/users/$id'),
+      );
+
+  Future<SearchResponse> search({
+    String query = '',
+    String? hashtag,
+    String type = 'all',
+    int skip = 0,
+    int take = 20,
+  }) async {
+    final data = await _apiClient.get<Map<String, dynamic>>(
+      '/api/search',
+      queryParameters: {
+        'q': query,
+        'hashtag': ?hashtag,
+        'type': type,
+        'skip': skip,
+        'take': take,
+      },
+    );
+    return SearchResponse.fromJson(data);
+  }
+
+  Future<int> markAllNotificationsRead() async {
+    final data = await _apiClient.post<Map<String, dynamic>>(
+      '/api/notifications/read-all',
+    );
+    return (data['unreadCount'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<void> deleteDevice(
+    int id, {
+    bool Function()? isSessionCurrent,
+  }) async {
+    if (isSessionCurrent != null && !isSessionCurrent()) return;
+    await _apiClient.delete('/api/devices/$id');
+  }
+
+  Future<UserProfile> updateProfile({
+    required String name,
+    required String userName,
+    String? bio,
+  }) async => UserProfile.fromJson(
+    await _apiClient.put<Map<String, dynamic>>(
+      '/api/me',
+      data: {
+        'name': name.trim(),
+        'userName': userName.trim(),
+        'bio': bio?.trim(),
+      },
+    ),
+  );
+
+  Future<UserProfile> updateAvatar(List<int> bytes, String fileName) async {
+    final ext = fileName.split('.').last.toLowerCase();
+    final subtype = ext == 'jpg' ? 'jpeg' : ext;
+    final data = await _apiClient.put<Map<String, dynamic>>(
+      '/api/me/avatar',
+      data: FormData.fromMap({
+        'image': MultipartFile.fromBytes(
+          bytes,
+          filename: fileName,
+          contentType: MediaType('image', subtype),
+        ),
+      }),
+    );
+    return UserProfile.fromJson(data);
+  }
+
+  Future<void> changePassword(
+    String current,
+    String password,
+    String confirm,
+  ) async {
+    await _apiClient.put<dynamic>(
+      '/api/me/password',
+      data: {
+        'currentPassword': current,
+        'newPassword': password,
+        'confirmPassword': confirm,
+      },
+    );
+  }
+
+  Future<UserProfile> syncGitHub(String login) async => UserProfile.fromJson(
+    await _apiClient.post<Map<String, dynamic>>(
+      '/api/me/github',
+      data: {'gitHubLogin': login.trim()},
+    ),
+  );
+
+  Future<UserProfile> clearGitHub() async {
+    return UserProfile.fromJson(
+      await _apiClient.deleteJson<Map<String, dynamic>>('/api/me/github'),
+    );
   }
 
   Future<List<DeviceTokenItem>> getDevices() async {
@@ -83,10 +211,12 @@ class SocialRepository {
     required String token,
     required String platform,
     String? deviceName,
+    required int registrationSequence,
   }) async {
     final payload = <String, dynamic>{
       'token': token.trim(),
       'platform': platform.trim().toLowerCase(),
+      'registrationSequence': registrationSequence,
     };
     final trimmedName = deviceName?.trim();
     if (trimmedName != null && trimmedName.isNotEmpty) {
@@ -100,10 +230,16 @@ class SocialRepository {
     return DeviceTokenItem.fromJson(data);
   }
 
-  Future<void> unregisterDeviceToken(String token) async {
+  Future<void> unregisterDeviceToken(
+    String token, {
+    required int registrationSequence,
+  }) async {
     await _apiClient.postVoid(
       '/api/devices/unregister',
-      data: <String, dynamic>{'token': token.trim()},
+      data: <String, dynamic>{
+        'token': token.trim(),
+        'registrationSequence': registrationSequence,
+      },
     );
   }
 }

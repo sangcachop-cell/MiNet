@@ -6,8 +6,8 @@ import 'package:provider/provider.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/realtime/push_notification_service.dart';
 import '../../core/theme/app_theme.dart';
-import '../../core/widgets/user_avatar.dart';
 import '../auth/providers/auth_provider.dart';
+import '../calls/call_controller.dart';
 import '../chat/models/chat_models.dart';
 import '../chat/providers/chat_provider.dart';
 import '../chat/screens/chat_room_screen.dart';
@@ -17,11 +17,16 @@ import '../explore/screens/explore_screen.dart';
 import '../feed/models/post_models.dart';
 import '../feed/providers/feed_provider.dart';
 import '../feed/screens/feed_screen.dart';
+import '../feed/screens/post_detail_screen.dart';
 import '../social/models/social_models.dart';
 import '../social/providers/social_provider.dart';
+import '../social/screens/edit_profile_screen.dart';
+import '../social/screens/favorites_screen.dart';
 import '../social/screens/friends_screen.dart';
 import '../social/screens/notifications_screen.dart';
 import '../social/screens/profile_screen.dart';
+import '../social/screens/search_screen.dart';
+import '../social/screens/user_profile_screen.dart';
 
 class MainShellScreen extends StatefulWidget {
   const MainShellScreen({super.key});
@@ -75,31 +80,83 @@ class _MainShellScreenState extends State<MainShellScreen> {
       );
     }
 
-    if (isAdmin) {
+    if (isAdmin) return;
+
+    if (payload.type == 'FriendRequest') {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      _openFriendsScreen(showRequests: true);
       return;
     }
-
-    if (payload.type == 'FriendRequest' ||
-        payload.type == 'FriendRequestApproved') {
+    if (payload.type == 'FriendRequestApproved') {
+      Navigator.of(context).popUntil((route) => route.isFirst);
       _openFriendsScreen();
       return;
     }
-
-    if (payload.postId != null ||
-        payload.type == 'Like' ||
+    if (payload.conversationId != null) {
+      unawaited(_openConversation(payload.conversationId!));
+      return;
+    }
+    if (payload.postId != null) {
+      _openPostDetail(payload.postId!);
+      return;
+    }
+    if (payload.type == 'WeeklyDigest') {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      setState(() => _selectedIndex = 1);
+      return;
+    }
+    if (payload.type == 'Like' ||
         payload.type == 'Comment' ||
-        payload.type == 'Favorite' ||
-        payload.type == 'WeeklyDigest') {
+        payload.type == 'Favorite') {
+      Navigator.of(context).popUntil((route) => route.isFirst);
       setState(() => _selectedIndex = 0);
       final feed = context.read<FeedProvider>();
-      if (!feed.isLoading) {
-        unawaited(feed.loadInitial());
-      }
+      if (!feed.isLoading) unawaited(feed.loadInitial());
       return;
     }
 
+    Navigator.of(context).popUntil((route) => route.isFirst);
     setState(() => _selectedIndex = 3);
     unawaited(context.read<SocialProvider>().loadNotifications(silent: true));
+  }
+
+  void _openPostDetail(int postId) {
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    setState(() => _selectedIndex = 0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => PostDetailScreen(postId: postId),
+        ),
+      );
+    });
+  }
+
+  Future<void> _openConversation(int conversationId) async {
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    setState(() => _selectedIndex = 2);
+    try {
+      final conversation = await context.read<ChatProvider>().getConversation(
+        conversationId,
+      );
+      if (!mounted || conversation == null) return;
+      final currentUserId = context.read<AuthProvider>().currentUser?.id;
+      if (currentUserId == null) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => ChatRoomScreen(
+            conversation: conversation,
+            currentUserId: currentUserId,
+            onUserTap: _openPublicProfile,
+          ),
+        ),
+      );
+    } on ApiException catch (e) {
+      if (mounted) _showSnack(e.message);
+    } catch (_) {
+      if (mounted) _showSnack('Could not open this conversation.');
+    }
   }
 
   void _bootstrapUserDataIfNeeded() {
@@ -130,28 +187,29 @@ class _MainShellScreenState extends State<MainShellScreen> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          duration: const Duration(seconds: 2),
-        ),
+        SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
       );
   }
 
   Future<void> _startPrivateChatWithUser(int targetUserId) async {
     final currentUser = context.read<AuthProvider>().currentUser;
-    if (currentUser == null || targetUserId <= 0 || targetUserId == currentUser.id) {
+    if (currentUser == null ||
+        targetUserId <= 0 ||
+        targetUserId == currentUser.id) {
       return;
     }
 
     try {
-      final conversation =
-          await context.read<ChatProvider>().startPrivateChat(targetUserId);
+      final conversation = await context.read<ChatProvider>().startPrivateChat(
+        targetUserId,
+      );
       if (!mounted) return;
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
           builder: (_) => ChatRoomScreen(
             conversation: conversation,
             currentUserId: currentUser.id,
+            onUserTap: _openPublicProfile,
           ),
         ),
       );
@@ -162,7 +220,46 @@ class _MainShellScreenState extends State<MainShellScreen> {
     }
   }
 
-  Future<void> _openFriendsScreen() async {
+  Future<void> _openSearchScreen({String? hashtag}) async {
+    if (context.read<AuthProvider>().currentUser?.isAdmin ?? false) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => SearchScreen(hashtag: hashtag)),
+    );
+  }
+
+  Future<void> _openFavoritesScreen() async {
+    if (context.read<AuthProvider>().currentUser?.isAdmin ?? false) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => const FavoritesScreen()),
+    );
+  }
+
+  Future<void> _openEditProfileScreen() async {
+    if (context.read<AuthProvider>().currentUser?.isAdmin ?? false) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => const EditProfileScreen()),
+    );
+  }
+
+  Future<void> _openPublicProfile(int userId) async {
+    final currentUser = context.read<AuthProvider>().currentUser;
+    if (currentUser == null || userId <= 0) return;
+    if (currentUser.id == userId) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      setState(() => _selectedIndex = 4);
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => UserProfileScreen(
+          userId: userId,
+          onStartChat: _startPrivateChatWithUser,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openFriendsScreen({bool showRequests = false}) async {
     if (context.read<AuthProvider>().currentUser?.isAdmin ?? false) {
       return;
     }
@@ -170,100 +267,41 @@ class _MainShellScreenState extends State<MainShellScreen> {
       MaterialPageRoute<void>(
         builder: (_) => FriendsScreen(
           onStartChat: _startPrivateChatWithUser,
+          initialTabIndex: showRequests ? 1 : 0,
         ),
       ),
     );
   }
 
   void _handleNotificationTap(NotificationItem item) {
-    if (context.read<AuthProvider>().currentUser?.isAdmin ?? false) {
+    if (context.read<AuthProvider>().currentUser?.isAdmin ?? false) return;
+    if (item.type == 'FriendRequest') {
+      _openFriendsScreen(showRequests: true);
       return;
     }
-    if (item.type == 'FriendRequest' || item.type == 'FriendRequestApproved') {
+    if (item.type == 'FriendRequestApproved') {
       _openFriendsScreen();
       return;
     }
-
-    if (item.postId != null ||
-        item.type == 'Like' ||
+    if (item.type == 'WeeklyDigest') {
+      setState(() => _selectedIndex = 1);
+      return;
+    }
+    if (item.postId != null) {
+      _openPostDetail(item.postId!);
+      return;
+    }
+    if (item.type == 'Like' ||
         item.type == 'Comment' ||
-        item.type == 'Favorite' ||
-        item.type == 'WeeklyDigest') {
+        item.type == 'Favorite') {
       setState(() => _selectedIndex = 0);
-      final postId = item.postId;
-      if (postId != null) {
-        final feed = context.read<FeedProvider>();
-        final hasPost = feed.posts.any((post) => post.id == postId);
-        if (!hasPost && !feed.isLoading) {
-          unawaited(feed.loadInitial());
-        }
-      }
+      final feed = context.read<FeedProvider>();
+      if (!feed.isLoading) unawaited(feed.loadInitial());
     }
   }
 
   void _handleAuthorTap(PostAuthor author) {
-    final currentUser = context.read<AuthProvider>().currentUser;
-    if (currentUser != null && author.id == currentUser.id) {
-      setState(() => _selectedIndex = 4);
-      return;
-    }
-
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (sheetContext) {
-        final theme = Theme.of(sheetContext);
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.xl),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    UserAvatar(
-                      name: author.name,
-                      imageUrl: author.profilePictureUrl,
-                      radius: 22,
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            author.name,
-                            style: theme.textTheme.titleMedium,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          if (author.userName != null &&
-                              author.userName!.isNotEmpty)
-                            Text(
-                              '@${author.userName}',
-                              style: theme.textTheme.bodySmall
-                                  ?.merge(AppTheme.monoStyle),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.lg),
-                FilledButton.icon(
-                  onPressed: () {
-                    Navigator.of(sheetContext).pop();
-                    _startPrivateChatWithUser(author.id);
-                  },
-                  icon: const Icon(Icons.chat_bubble_outline, size: 18),
-                  label: const Text('Send message'),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
+    unawaited(_openPublicProfile(author.id));
   }
 
   Future<void> _handleSignOut() async {
@@ -274,8 +312,19 @@ class _MainShellScreenState extends State<MainShellScreen> {
     final social = context.read<SocialProvider>();
     final auth = context.read<AuthProvider>();
 
-    await pushService.unregisterCurrentDevice();
-    await auth.logout();
+    final calls = context.read<CallController?>();
+    if (calls != null) {
+      try {
+        await calls.end().timeout(const Duration(seconds: 2));
+      } catch (_) {
+        /* Local media already stopped. */
+      }
+      calls.setSession(0, -1);
+    }
+    final signedOut = await auth.logoutAfterCleanup(
+      pushService.unregisterCurrentDevice,
+    );
+    if (!signedOut) return;
     feed.reset();
     explore.reset();
     chat.reset();
@@ -291,29 +340,28 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
     if (user == null) {
       return const Scaffold(
-        body: Center(
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
+        body: Center(child: CircularProgressIndicator(strokeWidth: 2)),
       );
     }
 
     final suggestedChatMembers = user.isAdmin
         ? const <ConversationMember>[]
         : social.friends
-            .map(
-              (friend) => ConversationMember(
-                userId: friend.user.id,
-                name: friend.user.name,
-                profilePictureUrl: friend.user.profilePictureUrl,
-              ),
-            )
-            .toList(growable: false);
+              .map(
+                (friend) => ConversationMember(
+                  userId: friend.user.id,
+                  name: friend.user.name,
+                  profilePictureUrl: friend.user.profilePictureUrl,
+                ),
+              )
+              .toList(growable: false);
 
     final profileLanguages = user.languages
         .map((lang) => MapEntry<String, int>(lang.language, lang.repoCount))
         .toList(growable: false);
 
     final unreadCount = user.isAdmin ? 0 : social.unreadCount;
+    final chatUnreadCount = context.watch<ChatProvider>().totalUnreadCount;
 
     return Scaffold(
       body: Column(
@@ -329,6 +377,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   FeedScreen(
                     currentUserId: user.id,
                     onAuthorTap: _handleAuthorTap,
+                    onSearchTap: () => _openSearchScreen(),
                   ),
                   ExploreScreen(
                     isActive: _selectedIndex == 1,
@@ -341,6 +390,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   ConversationsScreen(
                     currentUserId: user.id,
                     suggestedMembers: suggestedChatMembers,
+                    onUserTap: _openPublicProfile,
                   ),
                   NotificationsScreen(
                     onNotificationTap: _handleNotificationTap,
@@ -358,6 +408,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     onRefreshProfile: auth.refreshProfile,
                     onSignOut: _handleSignOut,
                     onOpenFriends: _openFriendsScreen,
+                    onOpenFavorites: _openFavoritesScreen,
+                    onEditProfile: _openEditProfileScreen,
                   ),
                 ],
               ),
@@ -381,9 +433,17 @@ class _MainShellScreenState extends State<MainShellScreen> {
             selectedIcon: Icon(Icons.explore),
             label: 'Explore',
           ),
-          const NavigationDestination(
-            icon: Icon(Icons.chat_bubble_outline),
-            selectedIcon: Icon(Icons.chat_bubble),
+          NavigationDestination(
+            icon: Badge(
+              isLabelVisible: chatUnreadCount > 0,
+              label: Text(chatUnreadCount > 99 ? '99+' : '$chatUnreadCount'),
+              child: const Icon(Icons.chat_bubble_outline),
+            ),
+            selectedIcon: Badge(
+              isLabelVisible: chatUnreadCount > 0,
+              label: Text(chatUnreadCount > 99 ? '99+' : '$chatUnreadCount'),
+              child: const Icon(Icons.chat_bubble),
+            ),
             label: 'Chat',
           ),
           NavigationDestination(

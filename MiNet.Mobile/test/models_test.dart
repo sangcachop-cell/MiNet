@@ -148,6 +148,18 @@ void main() {
       expect(conv.lastMessage?.isImage, isTrue);
       expect(conv.lastMessage?.previewText, 'Image attachment');
 
+      final callLog = ChatMessage.fromJson({
+        'id': 56,
+        'conversationId': 5,
+        'senderId': 7,
+        'senderName': 'Sang Dev',
+        'content': 'Video call ended',
+        'type': ChatMessageType.callLog,
+        'dateSent': '2026-11-30T07:06:00',
+      });
+      expect(callLog.isCallLog, isTrue);
+      expect(callLog.previewText, 'Video call ended');
+
       final notifs = NotificationsResponse.fromJson({
         'unreadCount': 2,
         'items': [

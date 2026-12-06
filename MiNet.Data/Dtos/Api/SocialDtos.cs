@@ -64,10 +64,14 @@ namespace MiNet.Data.Dtos.Api
         public DateTime DateUpdated { get; set; }
     }
 
-    public class NotificationsResponseApiDto
+    public class NotificationsResponseApiDto : PagedResponseDto<NotificationApiDto>
     {
         public int UnreadCount { get; set; }
-        public List<NotificationApiDto> Items { get; set; } = new();
+    }
+
+    public class MarkAllNotificationsReadResponseDto
+    {
+        public int UnreadCount { get; set; }
     }
 
     public class MarkNotificationReadResponseDto

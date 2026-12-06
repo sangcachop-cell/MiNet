@@ -1,4 +1,4 @@
-﻿
+
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 18
 VisualStudioVersion = 18.4.11605.240
@@ -6,6 +6,8 @@ MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MiNet", "MiNet\MiNet.csproj", "{BD59E4F7-9E47-4DE4-823B-ED6C08EDE69F}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MiNet.Data", "MiNet.Data\MiNet.Data.csproj", "{CA65075E-9DA8-485E-AF7D-228093C9547A}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MiNet.Tests", "MiNet.Tests\MiNet.Tests.csproj", "{BC146D33-CB4D-4EAC-8572-164EB17D7809}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -21,6 +23,10 @@ Global
 		{CA65075E-9DA8-485E-AF7D-228093C9547A}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{CA65075E-9DA8-485E-AF7D-228093C9547A}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{CA65075E-9DA8-485E-AF7D-228093C9547A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{BC146D33-CB4D-4EAC-8572-164EB17D7809}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{BC146D33-CB4D-4EAC-8572-164EB17D7809}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{BC146D33-CB4D-4EAC-8572-164EB17D7809}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{BC146D33-CB4D-4EAC-8572-164EB17D7809}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

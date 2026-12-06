@@ -1,11 +1,14 @@
 import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+const int _maxSafeDeviceRegistrationSequence = 0x1fffffffffffff;
+
 abstract class TokenStorage {
   Future<String?> readAccessToken();
   Future<String?> readRefreshToken();
   Future<void> saveTokens({required String accessToken, required String refreshToken});
   Future<void> clearTokens();
+  Future<int> nextDeviceRegistrationSequence();
   Future<String?> readBaseUrl();
   Future<void> saveBaseUrl(String url);
   Future<void> savePendingPkce({
@@ -22,11 +25,19 @@ class SecureTokenStorage implements TokenStorage {
   static const _refreshKey = 'minet_refresh_token';
   static const _baseUrlKey = 'minet_api_base_url';
   static const _pendingPkceKey = 'minet_pending_pkce';
+  static const _deviceRegistrationSequenceKey = 'minet_device_registration_sequence';
 
   final FlutterSecureStorage _storage;
+  Future<void> _writeQueue = Future<void>.value();
 
   SecureTokenStorage({FlutterSecureStorage? storage})
       : _storage = storage ?? const FlutterSecureStorage();
+
+  Future<T> _enqueueWrite<T>(Future<T> Function() operation) {
+    final result = _writeQueue.then((_) => operation());
+    _writeQueue = result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return result;
+  }
 
   @override
   Future<String?> readAccessToken() => _storage.read(key: _accessKey);
@@ -35,16 +46,32 @@ class SecureTokenStorage implements TokenStorage {
   Future<String?> readRefreshToken() => _storage.read(key: _refreshKey);
 
   @override
-  Future<void> saveTokens({required String accessToken, required String refreshToken}) async {
-    await _storage.write(key: _accessKey, value: accessToken);
-    await _storage.write(key: _refreshKey, value: refreshToken);
-  }
+  Future<void> saveTokens({required String accessToken, required String refreshToken}) =>
+      _enqueueWrite(() async {
+        await _storage.write(key: _accessKey, value: accessToken);
+        await _storage.write(key: _refreshKey, value: refreshToken);
+      });
 
   @override
-  Future<void> clearTokens() async {
-    await _storage.delete(key: _accessKey);
-    await _storage.delete(key: _refreshKey);
-  }
+  Future<void> clearTokens() => _enqueueWrite(() async {
+        await _storage.delete(key: _accessKey);
+        await _storage.delete(key: _refreshKey);
+      });
+
+  @override
+  Future<int> nextDeviceRegistrationSequence() => _enqueueWrite(() async {
+        final raw = await _storage.read(key: _deviceRegistrationSequenceKey);
+        final current = int.tryParse(raw ?? '') ?? 0;
+        if (current >= _maxSafeDeviceRegistrationSequence) {
+          throw StateError('Device registration sequence is exhausted.');
+        }
+        final next = current + 1;
+        await _storage.write(
+          key: _deviceRegistrationSequenceKey,
+          value: next.toString(),
+        );
+        return next;
+      });
 
   @override
   Future<String?> readBaseUrl() => _storage.read(key: _baseUrlKey);
@@ -101,6 +128,7 @@ class MemoryTokenStorage implements TokenStorage {
   String? _access;
   String? _refresh;
   String? _baseUrl;
+  int _deviceRegistrationSequence = 0;
   ({String verifier, String state, DateTime expiresAt})? _pendingPkce;
 
   @override
@@ -119,6 +147,14 @@ class MemoryTokenStorage implements TokenStorage {
   Future<void> clearTokens() async {
     _access = null;
     _refresh = null;
+  }
+
+  @override
+  Future<int> nextDeviceRegistrationSequence() async {
+    if (_deviceRegistrationSequence >= _maxSafeDeviceRegistrationSequence) {
+      throw StateError('Device registration sequence is exhausted.');
+    }
+    return ++_deviceRegistrationSequence;
   }
 
   @override

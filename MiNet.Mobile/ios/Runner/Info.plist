@@ -48,6 +48,10 @@
 	</dict>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>MiNet needs photo library access to attach images to posts and chat messages.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>MiNet uses the camera for chat photos and foreground video calls.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>MiNet uses the microphone for foreground audio and video calls.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

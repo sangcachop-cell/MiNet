@@ -1,4 +1,4 @@
-﻿function openPostDeleteConfirmation(postId) {
+function openPostDeleteConfirmation(postId) {
     if (window.UIkit) {
         var openDropdown = document.querySelector('.post-options-dropdown.uk-open');
         if (openDropdown) UIkit.dropdown(openDropdown).hide();
@@ -64,5 +64,44 @@ document.addEventListener('DOMContentLoaded', function () {
             event.preventDefault();
             submitPostActionForm(form);
         }
+    });
+});
+
+// Delegation keeps copy controls working after a post is replaced by AJAX.
+document.addEventListener('click', async function (event) {
+    var button = event.target.closest('.copy-code-button');
+    if (!button) return;
+    var block = button.closest('.post-code-block');
+    var code = block && block.querySelector('code');
+    var status = block && block.querySelector('.copy-code-status');
+    if (!code) return;
+    button.disabled = true;
+    try {
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(code.textContent);
+        } else {
+            var input = document.createElement('textarea');
+            input.value = code.textContent;
+            input.style.position = 'fixed';
+            input.style.opacity = '0';
+            document.body.appendChild(input);
+            try {
+                input.select();
+                if (!document.execCommand('copy')) throw new Error('Clipboard unavailable');
+            } finally { input.remove(); button.focus(); }
+        }
+        if (status) status.textContent = 'Copied';
+    } catch (_) {
+        if (status) status.textContent = 'Copy failed. Select the code and copy it manually.';
+    } finally { button.disabled = false; }
+});
+
+document.addEventListener('DOMContentLoaded', function () {
+    var current = new URL(window.location.href);
+    document.querySelectorAll('[data-web-nav] a').forEach(function (link) {
+        var target = new URL(link.href, window.location.origin);
+        var active = target.pathname.toLowerCase() === current.pathname.toLowerCase();
+        if (target.pathname.toLowerCase() === '/home' && current.pathname.toLowerCase() === '/') active = true;
+        if (active) { link.setAttribute('aria-current', 'page'); link.classList.add('web-nav-active'); }
     });
 });

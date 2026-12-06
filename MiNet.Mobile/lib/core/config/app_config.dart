@@ -18,6 +18,7 @@ class AppConfig {
 
   static String get chatHubUrl => '$_baseUrl/chatHub';
   static String get notificationHubUrl => '$_baseUrl/notificationHub';
+  static String get callHubUrl => '$_baseUrl/callHub';
 
   static String _computeDefaultBaseUrl() {
     if (_envBaseUrl.trim().isNotEmpty) {

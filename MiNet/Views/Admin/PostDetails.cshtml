@@ -1,4 +1,4 @@
-﻿@model Post
+@model Post
 
 @{
     ViewData["Title"] = "Post Details";
@@ -7,6 +7,7 @@
 
 <main id="site__main" class="flex-1 overflow-y-auto mt-[--m-top]">
     <div class="p-6 bg-gray-50 min-h-screen">
+        <partial name="Navigation/_AdminNavigation" />
 
         <!-- Success Message -->
         @if (TempData["SuccessMessage"] != null)
@@ -47,7 +48,7 @@
                                 </div>
                             </div>
                             <div class="bg-red-100 px-4 py-2 rounded-lg">
-                                <p class="text-red-800 font-bold text-lg">⚠️ @Model.NrOfReports</p>
+                                <p class="text-red-800 font-bold text-lg">⚠️ @Model.Reports.Count</p>
                                 <p class="text-red-600 text-xs">reports</p>
                             </div>
                         </div>

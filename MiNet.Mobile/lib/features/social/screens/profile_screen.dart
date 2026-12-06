@@ -5,14 +5,19 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/config/app_config.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/realtime/push_notification_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/code_block_parser.dart';
 import '../../../core/utils/date_formatter.dart';
 import '../../../core/widgets/admin_portal_notice.dart';
 import '../../../core/widgets/language_dot.dart';
 import '../../../core/widgets/user_avatar.dart';
+import '../../feed/providers/feed_provider.dart';
+import '../../feed/widgets/connected_post_card.dart';
 import '../models/social_models.dart';
+import '../providers/post_collection_controller.dart';
 import '../providers/social_provider.dart';
+import '../services/social_repository.dart';
 import 'friends_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -28,6 +33,8 @@ class ProfileScreen extends StatefulWidget {
   final Future<void> Function()? onRefreshProfile;
   final Future<void> Function()? onSignOut;
   final VoidCallback? onOpenFriends;
+  final VoidCallback? onOpenFavorites;
+  final VoidCallback? onEditProfile;
 
   const ProfileScreen({
     super.key,
@@ -43,6 +50,8 @@ class ProfileScreen extends StatefulWidget {
     this.onRefreshProfile,
     this.onSignOut,
     this.onOpenFriends,
+    this.onOpenFavorites,
+    this.onEditProfile,
   });
 
   @override
@@ -50,6 +59,9 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  PostCollectionController? _postsController;
+  int? _postsControllerUserId;
+
   @override
   void initState() {
     super.initState();
@@ -70,13 +82,43 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  @override
+  void dispose() {
+    _postsController?.removeListener(_onPostsChanged);
+    _postsController?.dispose();
+    super.dispose();
+  }
+
+  void _ensurePostsController() {
+    if (_postsController != null && _postsControllerUserId == widget.userId) {
+      return;
+    }
+    _postsController?.removeListener(_onPostsChanged);
+    _postsController?.dispose();
+    final userId = widget.userId;
+    final repository = context.read<SocialRepository>();
+    _postsController = PostCollectionController(
+      store: context.read<FeedProvider>(),
+      userId: userId,
+      fetch: (skip) => repository.getUserPosts(userId, skip: skip),
+    )..addListener(_onPostsChanged);
+    _postsControllerUserId = userId;
+  }
+
+  void _onPostsChanged() {
+    if (mounted) setState(() {});
+  }
+
   Future<void> _loadProfileDetails({bool force = false}) async {
     final isAdmin = isAdminSession(context);
     final social = context.read<SocialProvider>();
     final tasks = <Future<void>>[];
-    if (!isAdmin &&
-        (force || (!social.hasLoadedPosts && !social.isLoadingPosts))) {
-      tasks.add(social.loadMyPosts(widget.userId));
+    if (!isAdmin) {
+      _ensurePostsController();
+      final posts = _postsController;
+      if (posts != null && (force || !posts.loaded)) {
+        tasks.add(posts.load());
+      }
     }
     if (force || (!social.hasLoadedDevices && !social.isLoadingDevices)) {
       tasks.add(social.loadDevices());
@@ -87,9 +129,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _handleRefresh() async {
-    final tasks = <Future<void>>[
-      _loadProfileDetails(force: true),
-    ];
+    final tasks = <Future<void>>[_loadProfileDetails(force: true)];
     if (widget.onRefreshProfile != null) {
       tasks.add(widget.onRefreshProfile!());
     }
@@ -102,11 +142,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       widget.onOpenFriends!();
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => const FriendsScreen(),
-      ),
-    );
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const FriendsScreen()));
   }
 
   Future<void> _openGitHubProfile(String login) async {
@@ -119,8 +156,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       pathSegments: <String>[trimmed],
     );
     try {
-      final launched =
-          await launchUrl(uri, mode: LaunchMode.externalApplication);
+      final launched = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
       if (!launched && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Unable to open GitHub profile.')),
@@ -144,9 +183,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         final dialogTheme = Theme.of(dialogContext);
         return AlertDialog(
           title: const Text('Sign out'),
-          content: const Text(
-            'Sign out of this MiNet account on this device.',
-          ),
+          content: const Text('Sign out of this MiNet account on this device.'),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -170,12 +207,66 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  Future<void> _showRegisterDeviceDialog() async {
-    final socialProvider = context.read<SocialProvider>();
-    await showDialog<void>(
+  Future<void> _registerCurrentDevice() async {
+    final push = context.read<PushNotificationService>();
+    final social = context.read<SocialProvider>();
+    try {
+      final token = await push.syncDeviceTokenForCurrentUser();
+      if (!mounted) return;
+      if (token == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Push notifications are unavailable on this device.'),
+          ),
+        );
+      } else {
+        await social.loadDevices();
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Unable to enable push notifications. Try again.'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _removeDevice(DeviceTokenItem device) async {
+    final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => _RegisterDeviceDialog(socialProvider: socialProvider),
+      builder: (dialog) => AlertDialog(
+        title: const Text('Remove device'),
+        content: const Text('Stop sending push notifications to this device?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
     );
+    if (confirmed != true || !mounted) return;
+    try {
+      await context.read<SocialProvider>().deleteDevice(device.id);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e is ApiException
+                  ? e.message
+                  : 'Unable to remove device. Try again.',
+            ),
+          ),
+        );
+      }
+    }
   }
 
   IconData _platformIcon(String platform) {
@@ -194,6 +285,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final social = context.watch<SocialProvider>();
     final devices = social.devices;
     final posts = social.myPosts;
+    final postCount = _postsController?.totalCount ?? posts.length;
 
     return Scaffold(
       appBar: AppBar(
@@ -204,6 +296,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
               tooltip: 'Friends',
               onPressed: _openFriends,
               icon: const Icon(Icons.people_outline),
+            ),
+          if (!isAdmin && widget.onOpenFavorites != null)
+            IconButton(
+              tooltip: 'Favorite posts',
+              onPressed: widget.onOpenFavorites,
+              icon: const Icon(Icons.bookmark_border),
+            ),
+          if (!isAdmin && widget.onEditProfile != null)
+            IconButton(
+              tooltip: 'Edit profile',
+              onPressed: widget.onEditProfile,
+              icon: const Icon(Icons.edit_outlined),
             ),
           if (widget.onSignOut != null)
             IconButton(
@@ -223,7 +327,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const SizedBox(height: AppSpacing.lg),
             _buildDevicesCard(theme, social, devices),
             const SizedBox(height: AppSpacing.lg),
-            _buildPostsSectionHeader(theme, posts.length, isAdmin: isAdmin),
+            _buildPostsSectionHeader(theme, postCount, isAdmin: isAdmin),
             const SizedBox(height: AppSpacing.sm),
             if (isAdmin)
               const AdminPortalNotice.card()
@@ -310,10 +414,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             if (bioText.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.md),
-              Text(
-                bioText,
-                style: theme.textTheme.bodyMedium,
-              ),
+              Text(bioText, style: theme.textTheme.bodyMedium),
             ],
             const SizedBox(height: AppSpacing.md),
             const Divider(height: 1),
@@ -430,15 +531,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Expanded(
                   child: Text(
                     'Devices (${devices.length})',
-                    style: theme.textTheme.titleSmall?.merge(
-                      AppTheme.tabularStyle,
-                    ).copyWith(fontWeight: FontWeight.w600),
+                    style: theme.textTheme.titleSmall
+                        ?.merge(AppTheme.tabularStyle)
+                        .copyWith(fontWeight: FontWeight.w600),
                   ),
                 ),
                 TextButton.icon(
-                  onPressed: _showRegisterDeviceDialog,
+                  onPressed: _registerCurrentDevice,
                   icon: const Icon(Icons.add, size: 16),
-                  label: const Text('Register'),
+                  label: const Text('Enable push'),
                 ),
               ],
             ),
@@ -485,8 +586,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Widget _buildDeviceRow(ThemeData theme, DeviceTokenItem device) {
-    final label = (device.deviceName != null &&
-            device.deviceName!.trim().isNotEmpty)
+    final label =
+        (device.deviceName != null && device.deviceName!.trim().isNotEmpty)
         ? device.deviceName!.trim()
         : device.platform.toUpperCase();
     final lastUsed = DateFormatter.formatRelative(device.lastUsedAt);
@@ -524,6 +625,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ],
           ),
         ),
+        IconButton(
+          tooltip: 'Remove device',
+          onPressed:
+              context.watch<SocialProvider>().isBusy('device_${device.id}')
+              ? null
+              : () => _removeDevice(device),
+          icon: const Icon(Icons.delete_outline),
+        ),
       ],
     );
   }
@@ -550,6 +659,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     SocialProvider social,
     List<UserPostSummary> posts,
   ) {
+    final page = _postsController;
+    if (page != null) return _buildConnectedPosts(theme, page);
+
     if (social.isLoadingPosts && posts.isEmpty) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: AppSpacing.xxl),
@@ -593,10 +705,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 color: theme.colorScheme.onSurfaceVariant,
               ),
               const SizedBox(height: AppSpacing.sm),
-              Text(
-                'No posts yet',
-                style: theme.textTheme.titleSmall,
-              ),
+              Text('No posts yet', style: theme.textTheme.titleSmall),
               const SizedBox(height: AppSpacing.xs),
               Text(
                 'Posts you share on MiNet will appear here.',
@@ -615,6 +724,93 @@ class _ProfileScreenState extends State<ProfileScreen> {
           if (i > 0) const SizedBox(height: AppSpacing.sm),
           _buildPostCard(theme, posts[i]),
         ],
+      ],
+    );
+  }
+
+  Widget _buildConnectedPosts(ThemeData theme, PostCollectionController page) {
+    final posts = page.posts;
+    if (page.loading && posts.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: AppSpacing.xxl),
+        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+      );
+    }
+    if (page.error != null && posts.isEmpty) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Column(
+            children: [
+              Text(
+                page.error!,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              OutlinedButton.icon(
+                onPressed: page.loading ? null : () => page.load(),
+                icon: const Icon(Icons.refresh, size: 16),
+                label: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (posts.isEmpty) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.xl),
+          child: Column(
+            children: [
+              Icon(
+                Icons.article_outlined,
+                size: 32,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text('No posts yet', style: theme.textTheme.titleSmall),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                'Posts you share on MiNet will appear here.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return Column(
+      children: [
+        for (final post in posts)
+          Padding(
+            key: ValueKey<int>(post.id),
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: ConnectedPostCard(postId: post.id),
+          ),
+        if (page.loading)
+          const Padding(
+            padding: EdgeInsets.all(AppSpacing.md),
+            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+          ),
+        if (page.error != null) ...[
+          Text(
+            page.error!,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall,
+          ),
+          TextButton(
+            onPressed: page.loading ? null : () => page.load(more: true),
+            child: const Text('Retry'),
+          ),
+        ],
+        if (page.hasMore)
+          OutlinedButton(
+            onPressed: page.loading ? null : () => page.load(more: true),
+            child: const Text('Load more posts'),
+          ),
       ],
     );
   }
@@ -780,153 +976,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 }
 
-class _RegisterDeviceDialog extends StatefulWidget {
-  final SocialProvider socialProvider;
-
-  const _RegisterDeviceDialog({required this.socialProvider});
-
-  @override
-  State<_RegisterDeviceDialog> createState() => _RegisterDeviceDialogState();
-}
-
-class _RegisterDeviceDialogState extends State<_RegisterDeviceDialog> {
-  final TextEditingController _tokenController = TextEditingController();
-  final TextEditingController _nameController = TextEditingController();
-  String _selectedPlatform = 'android';
-  String? _errorText;
-  bool _submitting = false;
-
-  @override
-  void dispose() {
-    _tokenController.dispose();
-    _nameController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    final token = _tokenController.text.trim();
-    if (token.length < 10) {
-      setState(() {
-        _errorText = 'Device token must be at least 10 characters.';
-      });
-      return;
-    }
-
-    setState(() {
-      _submitting = true;
-      _errorText = null;
-    });
-
-    try {
-      await widget.socialProvider.registerDeviceToken(
-        token,
-        _selectedPlatform,
-        deviceName: _nameController.text.trim(),
-      );
-      if (!mounted) return;
-      Navigator.of(context).pop();
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _errorText = e.message;
-        _submitting = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _errorText = e.toString();
-        _submitting = false;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return AlertDialog(
-      title: const Text('Register push device'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Register an FCM device token to receive push notifications.',
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            TextField(
-              controller: _tokenController,
-              maxLength: 512,
-              decoration: const InputDecoration(
-                labelText: 'Device token',
-                hintText: 'FCM registration token',
-                counterText: '',
-              ),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            SegmentedButton<String>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: 'android', label: Text('Android')),
-                ButtonSegment(value: 'ios', label: Text('iOS')),
-                ButtonSegment(value: 'web', label: Text('Web')),
-              ],
-              selected: <String>{_selectedPlatform},
-              onSelectionChanged: _submitting
-                  ? null
-                  : (selection) {
-                      if (selection.isNotEmpty) {
-                        setState(() => _selectedPlatform = selection.first);
-                      }
-                    },
-            ),
-            const SizedBox(height: AppSpacing.md),
-            TextField(
-              controller: _nameController,
-              maxLength: 120,
-              decoration: const InputDecoration(
-                labelText: 'Device name (optional)',
-                hintText: 'Pixel 8',
-                counterText: '',
-              ),
-            ),
-            if (_errorText != null) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                _errorText!,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: _submitting ? null : _submit,
-          child: _submitting
-              ? SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: theme.colorScheme.onPrimary,
-                  ),
-                )
-              : const Text('Register'),
-        ),
-      ],
-    );
-  }
-}
-
 class _ProfileCodeBlock extends StatelessWidget {
   final ContentSegment segment;
 
@@ -970,9 +1019,7 @@ class _ProfileCodeBlock extends StatelessWidget {
             ),
             decoration: const BoxDecoration(
               color: AppPalette.codeHeaderBg,
-              border: Border(
-                bottom: BorderSide(color: AppPalette.darkBorder),
-              ),
+              border: Border(bottom: BorderSide(color: AppPalette.darkBorder)),
             ),
             child: Row(
               children: [

@@ -1,5 +1,7 @@
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+
 import '../../../core/config/app_config.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
@@ -238,17 +240,47 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  /// Keeps device cleanup bound to the session that requested sign-out.
+  /// A later login must not be logged out by an older cleanup completion.
+  Future<bool> logoutAfterCleanup(Future<bool> Function() cleanup) async {
+    if (!isAuthenticated || _isLoggingOut) return false;
+    final session = _apiClient.sessionEpoch;
+    var confirmed = await cleanup();
+    if (session != _apiClient.sessionEpoch || !isAuthenticated) return false;
+    if (!confirmed) {
+      confirmed = await cleanup();
+      if (session != _apiClient.sessionEpoch || !isAuthenticated) return false;
+    }
+    if (!confirmed) {
+      debugPrint('Push device cleanup could not be confirmed before sign-out.');
+    }
+    return _logoutForSession(session);
+  }
+
   Future<void> logout() async {
-    if (_isLoggingOut) return;
+    await _logoutForSession(_apiClient.sessionEpoch);
+  }
+
+  Future<bool> _logoutForSession(int session) async {
+    if (_isLoggingOut ||
+        session != _apiClient.sessionEpoch ||
+        !isAuthenticated) {
+      return false;
+    }
     _isLoggingOut = true;
     _isBusy = true;
     _errorMessage = null;
     _safeNotify();
+    var signedOut = false;
 
     try {
       var refreshToken = await _tokenStorage.readRefreshToken();
+      if (session != _apiClient.sessionEpoch || !isAuthenticated) return false;
       if (refreshToken != null && refreshToken.isNotEmpty) {
         final accessToken = await _tokenStorage.readAccessToken();
+        if (session != _apiClient.sessionEpoch || !isAuthenticated) {
+          return false;
+        }
         if (accessToken == null ||
             accessToken.isEmpty ||
             _isJwtExpired(accessToken)) {
@@ -257,7 +289,13 @@ class AuthProvider extends ChangeNotifier {
           } catch (e) {
             debugPrint('Pre-logout token refresh failed: $e');
           }
+          if (session != _apiClient.sessionEpoch || !isAuthenticated) {
+            return false;
+          }
           refreshToken = await _tokenStorage.readRefreshToken();
+          if (session != _apiClient.sessionEpoch || !isAuthenticated) {
+            return false;
+          }
         }
       }
 
@@ -267,27 +305,60 @@ class AuthProvider extends ChangeNotifier {
         } catch (e) {
           debugPrint('Best-effort server logout failed: $e');
         }
+        if (session != _apiClient.sessionEpoch || !isAuthenticated) {
+          return false;
+        }
       }
     } finally {
-      _apiClient.invalidateSession();
-      await _tokenStorage.clearTokens();
-      await _tokenStorage.clearPendingPkce();
-      await _disconnectSignalRBestEffort();
-      _currentUser = null;
-      _pendingPkce = null;
-      _pendingPkceExpiresAt = null;
-      _errorMessage = null;
-      _status = AuthStatus.unauthenticated;
-      _isBusy = false;
-      _isLoggingOut = false;
-      _safeNotify();
+      if (session == _apiClient.sessionEpoch) {
+        _apiClient.invalidateSession();
+        final cleanupEpoch = _apiClient.sessionEpoch;
+        try {
+          await _tokenStorage.clearTokens();
+          if (cleanupEpoch == _apiClient.sessionEpoch) {
+            await _tokenStorage.clearPendingPkce();
+          }
+          if (cleanupEpoch == _apiClient.sessionEpoch) {
+            await _disconnectSignalRBestEffort();
+          }
+          if (cleanupEpoch == _apiClient.sessionEpoch) {
+            _currentUser = null;
+            _pendingPkce = null;
+            _pendingPkceExpiresAt = null;
+            _errorMessage = null;
+            _status = AuthStatus.unauthenticated;
+            _isBusy = false;
+            signedOut = true;
+            _safeNotify();
+          }
+        } finally {
+          _isLoggingOut = false;
+        }
+      } else {
+        // An expiry or a newer login owns the session now; only release this
+        // operation's lock and leave the newer authentication state untouched.
+        _isLoggingOut = false;
+      }
     }
+    return signedOut;
+  }
+
+  void applyProfile(UserProfile profile) {
+    if (_status != AuthStatus.authenticated || _currentUser?.id != profile.id) {
+      return;
+    }
+    _currentUser = profile;
+    _safeNotify();
   }
 
   Future<void> refreshProfile() async {
     if (_status != AuthStatus.authenticated) return;
+    final userId = _currentUser?.id;
     try {
       final profile = await _repository.getMe();
+      if (_status != AuthStatus.authenticated || _currentUser?.id != userId) {
+        return;
+      }
       _currentUser = profile;
       _safeNotify();
     } on ApiException catch (e) {
@@ -429,6 +500,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> _completeAuthSession(AuthResponse auth) async {
+    _apiClient.invalidateSession();
     await _tokenStorage.saveTokens(
       accessToken: auth.accessToken,
       refreshToken: auth.refreshToken,

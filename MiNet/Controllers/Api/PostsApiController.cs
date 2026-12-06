@@ -44,7 +44,7 @@ namespace MiNet.Controllers.Api
                 return ApiProblem(StatusCodes.Status401Unauthorized, "Unauthorized", "Invalid user token.");
 
             var post = await _postsService.GetPostByIdAsync(id);
-            if (post == null || post.IsDeleted || post.NrOfReports >= 5)
+            if (post == null || post.IsDeleted || post.Reports.Count >= 5)
                 return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Post was not found.");
 
             if (post.IsPrivate && post.UserId != userId.Value)
@@ -150,17 +150,24 @@ namespace MiNet.Controllers.Api
                 return ApiProblem(StatusCodes.Status401Unauthorized, "Unauthorized", "Invalid user token.");
 
             var existing = await _postsService.GetPostByIdAsync(id);
-            if (existing == null || existing.IsDeleted)
+            if (existing == null || existing.IsDeleted || existing.Reports.Count >= 5)
                 return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Post was not found.");
 
             if (existing.UserId != userId.Value)
                 return ApiProblem(StatusCodes.Status403Forbidden, "Forbidden", "You can only edit your own posts.");
 
-            var updated = await _postsService.UpdatePostContentAsync(id, userId.Value, request.Content);
-            if (updated == null)
-                return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Post was not found.");
+            try
+            {
+                var updated = await _postsService.UpdatePostContentAsync(id, userId.Value, request.Content);
+                if (updated == null || updated.IsDeleted || updated.Reports.Count >= 5)
+                    return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Post was not found.");
 
-            return Ok(PostApiMapper.ToDto(updated, userId.Value));
+                return Ok(PostApiMapper.ToDto(updated, userId.Value));
+            }
+            catch (ArgumentException ex)
+            {
+                return ApiProblem(StatusCodes.Status400BadRequest, "Invalid Post", ex.Message);
+            }
         }
 
         [HttpDelete("posts/{id:int}")]
@@ -192,7 +199,7 @@ namespace MiNet.Controllers.Api
                 return ApiProblem(StatusCodes.Status401Unauthorized, "Unauthorized", "Invalid user token.");
 
             var post = await _postsService.GetPostByIdAsync(id);
-            if (post == null || post.IsDeleted || post.NrOfReports >= 5)
+            if (post == null || post.IsDeleted || post.Reports.Count >= 5)
                 return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Post was not found.");
 
             if (post.IsPrivate && post.UserId != userId.Value)
@@ -213,7 +220,7 @@ namespace MiNet.Controllers.Api
             }
 
             var updated = await _postsService.GetPostByIdAsync(id);
-            if (updated == null || updated.IsDeleted)
+            if (updated == null || updated.IsDeleted || updated.Reports.Count >= 5)
                 return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Post was not found.");
 
             return Ok(new ToggleResultDto
@@ -231,7 +238,7 @@ namespace MiNet.Controllers.Api
                 return ApiProblem(StatusCodes.Status401Unauthorized, "Unauthorized", "Invalid user token.");
 
             var post = await _postsService.GetPostByIdAsync(id);
-            if (post == null || post.IsDeleted || post.NrOfReports >= 5)
+            if (post == null || post.IsDeleted || post.Reports.Count >= 5)
                 return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Post was not found.");
 
             if (post.IsPrivate && post.UserId != userId.Value)
@@ -252,7 +259,7 @@ namespace MiNet.Controllers.Api
             }
 
             var updated = await _postsService.GetPostByIdAsync(id);
-            if (updated == null || updated.IsDeleted)
+            if (updated == null || updated.IsDeleted || updated.Reports.Count >= 5)
                 return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Post was not found.");
 
             return Ok(new ToggleResultDto
@@ -274,7 +281,7 @@ namespace MiNet.Controllers.Api
                 return ApiProblem(StatusCodes.Status400BadRequest, "Bad Request", "Comment content cannot be empty.");
 
             var post = await _postsService.GetPostByIdAsync(id);
-            if (post == null || post.IsDeleted || post.NrOfReports >= 5)
+            if (post == null || post.IsDeleted || post.Reports.Count >= 5)
                 return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Post was not found.");
 
             if (post.IsPrivate && post.UserId != userId.Value)
@@ -328,7 +335,7 @@ namespace MiNet.Controllers.Api
                 return ApiProblem(StatusCodes.Status401Unauthorized, "Unauthorized", "Invalid user token.");
 
             var post = await _postsService.GetPostByIdAsync(id);
-            if (post == null || post.IsDeleted || post.NrOfReports >= 5)
+            if (post == null || post.IsDeleted || post.Reports.Count >= 5)
                 return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Post was not found.");
 
             if (post.IsPrivate && post.UserId != userId.Value)
@@ -342,13 +349,17 @@ namespace MiNet.Controllers.Api
 
             try
             {
-                await _postsService.ReportPostAsync(id, userId.Value);
+                var result = await _postsService.ReportPostAsync(id, userId.Value);
+                if (result == PostReportResult.AlreadyReported)
+                    return ApiProblem(StatusCodes.Status409Conflict, "Conflict", "You have already reported this post.");
+                if (result == PostReportResult.PostUnavailable)
+                    return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Post was not found.");
+                return NoContent();
             }
             catch (DbUpdateException)
             {
                 return ApiProblem(StatusCodes.Status409Conflict, "Conflict", "You have already reported this post.");
             }
-            return NoContent();
         }
 
         [HttpPost("posts/{id:int}/visibility")]
@@ -359,7 +370,7 @@ namespace MiNet.Controllers.Api
                 return ApiProblem(StatusCodes.Status401Unauthorized, "Unauthorized", "Invalid user token.");
 
             var post = await _postsService.GetPostByIdAsync(id);
-            if (post == null || post.IsDeleted)
+            if (post == null || post.IsDeleted || post.Reports.Count >= 5)
                 return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Post was not found.");
 
             if (post.UserId != userId.Value)
@@ -367,7 +378,7 @@ namespace MiNet.Controllers.Api
 
             await _postsService.TogglePostVisibilityAsync(id, userId.Value);
             var updated = await _postsService.GetPostByIdAsync(id);
-            if (updated == null || updated.IsDeleted)
+            if (updated == null || updated.IsDeleted || updated.Reports.Count >= 5)
                 return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Post was not found.");
 
             return Ok(PostApiMapper.ToDto(updated, userId.Value));

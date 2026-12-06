@@ -1,12 +1,13 @@
-﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using MiNet.Controllers.Base;
-using MiNet.Data.Helpers.Constants;
+using MiNet.Data.Helpers.Constants;
 using MiNet.Data.Helpers;
 using MiNet.Data.Helpers.Enums;
 using MiNet.Data.Models;
 using MiNet.ViewModels.Home;
+using MiNet.ViewModels;
 using MiNet.Data.Services;
 
 namespace MiNet.Controllers
@@ -19,21 +20,24 @@ namespace MiNet.Controllers
         private readonly IHashtagsService _hashtagsService;
         private readonly IFilesService _filesService;
         private readonly INotificationsService _notificationsService;
+        private readonly IUsersService _usersService;
 
         public HomeController(ILogger<HomeController> logger,
             IPostsService postsService,
             IHashtagsService hashtagsService,
             IFilesService filesService,
-            INotificationsService notificationsService)
+            INotificationsService notificationsService,
+            IUsersService usersService)
         {
             _logger = logger;
             _postsService = postsService;
             _hashtagsService = hashtagsService;
             _filesService = filesService;
             _notificationsService = notificationsService;
+            _usersService = usersService;
         }
 
-        public async Task<IActionResult> Index(string? language)
+        public async Task<IActionResult> Index(string? language, int page = 1)
         {
             //get the loggedin User Id
             var loggedInUserId = GetUserId();
@@ -42,12 +46,16 @@ namespace MiNet.Controllers
             // Unknown/empty values fall back to "All"
             var selectedLanguage = PostLanguage.Normalize(language);
 
-            var allPosts = await _postsService.GetAllPostsAsync(loggedInUserId.Value, selectedLanguage);
+            var pagination = PaginationVM.Create(page, "Home");
+            if (selectedLanguage != null) pagination.Filters["language"] = selectedLanguage;
+            var posts = await _postsService.GetFeedPageAsync(loggedInUserId.Value, selectedLanguage, pagination.Skip, pagination.PageSize);
+            pagination.TotalCount = posts.TotalCount;
+            ViewBag.Pagination = pagination;
 
             ViewBag.Languages = await _postsService.GetFeedLanguagesAsync(loggedInUserId.Value);
             ViewBag.SelectedLanguage = selectedLanguage;
 
-            return View(allPosts);
+            return View(posts.Items);
         }
 
         public async Task<IActionResult> Details(int postId)
@@ -125,7 +133,7 @@ namespace MiNet.Controllers
         public async Task<IActionResult> TogglePostLike(PostLikeVM postLikeVM)
         {
             var userId = GetUserId();
-            var userName = GetUserFullName() ?? "Someone";
+            var userName = await GetUserFullNameAsync(_usersService);
             if (userId == null) return RedirectToLogin();
 
             var existingPost = await _postsService.GetPostByIdAsync(postLikeVM.PostId);
@@ -138,13 +146,15 @@ namespace MiNet.Controllers
             var result = await _postsService.TogglePostLikeAsync(postLikeVM.PostId, userId.Value);
 
             var post = await _postsService.GetPostByIdAsync(postLikeVM.PostId);
-            if (post == null || post.IsDeleted)
+            if (post == null || post.IsDeleted || post.Reports.Count >= 5)
                 return NotFound();
+            if (post.IsPrivate && post.UserId != userId.Value)
+                return Forbid();
 
             if (result.SendNotification && userId.Value != post.UserId)
                 await _notificationsService.AddNewNotificationAsync(post.UserId, NotificationType.Like, userName, postLikeVM.PostId);
 
-            return PartialView("Home/_Post", post);
+            return PostPartial(post);
         }
 
         [HttpPost]
@@ -152,7 +162,7 @@ namespace MiNet.Controllers
         public async Task<IActionResult> TogglePostFavorite(PostFavoriteVM postFavoriteVM)
         {
             var userId = GetUserId();
-            var userName = GetUserFullName() ?? "Someone";
+            var userName = await GetUserFullNameAsync(_usersService);
             if (userId == null) return RedirectToLogin();
 
             var existingPost = await _postsService.GetPostByIdAsync(postFavoriteVM.PostId);
@@ -165,13 +175,15 @@ namespace MiNet.Controllers
             var result = await _postsService.TogglePostFavoriteAsync(postFavoriteVM.PostId, userId.Value);
 
             var post = await _postsService.GetPostByIdAsync(postFavoriteVM.PostId);
-            if (post == null || post.IsDeleted)
+            if (post == null || post.IsDeleted || post.Reports.Count >= 5)
                 return NotFound();
+            if (post.IsPrivate && post.UserId != userId.Value)
+                return Forbid();
 
             if (result.SendNotification && userId.Value != post.UserId)
                 await _notificationsService.AddNewNotificationAsync(post.UserId, NotificationType.Favorite, userName, postFavoriteVM.PostId);
 
-            return PartialView("Home/_Post", post);
+            return PostPartial(post);
         }
 
         [HttpPost]
@@ -190,7 +202,7 @@ namespace MiNet.Controllers
 
             await _postsService.TogglePostVisibilityAsync(postVisibilityVM.PostId, loggedInUserId.Value);
 
-            return RedirectToAction("Index");
+            return RedirectAfterPost(postVisibilityVM.ReturnUrl);
         }
 
         [HttpPost]
@@ -198,7 +210,7 @@ namespace MiNet.Controllers
         public async Task<IActionResult> AddPostComment(PostCommentVM postCommentVM)
         {
             var userId = GetUserId();
-            var userName = GetUserFullName() ?? "Someone";
+            var userName = await GetUserFullNameAsync(_usersService);
             if (userId == null) return RedirectToLogin();
 
             var existingPost = await _postsService.GetPostByIdAsync(postCommentVM.PostId);
@@ -210,7 +222,7 @@ namespace MiNet.Controllers
 
             var content = postCommentVM.Content?.Trim();
             if (string.IsNullOrWhiteSpace(content))
-                return PartialView("Home/_Post", existingPost);
+                return PostPartial(existingPost);
 
             var now = DateTime.Now;
             var newComment = new Comment()
@@ -225,13 +237,15 @@ namespace MiNet.Controllers
             await _postsService.AddPostCommentAsync(newComment);
 
             var post = await _postsService.GetPostByIdAsync(postCommentVM.PostId);
-            if (post == null || post.IsDeleted)
+            if (post == null || post.IsDeleted || post.Reports.Count >= 5)
                 return NotFound();
+            if (post.IsPrivate && post.UserId != userId.Value)
+                return Forbid();
 
             if (userId.Value != post.UserId)
                 await _notificationsService.AddNewNotificationAsync(post.UserId, NotificationType.Comment, userName, postCommentVM.PostId);
 
-            return PartialView("Home/_Post", post);
+            return PostPartial(post);
         }
 
         [HttpPost]
@@ -254,7 +268,7 @@ namespace MiNet.Controllers
             if (!await _postsService.HasUserReportedPostAsync(postReportVM.PostId, loggedInUserId.Value))
                 await _postsService.ReportPostAsync(postReportVM.PostId, loggedInUserId.Value);
 
-            return RedirectToAction("Index");
+            return RedirectAfterPost(postReportVM.ReturnUrl);
         }
 
         [HttpPost]
@@ -269,8 +283,11 @@ namespace MiNet.Controllers
                 return NotFound();
 
             var post = await _postsService.GetPostByIdAsync(comment.PostId);
-            if (post == null || post.IsDeleted)
+            if (post == null || post.IsDeleted || post.Reports.Count >= 5)
                 return NotFound();
+
+            if (post.IsPrivate && post.UserId != loggedInUserId.Value)
+                return Forbid();
 
             if (comment.UserId != loggedInUserId.Value && post.UserId != loggedInUserId.Value)
                 return Forbid();
@@ -278,10 +295,13 @@ namespace MiNet.Controllers
             await _postsService.RemovePostCommentAsync(removeCommentVM.CommentId);
 
             var updatedPost = await _postsService.GetPostByIdAsync(comment.PostId);
-            if (updatedPost == null || updatedPost.IsDeleted)
+            if (updatedPost == null || updatedPost.IsDeleted || updatedPost.Reports.Count >= 5)
                 return NotFound();
 
-            return PartialView("Home/_Post", updatedPost);
+            if (updatedPost.IsPrivate && updatedPost.UserId != loggedInUserId.Value)
+                return Forbid();
+
+            return PostPartial(updatedPost);
         }
 
         [HttpPost]
@@ -291,10 +311,12 @@ namespace MiNet.Controllers
             var userId = GetUserId();
             if (userId == null) return RedirectToLogin();
 
-            var updatedPost = await _postsService.UpdatePostContentAsync(postEditVM.PostId, userId.Value, postEditVM.Content);
+            Post? updatedPost;
+            try { updatedPost = await _postsService.UpdatePostContentAsync(postEditVM.PostId, userId.Value, postEditVM.Content); }
+            catch (ArgumentException ex) { return BadRequest(ex.Message); }
             if (updatedPost == null) return Forbid();
 
-            return PartialView("Home/_Post", updatedPost);
+            return PostPartial(updatedPost);
         }
 
         [HttpPost]
@@ -315,7 +337,22 @@ namespace MiNet.Controllers
             if (!string.IsNullOrWhiteSpace(postRemoved?.Content))
                 await _hashtagsService.ProcessHashtagsForRemovedPostAsync(postRemoved.Content);
 
-            return RedirectToAction("Index");
+            return RedirectAfterPost(postRemoveVM.ReturnUrl);
+        }
+
+        private IActionResult RedirectAfterPost(string? returnUrl)
+        {
+            if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+                return LocalRedirect(returnUrl);
+            return RedirectToAction(nameof(Index));
+        }
+
+        private PartialViewResult PostPartial(Post post)
+        {
+            var returnUrl = Request.HasFormContentType ? Request.Form["returnUrl"].ToString() : null;
+            ViewData["PostReturnUrl"] = !string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)
+                ? returnUrl : Url.Action(nameof(Index), "Home");
+            return PartialView("Home/_Post", post);
         }
 
         [AllowAnonymous]

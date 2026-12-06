@@ -1,3 +1,6 @@
+using System.Data;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using MiNet.Data.Models;
 
@@ -14,87 +17,180 @@ namespace MiNet.Data.Services
             _context = context;
         }
 
-        public async Task<DeviceToken> RegisterOrUpdateAsync(int userId, string token, string platform, string? deviceName)
+        public async Task<DeviceToken> RegisterOrUpdateAsync(
+            int userId, string token, string platform, string? deviceName, long registrationSequence)
         {
             var trimmedToken = (token ?? string.Empty).Trim();
             if (string.IsNullOrEmpty(trimmedToken))
                 throw new ArgumentException("Device token is required.", nameof(token));
+            if (registrationSequence <= 0)
+                throw new ArgumentOutOfRangeException(nameof(registrationSequence));
 
             var normalizedPlatform = (platform ?? string.Empty).Trim().ToLowerInvariant();
             if (string.IsNullOrEmpty(normalizedPlatform))
                 throw new ArgumentException("Device platform is required.", nameof(platform));
 
-            var normalizedDeviceName = string.IsNullOrWhiteSpace(deviceName)
-                ? null
-                : deviceName.Trim();
-
+            var normalizedDeviceName = string.IsNullOrWhiteSpace(deviceName) ? null : deviceName.Trim();
             var now = DateTime.Now;
-            var existing = await _context.DeviceTokens
-                .FirstOrDefaultAsync(d => d.Token == trimmedToken);
+            var tokenHash = HashToken(trimmedToken);
 
-            DeviceToken saved;
-            if (existing != null)
+            // The per-token fence and DeviceTokens row change in one transaction. A delayed
+            // request cannot pass the high-water check after a newer register/unregister.
+            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            await EnsureActiveUserLockedAsync(userId);
+            var fence = await AdvanceFenceAsync(tokenHash, registrationSequence);
+
+            if (fence.Sequence > registrationSequence)
+                throw new DeviceTokenRegistrationConflictException();
+
+            if (!fence.Advanced)
             {
-                if (existing.UserId != userId)
-                {
-                    existing.DateCreated = now;
-                }
+                var alreadyApplied = await _context.DeviceTokens.AsNoTracking()
+                    .SingleOrDefaultAsync(d => d.Token == trimmedToken);
+                if (alreadyApplied == null ||
+                    alreadyApplied.UserId != userId ||
+                    alreadyApplied.RegistrationSequence != registrationSequence)
+                    throw new DeviceTokenRegistrationConflictException();
 
-                existing.UserId = userId;
-                existing.Platform = normalizedPlatform;
-                existing.DeviceName = normalizedDeviceName;
-                existing.LastUsedAt = now;
-                await _context.SaveChangesAsync();
-                saved = existing;
+                await transaction.CommitAsync();
+                return alreadyApplied;
             }
-            else
+
+            var entity = await _context.DeviceTokens
+                .SingleOrDefaultAsync(d => d.Token == trimmedToken);
+            if (entity == null)
             {
-                var entity = new DeviceToken
+                entity = new DeviceToken
                 {
                     UserId = userId,
                     Token = trimmedToken,
                     Platform = normalizedPlatform,
                     DeviceName = normalizedDeviceName,
                     DateCreated = now,
-                    LastUsedAt = now
+                    LastUsedAt = now,
+                    RegistrationSequence = registrationSequence
                 };
-
                 await _context.DeviceTokens.AddAsync(entity);
+            }
+            else
+            {
+                if (entity.RegistrationSequence >= registrationSequence)
+                    throw new DeviceTokenRegistrationConflictException();
 
-                try
-                {
-                    await _context.SaveChangesAsync();
-                    saved = entity;
-                }
-                catch (DbUpdateException)
-                {
-                    // A concurrent request may have inserted the same unique token first; detach and retry as update once.
-                    _context.Entry(entity).State = EntityState.Detached;
-
-                    var concurrent = await _context.DeviceTokens
-                        .FirstOrDefaultAsync(d => d.Token == trimmedToken);
-
-                    if (concurrent == null)
-                        throw;
-
-                    var retryNow = DateTime.Now;
-                    if (concurrent.UserId != userId)
-                    {
-                        concurrent.DateCreated = retryNow;
-                    }
-
-                    concurrent.UserId = userId;
-                    concurrent.Platform = normalizedPlatform;
-                    concurrent.DeviceName = normalizedDeviceName;
-                    concurrent.LastUsedAt = retryNow;
-                    await _context.SaveChangesAsync();
-                    saved = concurrent;
-                }
+                if (entity.UserId != userId)
+                    entity.DateCreated = now;
+                entity.UserId = userId;
+                entity.Platform = normalizedPlatform;
+                entity.DeviceName = normalizedDeviceName;
+                entity.LastUsedAt = now;
+                entity.RegistrationSequence = registrationSequence;
             }
 
+            await _context.SaveChangesAsync();
             await EnforcePerUserCapAsync(userId);
-            return saved;
+            await transaction.CommitAsync();
+            return entity;
         }
+
+        public async Task<bool> UnregisterAsync(int userId, string token, long registrationSequence)
+        {
+            var trimmedToken = (token ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(trimmedToken))
+                return false;
+            if (registrationSequence <= 0)
+                throw new ArgumentOutOfRangeException(nameof(registrationSequence));
+
+            var tokenHash = HashToken(trimmedToken);
+            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            await EnsureActiveUserLockedAsync(userId);
+            var fence = await AdvanceFenceAsync(tokenHash, registrationSequence);
+            if (fence.Sequence > registrationSequence)
+                throw new DeviceTokenRegistrationConflictException();
+
+            var entity = await _context.DeviceTokens
+                .SingleOrDefaultAsync(d => d.Token == trimmedToken);
+            if (entity == null)
+            {
+                // Persist the high-water mark even when a timed-out registration has not
+                // created its DeviceTokens row yet. Replaying that older request is rejected.
+                await transaction.CommitAsync();
+                return true;
+            }
+
+            if (!fence.Advanced || entity.UserId != userId || entity.RegistrationSequence >= registrationSequence)
+                throw new DeviceTokenRegistrationConflictException();
+
+            _context.DeviceTokens.Remove(entity);
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+            return true;
+        }
+
+        public async Task<bool> UnregisterByIdAsync(int userId, int deviceId)
+        {
+            var token = await _context.DeviceTokens.AsNoTracking()
+                .Where(d => d.Id == deviceId && d.UserId == userId)
+                .Select(d => d.Token).SingleOrDefaultAsync();
+            if (token == null) return false;
+            var tokenHash = HashToken(token);
+
+            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            await EnsureActiveUserLockedAsync(userId);
+            // Keep the same user -> token-fence -> device lock order as registration.
+            // A remote installation's counter has no ordering relationship to this token.
+            var fence = await _context.DeviceTokenRegistrationFences.FromSqlInterpolated($"""
+                SELECT * FROM [DeviceTokenRegistrationFences] WITH (UPDLOCK, HOLDLOCK)
+                WHERE [TokenHash] = {tokenHash}
+                """).AsNoTracking().SingleOrDefaultAsync();
+            var device = await _context.DeviceTokens.AsNoTracking()
+                .SingleOrDefaultAsync(d => d.Id == deviceId && d.UserId == userId && d.Token == token);
+            if (device == null) return false;
+            var sequence = Math.Max(fence?.RegistrationSequence ?? 0, device.RegistrationSequence);
+            if (sequence == long.MaxValue) throw new DeviceTokenRegistrationConflictException();
+            await AdvanceFenceAsync(tokenHash, sequence + 1);
+            var removed = await _context.DeviceTokens
+                .Where(d => d.Id == deviceId && d.UserId == userId && d.Token == token)
+                .ExecuteDeleteAsync();
+            await transaction.CommitAsync();
+            return removed == 1;
+        }
+
+        private async Task<(long Sequence, bool Advanced)> AdvanceFenceAsync(string tokenHash, long registrationSequence)
+        {
+            // HOLDLOCK protects the key range as well as an existing row, including first registration.
+            var affected = await _context.Database.ExecuteSqlInterpolatedAsync($@"
+MERGE [dbo].[DeviceTokenRegistrationFences] WITH (HOLDLOCK) AS target
+USING (VALUES ({tokenHash}, {registrationSequence})) AS source ([TokenHash], [RegistrationSequence])
+ON target.[TokenHash] = source.[TokenHash]
+WHEN MATCHED AND target.[RegistrationSequence] < source.[RegistrationSequence] THEN
+    UPDATE SET [RegistrationSequence] = source.[RegistrationSequence]
+WHEN NOT MATCHED THEN
+    INSERT ([TokenHash], [RegistrationSequence])
+    VALUES (source.[TokenHash], source.[RegistrationSequence]);");
+
+            var current = await _context.DeviceTokenRegistrationFences.AsNoTracking()
+                .Where(f => f.TokenHash == tokenHash)
+                .Select(f => f.RegistrationSequence)
+                .SingleAsync();
+            return (current, affected > 0);
+        }
+
+        private async Task EnsureActiveUserLockedAsync(int userId)
+        {
+            // Keep account status stable until the device-token transaction commits. Admin lock/delete
+            // updates this row before purging registrations, so either the registration commits first
+            // and is then purged, or this check observes the disabled account and rejects it.
+            var user = await _context.Users
+                .FromSqlInterpolated($"SELECT * FROM [dbo].[Users] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {userId}")
+                .AsNoTracking()
+                .SingleOrDefaultAsync();
+            var now = DateTimeOffset.Now;
+            if (user == null || user.IsDeleted || user.LockoutEnd.HasValue && user.LockoutEnd > now)
+                throw new DeviceTokenRegistrationConflictException();
+        }
+
+        private static string HashToken(string token) =>
+            Convert.ToHexString(SHA256.HashData(Encoding.Unicode.GetBytes(token)));
 
         private async Task EnforcePerUserCapAsync(int userId)
         {
@@ -117,19 +213,6 @@ namespace MiNet.Data.Services
                     .Where(d => d.UserId == userId && batchList.Contains(d.Id))
                     .ExecuteDeleteAsync();
             }
-        }
-
-        public async Task<bool> UnregisterAsync(int userId, string token)
-        {
-            var trimmedToken = (token ?? string.Empty).Trim();
-            if (string.IsNullOrEmpty(trimmedToken))
-                return false;
-
-            var deleted = await _context.DeviceTokens
-                .Where(d => d.UserId == userId && d.Token == trimmedToken)
-                .ExecuteDeleteAsync();
-
-            return deleted > 0;
         }
 
         public async Task<List<DeviceToken>> GetUserTokensAsync(int userId)
