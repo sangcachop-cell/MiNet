@@ -2,7 +2,7 @@ namespace MiNet.Data.Services
 {
     public sealed class CallSessionTracker : ICallSessionTracker
     {
-        private sealed record CallConnection(string? ConnectionId, DateTime? DisconnectedAt, DateTime? LastMediaHeartbeat);
+        private sealed record CallConnection(string? ConnectionId, DateTime? DisconnectedAt, DateTime? LastMediaHeartbeat, DateTime MediaLeaseStartedAt);
         private readonly Dictionary<string, int> _connections = new(StringComparer.Ordinal);
         private readonly Dictionary<(int CallId, int UserId), CallConnection> _calls = new();
         private readonly object _gate = new();
@@ -43,9 +43,10 @@ namespace MiNet.Data.Services
                         throw new CallOperationException(409, "This call is active on another connection.");
                     current = current with { ConnectionId = null, DisconnectedAt = current.DisconnectedAt ?? DateTime.Now };
                 }
+                // Binding a signaling socket does not renew the media lease.
                 _calls[key] = current is null
-                    ? new CallConnection(connectionId, null, null)
-                    : current with { ConnectionId = connectionId, DisconnectedAt = null, LastMediaHeartbeat = current.LastMediaHeartbeat.HasValue ? DateTime.Now : null };
+                    ? new CallConnection(connectionId, null, null, DateTime.Now)
+                    : current with { ConnectionId = connectionId, DisconnectedAt = null };
             }
         }
 
@@ -82,37 +83,39 @@ namespace MiNet.Data.Services
         {
             lock (_gate)
             {
-                var key = (callId, userId);
-                if (!_calls.TryGetValue(key, out var call))
-                {
-                    // A newly observed persisted call receives one restart recovery grace window.
-                    _calls[key] = new CallConnection(null, now, null);
-                    lastHeartbeat = default;
-                    return false;
-                }
+                var call = GetOrObserveCall(callId, userId, now);
                 lastHeartbeat = call.LastMediaHeartbeat ?? default;
                 return call.LastMediaHeartbeat.HasValue;
             }
         }
 
-        public bool IsCallMediaLeaseExpired(int callId, int userId, DateTime now, int leaseSeconds) =>
-            TryGetCallMediaHeartbeat(callId, userId, now, out var lastHeartbeat) &&
-            lastHeartbeat.AddSeconds(Math.Clamp(leaseSeconds, 10, 60)) <= now;
+        public bool IsCallMediaLeaseExpired(int callId, int userId, DateTime now, int leaseSeconds)
+        {
+            lock (_gate)
+            {
+                var call = GetOrObserveCall(callId, userId, now);
+                var leaseAt = call.LastMediaHeartbeat ?? call.MediaLeaseStartedAt;
+                return leaseAt.AddSeconds(Math.Clamp(leaseSeconds, 10, 60)) <= now;
+            }
+        }
 
         public bool TryGetCallDisconnectedAt(int callId, int userId, DateTime now, out DateTime disconnectedAt)
         {
             lock (_gate)
             {
-                var key = (callId, userId);
-                if (!_calls.TryGetValue(key, out var call))
-                {
-                    // A persisted call first seen after a single-instance restart receives one recovery grace window.
-                    call = new CallConnection(null, now, null);
-                    _calls[key] = call;
-                }
+                var call = GetOrObserveCall(callId, userId, now);
                 disconnectedAt = call.DisconnectedAt ?? default;
                 return call.DisconnectedAt.HasValue;
             }
+        }
+
+        // Called under _gate; first observation starts one recovery grace window and one finite initial media lease.
+        private CallConnection GetOrObserveCall(int callId, int userId, DateTime now)
+        {
+            var key = (callId, userId);
+            if (!_calls.TryGetValue(key, out var call))
+                _calls[key] = call = new CallConnection(null, now, null, now);
+            return call;
         }
 
         public void ReleaseCall(int callId)
