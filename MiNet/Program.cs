@@ -19,7 +19,9 @@ using MiNet.Data.Helpers.Options;
 using MiNet.Data.Services;
 using MiNet.Data.Hubs;
 using MiNet.Middleware;
+using MiNet.Security;
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddApplicationSecurity(builder.Configuration, builder.Environment);
 
 // Add services to the container.
 builder.Services.AddControllersWithViews();
@@ -71,12 +73,8 @@ builder.Services.AddHostedService<MiNet.Services.WeeklyDigestWorker>();
 //Identity configuration
 builder.Services.AddIdentity<User, IdentityRole<int>>(options =>
 {
-    //Password settings
-    options.Password.RequireDigit = false;
-    options.Password.RequireLowercase = false;
-    options.Password.RequireUppercase = false;
-    options.Password.RequireNonAlphanumeric = false;
-    options.Password.RequiredLength = 4;
+    // Production and staging require strong passwords; local/test fixtures stay compatible.
+    ApplicationSecurity.ConfigurePassword(options.Password, builder.Environment);
 
     //Lockout settings
     options.Lockout.MaxFailedAccessAttempts = 5;
@@ -441,9 +439,11 @@ using(var scope = app.Services.CreateScope())
 
     var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
     var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<int>>>();
-    await DbInitializer.SeedUsersAndRolesAsync(userManager, roleManager);
+    await DbInitializer.SeedUsersAndRolesAsync(userManager, roleManager,
+        includeDemoUsers: app.Environment.IsDevelopment());
 }
 // Configure the HTTP request pipeline.
+app.UseApplicationSecurity();
 app.UseMiddleware<ApiExceptionMiddleware>();
 if (!app.Environment.IsDevelopment())
 {
@@ -504,7 +504,9 @@ app.UseRouting();
 app.UseCors();
 
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
+app.MapApplicationHealth();
 
 app.MapControllerRoute(
     name: "default",

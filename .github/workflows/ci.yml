@@ -1,0 +1,84 @@
+name: MiNet verification
+
+on:
+  push:
+    branches: [feature/it, 'feature/it-*', 'fix/it-*', 'chore/it-*']
+  pull_request:
+    branches: [feature/it]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+      - name: Start isolated LocalDB instance
+        shell: pwsh
+        run: |
+          $localDb = Get-Command SqlLocalDB.exe -ErrorAction Stop
+          & $localDb.Source start MSSQLLocalDB
+          if ($LASTEXITCODE -ne 0) { throw 'LocalDB must be installed and start successfully.' }
+      - name: Build solution
+        run: dotnet build MiNet.sln --configuration Release --nologo
+      - name: Real SQL Server regression tests
+        run: dotnet test MiNet.Tests/MiNet.Tests.csproj --configuration Release --no-build --logger "trx;LogFileName=backend.trx" --results-directory artifacts/backend
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-results
+          path: artifacts/backend
+          if-no-files-found: warn
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Web client regressions with bounded test timeout
+        run: |
+          set -o pipefail
+          mkdir -p artifacts
+          node --test --test-timeout=30000 --test-reporter=spec --test-concurrency=1 MiNet.Tests/Web/*.test.cjs | tee artifacts/web-results.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-results
+          path: artifacts/web-results.log
+          if-no-files-found: warn
+  flutter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: MiNet.Mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.4'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Analyze (informational diagnostics remain visible)
+        run: dart analyze
+      - run: flutter test
+      - name: Build Web release
+        run: flutter build web --release --no-tree-shake-icons
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flutter-web
+          path: MiNet.Mobile/build/web
+          if-no-files-found: error
