@@ -126,11 +126,11 @@ class _CreatePostSheetState extends State<CreatePostSheet> {
     );
   }
 
-  Future<void> _pickImage() async {
+  Future<void> _pickImage(ImageSource source) async {
     if (widget.isEditing || _isSubmitting) return;
 
     try {
-      final picked = await _imagePicker.pickImage(source: ImageSource.gallery);
+      final picked = await _imagePicker.pickImage(source: source);
       if (picked == null || !mounted) return;
 
       final fileName = picked.name.trim().isNotEmpty
@@ -180,7 +180,9 @@ class _CreatePostSheetState extends State<CreatePostSheet> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = 'Unable to pick image from gallery.';
+        _errorMessage = source == ImageSource.camera
+            ? 'Unable to capture photo with camera.'
+            : 'Unable to pick image from gallery.';
       });
     }
   }
@@ -317,9 +319,26 @@ class _CreatePostSheetState extends State<CreatePostSheet> {
                   ),
                   if (!widget.isEditing)
                     OutlinedButton.icon(
-                      onPressed: _isSubmitting ? null : _pickImage,
+                      onPressed: _isSubmitting
+                          ? null
+                          : () => _pickImage(ImageSource.gallery),
                       icon: const Icon(Icons.image_outlined, size: 17),
                       label: const Text('Attach image'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 38),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.md,
+                          vertical: AppSpacing.sm,
+                        ),
+                      ),
+                    ),
+                  if (!widget.isEditing && !kIsWeb)
+                    OutlinedButton.icon(
+                      onPressed: _isSubmitting
+                          ? null
+                          : () => _pickImage(ImageSource.camera),
+                      icon: const Icon(Icons.photo_camera_outlined, size: 17),
+                      label: const Text('Camera'),
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size(0, 38),
                         padding: const EdgeInsets.symmetric(

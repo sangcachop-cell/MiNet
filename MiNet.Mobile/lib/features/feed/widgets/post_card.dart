@@ -6,6 +6,7 @@ import '../../../core/config/app_config.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/code_block_parser.dart';
+import '../../../core/utils/code_syntax_highlighter.dart';
 import '../../../core/utils/date_formatter.dart';
 import '../../../core/widgets/language_dot.dart';
 import '../../../core/widgets/user_avatar.dart';
@@ -444,12 +445,14 @@ class _CodeBlockCard extends StatelessWidget {
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.all(AppSpacing.md),
-            child: Text(
-              segment.text,
-              style: AppTheme.monoStyle.copyWith(
-                fontSize: 12.5,
-                height: 1.5,
-                color: AppPalette.codeInk,
+            child: Text.rich(
+              CodeSyntaxHighlighter.format(
+                segment.text,
+                AppTheme.monoStyle.copyWith(
+                  fontSize: 12.5,
+                  height: 1.5,
+                  color: AppPalette.codeInk,
+                ),
               ),
             ),
           ),

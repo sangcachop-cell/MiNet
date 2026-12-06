@@ -10,6 +10,22 @@ function openPostDeleteConfirmation(postId) {
     if (window.UIkit) UIkit.modal('#postDeleteDialog').show();
 }
 
+function showPostActionError(message) {
+    var existing = document.getElementById('minet-ajax-error');
+    if (!existing) {
+        existing = document.createElement('div');
+        existing.id = 'minet-ajax-error';
+        existing.setAttribute('role', 'alert');
+        existing.className = 'fixed bottom-4 right-4 z-50 max-w-sm rounded-lg bg-red-600 text-white text-sm px-4 py-2.5 shadow-lg';
+        document.body.appendChild(existing);
+    }
+    existing.textContent = message;
+    clearTimeout(existing._hideTimer);
+    existing._hideTimer = setTimeout(function () {
+        if (existing.parentNode) existing.parentNode.removeChild(existing);
+    }, 4500);
+}
+
 function submitPostActionForm(form) {
     var postIdInput = form.querySelector('input[name="postId"]');
     if (!postIdInput) return;
@@ -17,6 +33,9 @@ function submitPostActionForm(form) {
     var postId = postIdInput.value;
     var postContainer = document.getElementById('post-' + postId);
     if (!postContainer) return;
+
+    var submitBtn = form.querySelector('button[type="submit"], button');
+    if (submitBtn) submitBtn.disabled = true;
 
     fetch(form.action, {
         method: 'POST',
@@ -39,7 +58,9 @@ function submitPostActionForm(form) {
             postContainer.outerHTML = html;
         })
         .catch(function (error) {
+            if (submitBtn) submitBtn.disabled = false;
             console.error('Post action failed:', error);
+            showPostActionError('Unable to complete this action. Please refresh and try again.');
         });
 }
 

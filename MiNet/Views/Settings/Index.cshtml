@@ -126,7 +126,7 @@
                 </nav>
             </div>
 
-            <div id="setting_tab" class="uk-switcher py-12 px-20 overflow-hidden text-black text-sm">
+            <div id="setting_tab" class="uk-switcher py-6 px-4 sm:py-12 sm:px-20 overflow-hidden text-black text-sm">
                 @* update profile *@
                 <div>
                     <form asp-controller="Authentication" asp-action="UpdateProfile">
@@ -136,25 +136,25 @@
                                 <div class="text-red-500 mb-4">@TempData["UserProfileError"]</div>
                             }
 
-                            <div class="flex items-center gap-10">
-                                <label class="w-32 text-right text-gray-700 font-medium">Full name</label>
-                                <div class="flex-1">
+                            <div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-10">
+                                <label class="sm:w-32 sm:text-right text-gray-700 font-medium">Full name</label>
+                                <div class="flex-1 w-full">
                                     <input value="@Model.Name" type="text" name="fullName" placeholder="Enter your full name" class="w-full" />
                                 </div>
                             </div>
-                            <div class="flex items-center gap-10">
-                                <label class="w-32 text-right text-gray-700 font-medium">Username</label>
-                                <div class="flex-1">
+                            <div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-10">
+                                <label class="sm:w-32 sm:text-right text-gray-700 font-medium">Username</label>
+                                <div class="flex-1 w-full">
                                     <input value="@Model.UserName" type="text" name="username" placeholder="Enter your username" class="w-full" />
                                 </div>
                             </div>
-                            <div class="flex items-center gap-10">
-                                <label class="w-32 text-right text-gray-700 font-medium">Bio</label>
-                                <div class="flex-1">
+                            <div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-10">
+                                <label class="sm:w-32 sm:text-right text-gray-700 font-medium">Bio</label>
+                                <div class="flex-1 w-full">
                                     <textarea class="w-full" name="bio" rows="5" placeholder="Enter your bio">@Model.Bio</textarea>
                                 </div>
                             </div>
-                            <div class="flex items-center gap-4 mt-16 pl-[10.5rem]">
+                            <div class="flex items-center gap-4 mt-8 sm:mt-16 sm:pl-[10.5rem]">
                                 <button type="button" class="button px-6 bg-secondary text-gray-700" onclick="this.form.reset()">Cancel</button>
                                 <button type="submit" class="button px-10 bg-primary text-white">Save</button>
                             </div>
@@ -174,25 +174,25 @@
                                 <div class="p-3 rounded-lg bg-green-50 border border-green-100 text-green-700 text-sm font-medium" role="status">@passwordSuccess</div>
                             }
 
-                            <div class="flex items-center gap-10">
-                                <label class="w-32 text-right text-gray-700 font-medium">Current password</label>
-                                <div class="flex-1">
+                            <div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-10">
+                                <label class="sm:w-32 sm:text-right text-gray-700 font-medium">Current password</label>
+                                <div class="flex-1 w-full">
                                     <input type="password" name="currentPassword" placeholder="Enter your current password" class="w-full" />
                                 </div>
                             </div>
-                            <div class="flex items-center gap-10">
-                                <label class="w-32 text-right text-gray-700 font-medium">New password</label>
-                                <div class="flex-1">
+                            <div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-10">
+                                <label class="sm:w-32 sm:text-right text-gray-700 font-medium">New password</label>
+                                <div class="flex-1 w-full">
                                     <input type="password" name="newPassword" placeholder="Enter your new password" value="" class="w-full" />
                                 </div>
                             </div>
-                            <div class="flex items-center gap-10">
-                                <label class="w-32 text-right text-gray-700 font-medium">Confirm password</label>
-                                <div class="flex-1">
+                            <div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-10">
+                                <label class="sm:w-32 sm:text-right text-gray-700 font-medium">Confirm password</label>
+                                <div class="flex-1 w-full">
                                     <input type="password" name="confirmPassword" placeholder="Confirm your new password" value="" class="w-full" />
                                 </div>
                             </div>
-                            <div class="flex items-center gap-4 mt-16 pl-[10.5rem]">
+                            <div class="flex items-center gap-4 mt-8 sm:mt-16 sm:pl-[10.5rem]">
                                 <button type="button" class="button px-6 bg-secondary text-gray-700" onclick="this.form.reset()">Cancel</button>
                                 <button type="submit" class="button px-10 bg-primary text-white">Save</button>
                             </div>

@@ -23,6 +23,7 @@ using MiNet.Data.Hubs;
 using MiNet.Middleware;
 using MiNet.Security;
 var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.UseStaticWebAssets();
 builder.Services.AddApplicationSecurity(builder.Configuration, builder.Environment);
 
 // Add services to the container.
@@ -79,6 +80,10 @@ builder.Services.Configure<MobileAuthOptions>(builder.Configuration.GetSection(M
 builder.Services.Configure<MiNet.Services.WeeklyDigestOptions>(
     builder.Configuration.GetSection(MiNet.Services.WeeklyDigestOptions.SectionName));
 builder.Services.AddHostedService<MiNet.Services.WeeklyDigestWorker>();
+builder.Services.Configure<RetentionOptions>(
+    builder.Configuration.GetSection(RetentionOptions.SectionName));
+builder.Services.AddScoped<IRetentionCleanupService, RetentionCleanupService>();
+builder.Services.AddHostedService<MiNet.Services.RetentionCleanupWorker>();
 
 
 //Identity configuration
