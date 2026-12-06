@@ -2,6 +2,7 @@ using System.Data;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using MiNet.Data.Helpers;
 using MiNet.Data.Models;
 
 namespace MiNet.Data.Services
@@ -18,7 +19,8 @@ namespace MiNet.Data.Services
         }
 
         public async Task<DeviceToken> RegisterOrUpdateAsync(
-            int userId, string token, string platform, string? deviceName, long registrationSequence)
+            int userId, string token, string platform, string? deviceName, long registrationSequence,
+            string? expectedStampHash = null)
         {
             var trimmedToken = (token ?? string.Empty).Trim();
             if (string.IsNullOrEmpty(trimmedToken))
@@ -37,7 +39,7 @@ namespace MiNet.Data.Services
             // The per-token fence and DeviceTokens row change in one transaction. A delayed
             // request cannot pass the high-water check after a newer register/unregister.
             await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
-            await EnsureActiveUserLockedAsync(userId);
+            await EnsureActiveUserLockedAsync(userId, expectedStampHash);
             var fence = await AdvanceFenceAsync(tokenHash, registrationSequence);
 
             if (fence.Sequence > registrationSequence)
@@ -92,7 +94,8 @@ namespace MiNet.Data.Services
             return entity;
         }
 
-        public async Task<bool> UnregisterAsync(int userId, string token, long registrationSequence)
+        public async Task<bool> UnregisterAsync(int userId, string token, long registrationSequence,
+            string? expectedStampHash = null)
         {
             var trimmedToken = (token ?? string.Empty).Trim();
             if (string.IsNullOrEmpty(trimmedToken))
@@ -102,7 +105,7 @@ namespace MiNet.Data.Services
 
             var tokenHash = HashToken(trimmedToken);
             await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
-            await EnsureActiveUserLockedAsync(userId);
+            await EnsureActiveUserLockedAsync(userId, expectedStampHash);
             var fence = await AdvanceFenceAsync(tokenHash, registrationSequence);
             if (fence.Sequence > registrationSequence)
                 throw new DeviceTokenRegistrationConflictException();
@@ -126,7 +129,7 @@ namespace MiNet.Data.Services
             return true;
         }
 
-        public async Task<bool> UnregisterByIdAsync(int userId, int deviceId)
+        public async Task<bool> UnregisterByIdAsync(int userId, int deviceId, string? expectedStampHash = null)
         {
             var token = await _context.DeviceTokens.AsNoTracking()
                 .Where(d => d.Id == deviceId && d.UserId == userId)
@@ -135,7 +138,7 @@ namespace MiNet.Data.Services
             var tokenHash = HashToken(token);
 
             await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
-            await EnsureActiveUserLockedAsync(userId);
+            await EnsureActiveUserLockedAsync(userId, expectedStampHash);
             // Keep the same user -> token-fence -> device lock order as registration.
             // A remote installation's counter has no ordering relationship to this token.
             var fence = await _context.DeviceTokenRegistrationFences.FromSqlInterpolated($"""
@@ -175,17 +178,19 @@ WHEN NOT MATCHED THEN
             return (current, affected > 0);
         }
 
-        private async Task EnsureActiveUserLockedAsync(int userId)
+        private async Task EnsureActiveUserLockedAsync(int userId, string? expectedStampHash)
         {
             // Keep account status stable until the device-token transaction commits. Admin lock/delete
-            // updates this row before purging registrations, so either the registration commits first
-            // and is then purged, or this check observes the disabled account and rejects it.
+            // and logout-all rotate stamp/status before purging registrations, so delayed requests fail.
             var user = await _context.Users
                 .FromSqlInterpolated($"SELECT * FROM [dbo].[Users] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {userId}")
                 .AsNoTracking()
                 .SingleOrDefaultAsync();
             var now = DateTimeOffset.Now;
             if (user == null || user.IsDeleted || user.LockoutEnd.HasValue && user.LockoutEnd > now)
+                throw new DeviceTokenRegistrationConflictException();
+            if (!string.IsNullOrEmpty(expectedStampHash) &&
+                !SecurityStampFingerprint.Matches(userId, user.SecurityStamp, expectedStampHash))
                 throw new DeviceTokenRegistrationConflictException();
         }
 

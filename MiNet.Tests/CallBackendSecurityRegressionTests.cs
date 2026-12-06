@@ -39,6 +39,27 @@ public sealed class CallBackendSecurityRegressionTests(SqlAppFixture app)
         await AssertTerminalAsync(call.Id, "participant_unavailable");
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task MediaAndLifecycleOperationsRejectNullOrBlankConnectionId(string? badConnection)
+    {
+        var (caller, callee, conversation, tracker) = await PairAsync();
+        await DeniedAsync(403, () => CallsAsync(c => c.StartAsync(conversation, caller.Id, CallKind.Audio, badConnection!)));
+        var call = await CallsAsync(c => c.StartAsync(conversation, caller.Id, CallKind.Audio, Socket(caller)));
+        await DeniedAsync(403, () => CallsAsync(c => c.AcceptAsync(call.Id, callee.Id, badConnection!)));
+        await CallsAsync(c => c.AcceptAsync(call.Id, callee.Id, Socket(callee)));
+        await DeniedAsync(403, () => CallsAsync(c => c.MarkConnectedAsync(call.Id, caller.Id, badConnection!)));
+        await DeniedAsync(403, () => CallsAsync(c => c.RelaySignalAsync(call.Id, caller.Id, "offer", "{}", badConnection!)));
+        await DeniedAsync(403, () => CallsAsync(c => c.HeartbeatAsync(call.Id, caller.Id, badConnection!)));
+        await DeniedAsync(403, () => CallsAsync(c => c.ResumeAsync(call.Id, caller.Id, badConnection!)));
+        tracker.Connected(caller.Id, "other-" + call.Id);
+        await DeniedAsync(403, () => CallsAsync(c => c.MarkConnectedAsync(call.Id, caller.Id, Socket(callee))));
+        await DeniedAsync(403, () => CallsAsync(c => c.MarkConnectedAsync(call.Id, caller.Id, "other-" + call.Id)));
+        await CallsAsync(c => c.EndAsync(call.Id, caller.Id));
+    }
+
     [Fact]
     public async Task FailedSocketBindingDoesNotPersistAnAcceptedCallOrNewInvite()
     {
@@ -139,7 +160,8 @@ public sealed class CallBackendSecurityRegressionTests(SqlAppFixture app)
     {
         var user = await app.CreateUserAsync();
         using var anonymous = app.CreateClient();
-        Assert.Equal(HttpStatusCode.Redirect, (await anonymous.PostAsync("/callHub/negotiate?negotiateVersion=1", null)).StatusCode);
+        // .NET 10 marks SignalR negotiate endpoints with IDisableCookieRedirectMetadata -> 401 instead of 302.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsync("/callHub/negotiate?negotiateVersion=1", null)).StatusCode);
         var auth = await app.LoginAsync(user);
         var token = Uri.EscapeDataString(auth.AccessToken);
         Assert.Equal(HttpStatusCode.OK, (await anonymous.PostAsync("/callHub/negotiate?negotiateVersion=1&access_token=" + token, null)).StatusCode);

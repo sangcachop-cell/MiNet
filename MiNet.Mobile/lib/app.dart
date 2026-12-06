@@ -9,6 +9,7 @@ import 'core/realtime/push_notification_service.dart';
 import 'core/realtime/signalr_service.dart';
 import 'core/storage/token_storage.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/theme_controller.dart';
 import 'features/auth/providers/auth_provider.dart';
 import 'features/auth/screens/login_screen.dart';
 import 'features/auth/services/auth_repository.dart';
@@ -54,6 +55,7 @@ class _MiNetAppState extends State<MiNetApp> with WidgetsBindingObserver {
   late final PushNotificationService _pushNotificationService;
 
   late final AuthProvider _authProvider;
+  late final ThemeModeController _themeController;
   late final FeedProvider _feedProvider;
   late final ExploreProvider _exploreProvider;
   late final ChatProvider _chatProvider;
@@ -111,6 +113,8 @@ class _MiNetAppState extends State<MiNetApp> with WidgetsBindingObserver {
       apiClient: _apiClient,
       signalRService: _signalRService,
     );
+    _themeController = ThemeModeController(storage: _tokenStorage);
+    unawaited(_themeController.initialize());
     _feedProvider = FeedProvider(
       repository: FeedRepository(apiClient: _apiClient),
     );
@@ -277,6 +281,7 @@ class _MiNetAppState extends State<MiNetApp> with WidgetsBindingObserver {
     _chatProvider.dispose();
     _socialProvider.dispose();
     _authProvider.dispose();
+    _themeController.dispose();
     unawaited(_pushNotificationService.dispose());
     unawaited(_signalRService.dispose());
     super.dispose();
@@ -297,17 +302,22 @@ class _MiNetAppState extends State<MiNetApp> with WidgetsBindingObserver {
         ChangeNotifierProvider<ChatProvider>.value(value: _chatProvider),
         ChangeNotifierProvider<CallController>.value(value: _callController),
         ChangeNotifierProvider<SocialProvider>.value(value: _socialProvider),
+        ChangeNotifierProvider<ThemeModeController>.value(
+          value: _themeController,
+        ),
       ],
-      child: MaterialApp(
-        navigatorKey: _navigatorKey,
-        title: 'MiNet',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(),
-        darkTheme: AppTheme.dark(),
-        themeMode: ThemeMode.system,
-        builder: (context, child) =>
-            CallOverlay(child: child ?? const SizedBox.shrink()),
-        home: const _AuthGate(),
+      child: Consumer<ThemeModeController>(
+        builder: (context, themeController, _) => MaterialApp(
+          navigatorKey: _navigatorKey,
+          title: 'MiNet',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light(),
+          darkTheme: AppTheme.dark(),
+          themeMode: themeController.themeMode,
+          builder: (context, child) =>
+              CallOverlay(child: child ?? const SizedBox.shrink()),
+          home: const _AuthGate(),
+        ),
       ),
     );
   }

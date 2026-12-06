@@ -11,10 +11,12 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.IdentityModel.Tokens;
 using MiNet.Data;
 using MiNet.Data.Models;
 using MiNet.Data.Helpers;
+using MiNet.Data.Helpers.Constants;
 using MiNet.Data.Helpers.Options;
 using MiNet.Data.Services;
 using MiNet.Data.Hubs;
@@ -56,9 +58,18 @@ builder.Services.AddScoped<IDigestService, DigestService>();
 builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
 builder.Services.AddScoped<IDeviceTokensService, DeviceTokensService>();
 builder.Services.AddSingleton<IMobileOAuthCodeStore, MobileOAuthCodeStore>();
+builder.Services.AddSingleton<IAccountOAuthIntentStore, AccountOAuthIntentStore>();
+builder.Services.AddSingleton<IAccountConnectionRegistry, AccountConnectionRegistry>();
+builder.Services.AddScoped<IUsableExternalSchemesProvider, UsableExternalSchemesProvider>();
+builder.Services.AddScoped<IAccountEmailSender, SmtpAccountEmailSender>();
+builder.Services.AddScoped<IAccountSecurityService, AccountSecurityService>();
+builder.Services.AddScoped<IAccountOAuthService, AccountOAuthService>();
+builder.Services.AddHostedService<MiNet.Services.AccountSessionRevalidationWorker>();
 
 // JWT configuration (signing key comes from dotnet user-secrets / environment)
 builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptions.SectionName));
+builder.Services.Configure<AccountEmailOptions>(builder.Configuration.GetSection(AccountEmailOptions.SectionName));
+builder.Services.Configure<AccountRecoveryOptions>(builder.Configuration.GetSection(AccountRecoveryOptions.SectionName));
 
 // Push notifications (FCM) & mobile OAuth deep-link configuration
 builder.Services.Configure<FcmOptions>(builder.Configuration.GetSection(FcmOptions.SectionName));
@@ -80,9 +91,19 @@ builder.Services.AddIdentity<User, IdentityRole<int>>(options =>
     options.Lockout.MaxFailedAccessAttempts = 5;
     options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
     options.Lockout.AllowedForNewUsers = true;
+
+    options.Tokens.PasswordResetTokenProvider = AccountTokenProviderNames.PasswordReset;
+    options.Tokens.EmailConfirmationTokenProvider = AccountTokenProviderNames.EmailConfirmation;
 })
     .AddEntityFrameworkStores<AppDbContext>()
-    .AddDefaultTokenProviders();
+    .AddDefaultTokenProviders()
+    .AddTokenProvider<AccountPasswordResetTokenProvider<User>>(AccountTokenProviderNames.PasswordReset)
+    .AddTokenProvider<AccountEmailConfirmationTokenProvider<User>>(AccountTokenProviderNames.EmailConfirmation)
+    .AddTokenProvider<AccountSetPasswordTokenProvider<User>>(AccountTokenProviderNames.SetPassword);
+
+builder.Services.Configure<AccountPasswordResetTokenProviderOptions>(o => o.TokenLifespan = TimeSpan.FromMinutes(30));
+builder.Services.Configure<AccountEmailConfirmationTokenProviderOptions>(o => o.TokenLifespan = TimeSpan.FromHours(24));
+builder.Services.Configure<AccountSetPasswordTokenProviderOptions>(o => o.TokenLifespan = TimeSpan.FromMinutes(15));
 
 builder.Services.ConfigureApplicationCookie(options =>
 {
@@ -303,6 +324,14 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
                     return;
                 }
 
+                var stampClaims = ctx.Principal?.FindAll(CustomClaim.SecurityStampHash).Select(c => c.Value).ToList() ?? [];
+                if (stampClaims.Count != 1 ||
+                    !SecurityStampFingerprint.Matches(userId, user.SecurityStamp, stampClaims[0]))
+                {
+                    ctx.Fail("Your session has expired or been revoked. Please sign in again.");
+                    return;
+                }
+
                 if (ctx.Principal?.Identity is ClaimsIdentity identity)
                 {
                     foreach (var claim in identity.FindAll(ClaimTypes.Name).ToList())
@@ -372,7 +401,7 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
 
 builder.Services.AddAuthorization();
 
-builder.Services.AddSignalR(); // Register SignalR services
+builder.Services.AddSignalR(options => options.AddFilter<AccountSecurityHubFilter>()); // Register SignalR services
 
 // GitHub Search API for the Explore page (typed HttpClient + 15-minute cache inside GitHubService)
 builder.Services.AddMemoryCache();

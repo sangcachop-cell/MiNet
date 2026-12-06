@@ -15,13 +15,20 @@ namespace MiNet.Data.Services
         private readonly UserManager<User> _userManager;
         private readonly IChatConnectionTracker _connectionTracker;
         private readonly IChatService _chat;
+        private readonly IAccountConnectionRegistry _connectionRegistry;
 
-        public AdminService(AppDbContext context, UserManager<User> userManager, IChatConnectionTracker connectionTracker, IChatService chat)
+        public AdminService(
+            AppDbContext context,
+            UserManager<User> userManager,
+            IChatConnectionTracker connectionTracker,
+            IChatService chat,
+            IAccountConnectionRegistry connectionRegistry)
         {
             _context = context;
             _userManager = userManager;
             _connectionTracker = connectionTracker;
             _chat = chat;
+            _connectionRegistry = connectionRegistry;
         }
 
         // ==================== Dashboard ====================
@@ -134,136 +141,151 @@ namespace MiNet.Data.Services
 
         public async Task LockUserAsync(int userId)
         {
-            var user = await _context.Users.FindAsync(userId);
-            if (user == null) return;
+            await using (var scope = await AccountSecurityTransaction.BeginOrJoinAccountLockAsync(_context, userId))
+            {
+                var user = await AccountSecurityTransaction.ReloadLockedUserAsync(_context, userId);
+                if (user == null) return;
 
-            user.LockoutEnd = DateTimeOffset.UtcNow.AddYears(100); // Permanent lock
-            await _context.SaveChangesAsync();
+                user.LockoutEnd = DateTimeOffset.UtcNow.AddYears(100); // Permanent lock
+                await _context.SaveChangesAsync();
 
-            await RevokeUserSessionsAndDevicesAsync(user);
+                await RevokeUserSessionsAndDevicesAsync(user);
+                await scope.CommitIfOwnedAsync();
+            }
+
+            _connectionRegistry.AbortUserConnections(userId);
             await _chat.RefreshAccountChatStateAsync(userId);
         }
 
         public async Task UnlockUserAsync(int userId)
         {
-            var user = await _context.Users.FindAsync(userId);
-            if (user != null)
+            await using (var scope = await AccountSecurityTransaction.BeginOrJoinAccountLockAsync(_context, userId))
             {
-                user.LockoutEnd = null;
-                await _context.SaveChangesAsync();
-                await _chat.RefreshAccountChatStateAsync(userId);
+                var user = await AccountSecurityTransaction.ReloadLockedUserAsync(_context, userId);
+                if (user != null)
+                {
+                    user.LockoutEnd = null;
+                    await _context.SaveChangesAsync();
+                    await scope.CommitIfOwnedAsync();
+                }
             }
+
+            await _chat.RefreshAccountChatStateAsync(userId);
         }
 
         public async Task DeleteUserAsync(int userId)
         {
-            var user = await _context.Users.FindAsync(userId);
-            if (user == null) return;
-
-            // 1. Delete notifications belonging to this user
-            var notifications = await _context.Notifications
-                .Where(n => n.UserId == userId)
-                .ToListAsync();
-            _context.Notifications.RemoveRange(notifications);
-
-            // 2. Get all post IDs owned by this user
-            var userPostIds = await _context.Posts
-                .Where(p => p.UserId == userId)
-                .Select(p => p.Id)
-                .ToListAsync();
-
-            if (userPostIds.Any())
+            await using (var scope = await AccountSecurityTransaction.BeginOrJoinAccountLockAsync(_context, userId))
             {
-                // 3. Delete likes on user's posts
-                var likesOnPosts = await _context.Likes
-                    .Where(l => userPostIds.Contains(l.PostId))
-                    .ToListAsync();
-                _context.Likes.RemoveRange(likesOnPosts);
+                var user = await AccountSecurityTransaction.ReloadLockedUserAsync(_context, userId);
+                if (user == null) return;
 
-                // 4. Delete comments on user's posts
-                var commentsOnPosts = await _context.Comments
-                    .Where(c => userPostIds.Contains(c.PostId))
+                // 1. Delete notifications belonging to this user
+                var notifications = await _context.Notifications
+                    .Where(n => n.UserId == userId)
                     .ToListAsync();
-                _context.Comments.RemoveRange(commentsOnPosts);
+                _context.Notifications.RemoveRange(notifications);
 
-                // 5. Delete favorites on user's posts
-                var favoritesOnPosts = await _context.Favorites
-                    .Where(f => userPostIds.Contains(f.PostId))
-                    .ToListAsync();
-                _context.Favorites.RemoveRange(favoritesOnPosts);
-
-                // 6. Delete reports on user's posts
-                var reportsOnPosts = await _context.Reports
-                    .Where(r => userPostIds.Contains(r.PostId))
-                    .ToListAsync();
-                _context.Reports.RemoveRange(reportsOnPosts);
-
-                // 7. Delete user's posts
-                var posts = await _context.Posts
+                // 2. Get all post IDs owned by this user
+                var userPostIds = await _context.Posts
                     .Where(p => p.UserId == userId)
+                    .Select(p => p.Id)
                     .ToListAsync();
-                _context.Posts.RemoveRange(posts);
+
+                if (userPostIds.Any())
+                {
+                    // 3. Delete likes on user's posts
+                    var likesOnPosts = await _context.Likes
+                        .Where(l => userPostIds.Contains(l.PostId))
+                        .ToListAsync();
+                    _context.Likes.RemoveRange(likesOnPosts);
+
+                    // 4. Delete comments on user's posts
+                    var commentsOnPosts = await _context.Comments
+                        .Where(c => userPostIds.Contains(c.PostId))
+                        .ToListAsync();
+                    _context.Comments.RemoveRange(commentsOnPosts);
+
+                    // 5. Delete favorites on user's posts
+                    var favoritesOnPosts = await _context.Favorites
+                        .Where(f => userPostIds.Contains(f.PostId))
+                        .ToListAsync();
+                    _context.Favorites.RemoveRange(favoritesOnPosts);
+
+                    // 6. Delete reports on user's posts
+                    var reportsOnPosts = await _context.Reports
+                        .Where(r => userPostIds.Contains(r.PostId))
+                        .ToListAsync();
+                    _context.Reports.RemoveRange(reportsOnPosts);
+
+                    // 7. Delete user's posts
+                    var posts = await _context.Posts
+                        .Where(p => p.UserId == userId)
+                        .ToListAsync();
+                    _context.Posts.RemoveRange(posts);
+                }
+
+                // 8. Delete likes made by this user (on other posts)
+                var userLikes = await _context.Likes
+                    .Where(l => l.UserId == userId)
+                    .ToListAsync();
+                _context.Likes.RemoveRange(userLikes);
+
+                // 9. Delete comments made by this user (on other posts)
+                var userComments = await _context.Comments
+                    .Where(c => c.UserId == userId)
+                    .ToListAsync();
+                _context.Comments.RemoveRange(userComments);
+
+                // 10. Delete favorites made by this user
+                var userFavorites = await _context.Favorites
+                    .Where(f => f.UserId == userId)
+                    .ToListAsync();
+                _context.Favorites.RemoveRange(userFavorites);
+
+                // 11. Delete reports made by this user
+                var userReports = await _context.Reports
+                    .Where(r => r.UserId == userId)
+                    .ToListAsync();
+                _context.Reports.RemoveRange(userReports);
+
+                // 12. Delete user's stories
+                var userStories = await _context.Stories
+                    .Where(s => s.UserId == userId)
+                    .ToListAsync();
+                _context.Stories.RemoveRange(userStories);
+
+                // 13. Delete user's GitHub languages
+                var userLanguages = await _context.UserLanguages
+                    .Where(ul => ul.UserId == userId)
+                    .ToListAsync();
+                _context.UserLanguages.RemoveRange(userLanguages);
+
+                // 14. Soft delete the user and clear GitHub linkage
+                user.IsDeleted = true;
+                user.Name = "User unavailable";
+                user.ProfilePictureUrl = null;
+                user.Bio = "This account has been deleted.";
+                user.GitHubLogin = null;
+                user.GitHubId = null;
+                user.GitHubSyncedAt = null;
+
+                _context.Users.Update(user);
+                await _context.SaveChangesAsync();
+
+                await RevokeUserSessionsAndDevicesAsync(user);
+                await scope.CommitIfOwnedAsync();
             }
 
-            // 8. Delete likes made by this user (on other posts)
-            var userLikes = await _context.Likes
-                .Where(l => l.UserId == userId)
-                .ToListAsync();
-            _context.Likes.RemoveRange(userLikes);
-
-            // 9. Delete comments made by this user (on other posts)
-            var userComments = await _context.Comments
-                .Where(c => c.UserId == userId)
-                .ToListAsync();
-            _context.Comments.RemoveRange(userComments);
-
-            // 10. Delete favorites made by this user
-            var userFavorites = await _context.Favorites
-                .Where(f => f.UserId == userId)
-                .ToListAsync();
-            _context.Favorites.RemoveRange(userFavorites);
-
-            // 11. Delete reports made by this user
-            var userReports = await _context.Reports
-                .Where(r => r.UserId == userId)
-                .ToListAsync();
-            _context.Reports.RemoveRange(userReports);
-
-            // 12. Delete user's stories
-            var userStories = await _context.Stories
-                .Where(s => s.UserId == userId)
-                .ToListAsync();
-            _context.Stories.RemoveRange(userStories);
-
-            // Note: We do NOT delete FriendRequests and Friendships here anymore 
-            // to preserve the "User unavailable" context in lists, but we could if needed.
-            // For now, let's keep them as the user record still exists.
-
-            // 13. Delete user's GitHub languages
-            var userLanguages = await _context.UserLanguages
-                .Where(ul => ul.UserId == userId)
-                .ToListAsync();
-            _context.UserLanguages.RemoveRange(userLanguages);
-
-            // 14. Soft delete the user and clear GitHub linkage
-            user.IsDeleted = true;
-            user.Name = "User unavailable";
-            user.ProfilePictureUrl = null;
-            user.Bio = "This account has been deleted.";
-            user.GitHubLogin = null;
-            user.GitHubId = null;
-            user.GitHubSyncedAt = null;
-            
-            _context.Users.Update(user);
-            await _context.SaveChangesAsync();
-
-            await RevokeUserSessionsAndDevicesAsync(user);
+            _connectionRegistry.AbortUserConnections(userId);
             await _chat.RefreshAccountChatStateAsync(userId);
         }
 
         private async Task RevokeUserSessionsAndDevicesAsync(User user)
         {
-            await _userManager.UpdateSecurityStampAsync(user);
+            var stampResult = await _userManager.UpdateSecurityStampAsync(user);
+            if (!stampResult.Succeeded)
+                throw new InvalidOperationException("Could not rotate security stamp.");
 
             var now = DateTime.Now;
             await _context.RefreshTokens
@@ -273,6 +295,10 @@ namespace MiNet.Data.Services
 
             await _context.DeviceTokens
                 .Where(dt => dt.UserId == user.Id)
+                .ExecuteDeleteAsync();
+
+            await _context.UserTokens
+                .Where(ut => ut.UserId == user.Id && ut.LoginProvider == "MiNet.Account")
                 .ExecuteDeleteAsync();
         }
 

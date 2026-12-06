@@ -155,17 +155,25 @@ namespace MiNet.Controllers
             if (loggedInUser == null)
                 return RedirectToAction("Login");
 
+            var stampClaimType = _userManager.Options.ClaimsIdentity.SecurityStampClaimType;
+            var cookieStamp = User.FindFirstValue(stampClaimType);
+            if (string.IsNullOrWhiteSpace(cookieStamp))
+                return RedirectToAction("Login");
+            var stampHash = MiNet.Data.Helpers.SecurityStampFingerprint.Create(loggedInUser.Id, cookieStamp);
+
             TempData["ActiveTab"] = "Password";
             try
             {
-                await profileService.ChangePasswordAsync(loggedInUser.Id, new MiNet.Data.Dtos.Api.ChangePasswordRequestDto
+                await profileService.ChangePasswordAsync(loggedInUser.Id, stampHash, new MiNet.Data.Dtos.Api.ChangePasswordRequestDto
                 {
                     CurrentPassword = updatePasswordVM.CurrentPassword ?? string.Empty,
                     NewPassword = updatePasswordVM.NewPassword ?? string.Empty,
                     ConfirmPassword = updatePasswordVM.ConfirmPassword ?? string.Empty
                 });
                 TempData["PasswordSuccess"] = "Password updated successfully";
-                await _signInManager.RefreshSignInAsync(loggedInUser);
+                var refreshedUser = await _userManager.FindByIdAsync(loggedInUser.Id.ToString());
+                if (refreshedUser != null)
+                    await _signInManager.RefreshSignInAsync(refreshedUser);
             }
             catch (MiNet.Data.Services.ProfileServiceException error)
             {
@@ -277,29 +285,8 @@ namespace MiNet.Controllers
                             return RedirectToAction("Login");
                         }
 
-                        if (await _userManager.IsInRoleAsync(existingByEmail, AppRoles.Admin) || !existingByEmail.EmailConfirmed)
-                        {
-                            TempData["LoginError"] = "Automatic external login linking is not permitted for this account. Please sign in with your email and password.";
-                            return RedirectToAction("Login");
-                        }
-
-                        var existingLogins = await _userManager.GetLoginsAsync(existingByEmail);
-                        if (existingLogins.Any(l => string.Equals(l.LoginProvider, provider, StringComparison.OrdinalIgnoreCase)))
-                        {
-                            TempData["LoginError"] = $"This account is already linked to another {provider} login. Please sign in with your email and password.";
-                            return RedirectToAction("Login");
-                        }
-
-                        var addLoginResult = await _userManager.AddLoginAsync(
-                            existingByEmail,
-                            new UserLoginInfo(provider, providerKey, provider));
-                        if (!addLoginResult.Succeeded)
-                        {
-                            TempData["LoginError"] = "Could not link your external account. Please try signing in with your email and password.";
-                            return RedirectToAction("Login");
-                        }
-
-                        user = existingByEmail;
+                        TempData["LoginError"] = "An account with this email already exists. Please sign in with your password and link your external provider separately.";
+                        return RedirectToAction("Login");
                     }
                     else
                     {

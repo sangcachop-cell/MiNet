@@ -78,6 +78,12 @@ class _ThrowingTokenStorage implements TokenStorage {
   Future<void> saveBaseUrl(String url) async => _fail();
 
   @override
+  Future<String?> readThemeMode() async => _fail();
+
+  @override
+  Future<void> saveThemeMode(String? mode) async => _fail();
+
+  @override
   Future<void> savePendingPkce({
     required String verifier,
     required String state,

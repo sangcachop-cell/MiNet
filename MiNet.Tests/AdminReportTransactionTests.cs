@@ -139,7 +139,8 @@ public class AdminReportTransactionTests(SqlAppFixture app)
     private static AdminService Admin(AppDbContext db, IServiceProvider services) => new(db,
         services.GetRequiredService<UserManager<User>>(),
         services.GetRequiredService<IChatConnectionTracker>(),
-        services.GetRequiredService<IChatService>());
+        services.GetRequiredService<IChatService>(),
+        services.GetRequiredService<IAccountConnectionRegistry>());
 
     private sealed class FailReportDelete : DbCommandInterceptor
     {

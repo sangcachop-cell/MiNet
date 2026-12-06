@@ -32,10 +32,10 @@ namespace MiNet.Data.Services
             _logger = logger;
         }
 
-        public async Task<CallSessionApiDto> StartAsync(int conversationId, int callerId, CallKind kind, string? connectionId = null)
+        public async Task<CallSessionApiDto> StartAsync(int conversationId, int callerId, CallKind kind, string connectionId)
         {
             if (kind is not (CallKind.Audio or CallKind.Video)) throw Error(400, "The call type is invalid.");
-            if (connectionId != null && !_tracker.OwnsConnection(callerId, connectionId))
+            if (string.IsNullOrWhiteSpace(connectionId) || !_tracker.OwnsConnection(callerId, connectionId))
                 throw Error(403, "The call connection is no longer available.");
             CallSession session;
             int targetId;
@@ -62,7 +62,7 @@ namespace MiNet.Data.Services
                 };
                 _db.CallSessions.Add(session);
                 await _db.SaveChangesAsync();
-                if (connectionId != null) _tracker.BindCall(session.Id, callerId, connectionId);
+                _tracker.BindCall(session.Id, callerId, connectionId);
                 await transaction.CommitAsync();
             }
             var dto = await MapAsync(session.Id);
@@ -71,13 +71,13 @@ namespace MiNet.Data.Services
             return dto;
         }
 
-        public Task<CallSessionApiDto> AcceptAsync(int callId, int userId, string? connectionId = null) => MutateAsync(callId, userId, CallAction.Accept, connectionId);
+        public Task<CallSessionApiDto> AcceptAsync(int callId, int userId, string connectionId) => MutateAsync(callId, userId, CallAction.Accept, connectionId);
         public Task<CallSessionApiDto> DeclineAsync(int callId, int userId) => MutateAsync(callId, userId, CallAction.Decline);
         public Task<CallSessionApiDto> CancelAsync(int callId, int userId) => MutateAsync(callId, userId, CallAction.Cancel);
         public Task<CallSessionApiDto> EndAsync(int callId, int userId) => MutateAsync(callId, userId, CallAction.End);
-        public Task<CallSessionApiDto> MarkConnectedAsync(int callId, int userId, string? connectionId = null) => MutateAsync(callId, userId, CallAction.Connect, connectionId);
+        public Task<CallSessionApiDto> MarkConnectedAsync(int callId, int userId, string connectionId) => MutateAsync(callId, userId, CallAction.Connect, connectionId);
 
-        public async Task RelaySignalAsync(int callId, int userId, string signalType, string payload, string? connectionId = null)
+        public async Task RelaySignalAsync(int callId, int userId, string signalType, string payload, string connectionId)
         {
             if (string.IsNullOrWhiteSpace(payload) || Encoding.UTF8.GetByteCount(payload) > 16 * 1024)
                 throw Error(400, "Signaling payload must be between 1 byte and 16 KB.");
@@ -90,7 +90,7 @@ namespace MiNet.Data.Services
                 call.Status == CallSessionStatus.Accepted && call.ExpiresAt <= DateTime.Now)
                 throw Error(409, "Signaling is not allowed in this call state.");
             RequireRecoveryWindow(call);
-            if (connectionId != null) RequireMediaConnection(callId, userId, connectionId);
+            RequireMediaConnection(callId, userId, connectionId);
             if (signalType == "offer" && userId != call.InitiatedByUserId) throw Error(403, "Only the caller can send an offer.");
             if (signalType == "answer" && userId == call.InitiatedByUserId) throw Error(403, "Only the invited participant can send an answer.");
             var targetId = call.Participants.Single(p => p.UserId != userId).UserId;
@@ -115,9 +115,9 @@ namespace MiNet.Data.Services
             await transaction.CommitAsync();
         }
 
-        private void RequireMediaConnection(int callId, int userId, string connectionId)
+        private void RequireMediaConnection(int callId, int userId, string? connectionId)
         {
-            if (!_tracker.OwnsCallConnection(callId, userId, connectionId))
+            if (string.IsNullOrWhiteSpace(connectionId) || !_tracker.OwnsCallConnection(callId, userId, connectionId))
                 throw Error(403, "Resume the call on this connection before sending media signals.");
         }
 
@@ -145,8 +145,10 @@ namespace MiNet.Data.Services
             return Map(call);
         }
 
-        public async Task<CallSessionApiDto> ResumeAsync(int callId, int userId, string? connectionId = null)
+        public async Task<CallSessionApiDto> ResumeAsync(int callId, int userId, string connectionId)
         {
+            if (string.IsNullOrWhiteSpace(connectionId))
+                throw Error(403, "The call connection is no longer available.");
             var conversationId = await ConversationIdAsync(callId, userId);
             await using var transaction = await BeginConversationAsync(conversationId);
             var call = await LoadCurrentCallAsync(callId);
@@ -156,7 +158,7 @@ namespace MiNet.Data.Services
             if (call.Status == CallSessionStatus.Ringing && call.InitiatedByUserId != userId)
                 throw Error(403, "Accept the invitation before resuming this call.");
             RequireRecoveryWindow(call);
-            if (connectionId != null) _tracker.BindCall(callId, userId, connectionId, allowExpiredTransfer: true, mediaLeaseSeconds: _options.MediaLeaseSeconds);
+            _tracker.BindCall(callId, userId, connectionId, allowExpiredTransfer: true, mediaLeaseSeconds: _options.MediaLeaseSeconds);
             await transaction.CommitAsync();
             return await MapAsync(callId);
         }
@@ -183,10 +185,12 @@ namespace MiNet.Data.Services
                 foreach (var id in call.Participants.Select(p => p.UserId).Order()) await LockAsync($"minet:call-user:{id}");
                 await RequireCurrentParticipantsAsync(call, userId);
                 RequireRecoveryWindow(call);
-                if (connectionId != null && action == CallAction.Connect) RequireMediaConnection(callId, userId, connectionId);
+                if (action == CallAction.Accept && (string.IsNullOrWhiteSpace(connectionId) || !_tracker.OwnsConnection(userId, connectionId)))
+                    throw Error(403, "The call connection is no longer available.");
+                if (action == CallAction.Connect) RequireMediaConnection(callId, userId, connectionId);
                 terminal = CallLifecycle.Apply(call, userId, action, DateTime.Now, _options.SetupTimeoutSeconds);
-                if (connectionId != null && action == CallAction.Accept) _tracker.BindCall(callId, userId, connectionId);
-                if (connectionId != null && action == CallAction.Connect) _tracker.HeartbeatMedia(callId, userId, connectionId);
+                if (action == CallAction.Accept) _tracker.BindCall(callId, userId, connectionId!);
+                if (action == CallAction.Connect) _tracker.HeartbeatMedia(callId, userId, connectionId!);
                 if (terminal) await AddCallLogAsync(call);
                 await _db.SaveChangesAsync();
                 await transaction.CommitAsync();

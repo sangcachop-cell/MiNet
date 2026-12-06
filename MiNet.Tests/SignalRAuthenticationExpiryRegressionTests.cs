@@ -3,9 +3,11 @@ using System.Net.WebSockets;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using MiNet.Data.Helpers;
 using MiNet.Data.Helpers.Constants;
 using MiNet.Data.Helpers.Options;
 using MiNet.Tests.Infrastructure;
@@ -23,13 +25,15 @@ public sealed class SignalRAuthenticationExpiryRegressionTests(SqlAppFixture app
     public async Task OpenWebSocketClosesAtJwtExpiryWhileUnexpiredControlRemainsUsable(string hubPath)
     {
         var actor = await app.CreateUserAsync();
+        var stamp = await app.WithDbAsync(db => db.Users.Where(u => u.Id == actor.Id).Select(u => u.SecurityStamp).SingleAsync());
+        Assert.False(string.IsNullOrWhiteSpace(stamp));
         var now = DateTime.Now;
         var expires = now.AddSeconds(4);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(14));
         using var expiring = new HubSocket(await app.ConnectWebSocketAsync(hubPath,
-            IssueToken(actor, now, expires), timeout.Token));
+            IssueToken(actor, stamp!, now, expires), timeout.Token));
         using var control = new HubSocket(await app.ConnectWebSocketAsync(hubPath,
-            IssueToken(actor, now, now.AddMinutes(1)), timeout.Token));
+            IssueToken(actor, stamp!, now, now.AddMinutes(1)), timeout.Token));
         await expiring.HandshakeAsync(timeout.Token);
         await control.HandshakeAsync(timeout.Token);
         await expiring.ProbeAsync("before-expiry", timeout.Token);
@@ -42,12 +46,14 @@ public sealed class SignalRAuthenticationExpiryRegressionTests(SqlAppFixture app
         await control.ProbeAsync("after-other-token-expiry", timeout.Token);
     }
 
-    private string IssueToken(TestAccount actor, DateTime now, DateTime expires)
+    private string IssueToken(TestAccount actor, string securityStamp, DateTime now, DateTime expires)
     {
         var options = app.Services.GetRequiredService<IOptions<JwtOptions>>().Value;
         var token = new JwtSecurityToken(options.Issuer, options.Audience,
             [new Claim(ClaimTypes.NameIdentifier, actor.Id.ToString()),
-             new Claim(ClaimTypes.Name, actor.UserName), new Claim(ClaimTypes.Role, AppRoles.User)],
+             new Claim(ClaimTypes.Name, actor.UserName),
+             new Claim(ClaimTypes.Role, AppRoles.User),
+             new Claim(CustomClaim.SecurityStampHash, SecurityStampFingerprint.Create(actor.Id, securityStamp))],
             now.AddMinutes(-1), expires,
             new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(options.Key)),
                 SecurityAlgorithms.HmacSha256));

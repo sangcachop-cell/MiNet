@@ -24,67 +24,89 @@ namespace MiNet.Data.Services
             _options = options.Value;
         }
 
-        public string CreateCode(int userId, string redirectUri, string codeChallenge)
+        public string CreateCode(MobileOAuthGrant grant)
         {
-            if (userId <= 0)
-                throw new ArgumentOutOfRangeException(nameof(userId), "User ID must be positive.");
-
-            if (string.IsNullOrWhiteSpace(redirectUri))
-                throw new ArgumentException("Redirect URI is required.", nameof(redirectUri));
-
-            if (string.IsNullOrWhiteSpace(codeChallenge))
-                throw new ArgumentException("PKCE code challenge is required.", nameof(codeChallenge));
+            ArgumentNullException.ThrowIfNull(grant);
+            if (grant.UserId <= 0)
+                throw new ArgumentOutOfRangeException(nameof(grant), "User ID must be positive.");
+            if (string.IsNullOrWhiteSpace(grant.SecurityStampHash))
+                throw new ArgumentException("Security stamp hash is required.", nameof(grant));
+            if (string.IsNullOrWhiteSpace(grant.LoginProvider) || string.IsNullOrWhiteSpace(grant.ProviderKey))
+                throw new ArgumentException("Login provider and immutable key are required.", nameof(grant));
+            if (string.IsNullOrWhiteSpace(grant.Purpose))
+                throw new ArgumentException("OAuth grant purpose is required.", nameof(grant));
+            if (string.IsNullOrWhiteSpace(grant.RedirectUri))
+                throw new ArgumentException("Redirect URI is required.", nameof(grant));
+            if (string.IsNullOrWhiteSpace(grant.CodeChallenge) || !IsValidS256Challenge(grant.CodeChallenge.Trim()))
+                throw new ArgumentException("PKCE S256 code challenge must be a 43-character base64url string.", nameof(grant));
 
             var ttlMinutes = _options.AuthCodeMinutes > 0
                 ? _options.AuthCodeMinutes
                 : DefaultAuthCodeMinutes;
 
+            var expiresAt = grant.ExpiresAt == default ? DateTime.Now.AddMinutes(ttlMinutes) : grant.ExpiresAt;
+            var normalizedGrant = grant with
+            {
+                RedirectUri = grant.RedirectUri.Trim(),
+                CodeChallenge = grant.CodeChallenge.Trim(),
+                State = grant.State ?? string.Empty,
+                ExpiresAt = expiresAt
+            };
+
             var rawBytes = RandomNumberGenerator.GetBytes(32);
             var rawCode = Base64UrlEncoder.Encode(rawBytes);
             var cacheKey = BuildCacheKey(rawCode);
 
-            var entry = new AuthCodeEntry(
-                userId,
-                redirectUri.Trim(),
-                codeChallenge.Trim(),
-                DateTime.Now.AddMinutes(ttlMinutes));
-
             lock (_lock)
             {
-                _cache.Set(cacheKey, entry, new MemoryCacheEntryOptions
+                _cache.Set(cacheKey, normalizedGrant, new MemoryCacheEntryOptions
                 {
-                    AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(ttlMinutes)
+                    AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(Math.Max(1, ttlMinutes))
                 });
             }
 
             return rawCode;
         }
 
-        public bool TryConsumeCode(string code, string redirectUri, string codeVerifier, out int userId)
+        public bool TryConsumeCode(
+            string code,
+            string redirectUri,
+            string codeVerifier,
+            string expectedPurpose,
+            string? expectedState,
+            out MobileOAuthGrant? grant)
         {
-            userId = 0;
+            grant = null;
 
-            if (string.IsNullOrWhiteSpace(code))
+            if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(expectedPurpose))
                 return false;
 
             var cacheKey = BuildCacheKey(code.Trim());
 
             lock (_lock)
             {
-                if (!_cache.TryGetValue(cacheKey, out AuthCodeEntry? entry) || entry == null)
+                if (!_cache.TryGetValue(cacheKey, out MobileOAuthGrant? entry) || entry == null)
                     return false;
 
-                // Remove immediately before validation to enforce strict single-use and prevent probing
+                // Remove immediately before validation to enforce strict single-use and prevent probing.
                 _cache.Remove(cacheKey);
 
                 if (DateTime.Now >= entry.ExpiresAt)
                     return false;
 
+                if (!string.Equals(entry.Purpose, expectedPurpose, StringComparison.Ordinal))
+                    return false;
+
+                if (!string.IsNullOrEmpty(entry.State) || !string.IsNullOrEmpty(expectedState))
+                {
+                    if (!string.Equals(entry.State, expectedState ?? string.Empty, StringComparison.Ordinal))
+                        return false;
+                }
+
                 if (string.IsNullOrWhiteSpace(redirectUri) || string.IsNullOrWhiteSpace(codeVerifier))
                     return false;
 
-                var trimmedRedirectUri = redirectUri.Trim();
-                if (!string.Equals(entry.RedirectUri, trimmedRedirectUri, StringComparison.Ordinal))
+                if (!string.Equals(entry.RedirectUri, redirectUri.Trim(), StringComparison.Ordinal))
                     return false;
 
                 var trimmedVerifier = codeVerifier.Trim();
@@ -102,9 +124,27 @@ namespace MiNet.Data.Services
                     return false;
                 }
 
-                userId = entry.UserId;
+                grant = entry;
                 return true;
             }
+        }
+
+        public static bool IsValidS256Challenge(string challenge)
+        {
+            if (challenge.Length != 43)
+                return false;
+
+            for (var i = 0; i < challenge.Length; i++)
+            {
+                var ch = challenge[i];
+                var valid = (ch >= 'A' && ch <= 'Z') ||
+                            (ch >= 'a' && ch <= 'z') ||
+                            (ch >= '0' && ch <= '9') ||
+                            ch == '-' || ch == '_';
+                if (!valid)
+                    return false;
+            }
+            return true;
         }
 
         private static bool IsValidCodeVerifier(string verifier)
@@ -120,6 +160,7 @@ namespace MiNet.Data.Services
                     (ch >= 'a' && ch <= 'z') ||
                     (ch >= '0' && ch <= '9') ||
                     ch == '-' || ch == '.' || ch == '_' || ch == '~';
+
                 if (!isUnreserved)
                     return false;
             }
@@ -129,10 +170,8 @@ namespace MiNet.Data.Services
 
         private static string BuildCacheKey(string rawCode)
         {
-            var hashBytes = SHA256.HashData(Encoding.UTF8.GetBytes(rawCode));
-            return CacheKeyPrefix + Convert.ToHexString(hashBytes);
+            var hash = SHA256.HashData(Encoding.UTF8.GetBytes(rawCode));
+            return CacheKeyPrefix + Convert.ToHexString(hash);
         }
-
-        private sealed record AuthCodeEntry(int UserId, string RedirectUri, string CodeChallenge, DateTime ExpiresAt);
     }
 }

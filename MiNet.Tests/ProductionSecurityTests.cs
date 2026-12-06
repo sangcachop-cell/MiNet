@@ -45,6 +45,14 @@ public sealed class ProductionSecurityTests
         Assert.Equal(HttpStatusCode.OK, secure.StatusCode);
         Assert.Contains("max-age=15552000", Assert.Single(secure.Headers.GetValues("Strict-Transport-Security")));
         Assert.DoesNotContain("includeSubDomains", Assert.Single(secure.Headers.GetValues("Strict-Transport-Security")));
+        Assert.Equal("nosniff", Assert.Single(secure.Headers.GetValues("X-Content-Type-Options")));
+        Assert.Equal("SAMEORIGIN", Assert.Single(secure.Headers.GetValues("X-Frame-Options")));
+        var csp = Assert.Single(secure.Headers.GetValues("Content-Security-Policy"));
+        Assert.Contains("default-src 'self'", csp);
+        Assert.Contains("connect-src 'self' ws: wss:", csp);
+        Assert.Contains("media-src 'self' blob:", csp);
+        Assert.Contains("object-src 'none'", csp);
+        Assert.Contains("frame-ancestors 'self'", csp);
     }
 
     [Fact]
@@ -84,13 +92,31 @@ public sealed class ProductionSecurityTests
     }
 
     [Fact]
-    public async Task Password_put_uses_the_same_credential_budget()
+    public async Task Password_put_and_destructive_account_routes_use_the_same_credential_budget()
     {
         await using var app = await StartAsync();
         using var client = app.GetTestClient();
         using var first = await client.PostAsync("https://minet.test/api/auth/login", null);
         using var second = await client.PutAsync("https://minet.test/api/me/password", null);
-        using var limited = await client.PutAsync("https://minet.test/api/me/password", null);
+        using var limitedDelete = await client.DeleteAsync("https://minet.test/api/me");
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, limitedDelete.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("DELETE", "/api/me")]
+    [InlineData("DELETE", "/api/me/login-methods/github")]
+    [InlineData("POST", "/api/auth/logout-all")]
+    [InlineData("POST", "/api/auth/forgot-password")]
+    [InlineData("POST", "/api/me/reauthenticate/github/delete-account/start")]
+    public async Task Account_security_routes_consume_the_shared_credential_budget(string method, string path)
+    {
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        using var first = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), "https://minet.test" + path));
+        using var second = await client.PostAsync("https://minet.test/api/auth/login", null);
+        using var limited = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), "https://minet.test" + path));
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         Assert.Equal(HttpStatusCode.OK, second.StatusCode);
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
@@ -180,6 +206,9 @@ public sealed class ProductionSecurityTests
         app.MapApplicationHealth();
         app.MapMethods("/api/auth/{action}", ["GET", "POST"], () => "ok");
         app.MapPut("/api/me/password", () => "ok");
+        app.MapDelete("/api/me", () => "ok");
+        app.MapDelete("/api/me/login-methods/github", () => "ok");
+        app.MapPost("/api/me/reauthenticate/github/{action}/start", () => "ok");
         await app.StartAsync();
         return app;
     }

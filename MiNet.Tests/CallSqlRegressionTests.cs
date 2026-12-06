@@ -17,13 +17,13 @@ public sealed class CallSqlRegressionTests(SqlAppFixture app)
     public async Task PersistsLifecycleWithExactlyOneCallLogAndImmutableTerminalState()
     {
         var (caller, callee, conversation) = await PairAsync();
-        var call = await CallsAsync(c => c.StartAsync(conversation, caller.Id, CallKind.Video));
+        var call = await CallsAsync(c => c.StartAsync(conversation, caller.Id, CallKind.Video, Socket(caller)));
         Assert.Equal(CallSessionStatus.Ringing, call.Status);
         Assert.Equal(2, call.Participants.Count);
-        await CallsAsync(c => c.AcceptAsync(call.Id, callee.Id));
-        var partial = await CallsAsync(c => c.MarkConnectedAsync(call.Id, caller.Id));
+        await CallsAsync(c => c.AcceptAsync(call.Id, callee.Id, Socket(callee)));
+        var partial = await CallsAsync(c => c.MarkConnectedAsync(call.Id, caller.Id, Socket(caller)));
         Assert.Equal(CallSessionStatus.Accepted, partial.Status);
-        var connected = await CallsAsync(c => c.MarkConnectedAsync(call.Id, callee.Id));
+        var connected = await CallsAsync(c => c.MarkConnectedAsync(call.Id, callee.Id, Socket(callee)));
         Assert.Equal(CallSessionStatus.Connected, connected.Status);
         Assert.NotNull(connected.ConnectedAt);
         await CallsAsync(c => c.EndAsync(call.Id, caller.Id));
@@ -50,13 +50,13 @@ public sealed class CallSqlRegressionTests(SqlAppFixture app)
     {
         var (caller, callee, conversation) = await PairAsync();
         var outsider = await app.CreateUserAsync();
-        var call = await CallsAsync(c => c.StartAsync(conversation, caller.Id, CallKind.Audio));
-        Assert.Equal(403, (await Assert.ThrowsAsync<CallOperationException>(() => CallsAsync(c => c.AcceptAsync(call.Id, caller.Id)))).StatusCode);
-        Assert.Equal(404, (await Assert.ThrowsAsync<CallOperationException>(() => CallsAsync(c => c.AcceptAsync(call.Id, outsider.Id)))).StatusCode);
-        await CallsAsync(c => c.AcceptAsync(call.Id, callee.Id));
+        var call = await CallsAsync(c => c.StartAsync(conversation, caller.Id, CallKind.Audio, Socket(caller)));
+        Assert.Equal(403, (await Assert.ThrowsAsync<CallOperationException>(() => CallsAsync(c => c.AcceptAsync(call.Id, caller.Id, Socket(caller))))).StatusCode);
+        Assert.Equal(404, (await Assert.ThrowsAsync<CallOperationException>(() => CallsAsync(c => c.AcceptAsync(call.Id, outsider.Id, Socket(outsider))))).StatusCode);
+        await CallsAsync(c => c.AcceptAsync(call.Id, callee.Id, Socket(callee)));
         await app.WithDbAsync(db => db.ConversationMembers.Where(m => m.ConversationId == conversation && m.UserId == callee.Id).ExecuteDeleteAsync());
-        Assert.Equal(403, (await Assert.ThrowsAsync<CallOperationException>(() => CallsAsync(c => c.MarkConnectedAsync(call.Id, callee.Id)))).StatusCode);
-        Assert.Equal(403, (await Assert.ThrowsAsync<CallOperationException>(() => CallsAsync(c => c.RelaySignalAsync(call.Id, callee.Id, "ice", "{}")))).StatusCode);
+        Assert.Equal(403, (await Assert.ThrowsAsync<CallOperationException>(() => CallsAsync(c => c.MarkConnectedAsync(call.Id, callee.Id, Socket(callee))))).StatusCode);
+        Assert.Equal(403, (await Assert.ThrowsAsync<CallOperationException>(() => CallsAsync(c => c.RelaySignalAsync(call.Id, callee.Id, "ice", "{}", Socket(callee))))).StatusCode);
         Assert.Equal(403, (await Assert.ThrowsAsync<CallOperationException>(() => CallsAsync(c => c.GetHistoryAsync(conversation, callee.Id, 0, 20)))).StatusCode);
         Assert.Equal(403, (await Assert.ThrowsAsync<CallOperationException>(() => CallsAsync(c => c.GetAsync(call.Id, callee.Id)))).StatusCode);
         await CallsAsync(c => c.SweepExpiredAsync());
@@ -69,7 +69,7 @@ public sealed class CallSqlRegressionTests(SqlAppFixture app)
     public async Task InactiveCounterpartDoesNotPermanentlyReserveActiveUsersSlot(bool softDelete)
     {
         var (caller, callee, conversation) = await PairAsync();
-        var call = await CallsAsync(c => c.StartAsync(conversation, caller.Id, CallKind.Audio));
+        var call = await CallsAsync(c => c.StartAsync(conversation, caller.Id, CallKind.Audio, Socket(caller)));
         await app.WithDbAsync(async db =>
         {
             if (softDelete) await db.Users.Where(u => u.Id == callee.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.IsDeleted, true));
@@ -79,7 +79,7 @@ public sealed class CallSqlRegressionTests(SqlAppFixture app)
         await AssertOneTerminalLogAsync(call.Id, CallSessionStatus.Failed);
         await app.WithDbAsync(db => db.Users.Where(u => u.Id == callee.Id).ExecuteUpdateAsync(s => s
             .SetProperty(u => u.IsDeleted, false).SetProperty(u => u.LockoutEnd, (DateTimeOffset?)null)));
-        var next = await CallsAsync(c => c.StartAsync(conversation, caller.Id, CallKind.Audio));
+        var next = await CallsAsync(c => c.StartAsync(conversation, caller.Id, CallKind.Audio, Socket(caller)));
         Assert.NotEqual(call.Id, next.Id);
         await CallsAsync(c => c.CancelAsync(next.Id, caller.Id));
     }
@@ -90,8 +90,8 @@ public sealed class CallSqlRegressionTests(SqlAppFixture app)
     public async Task RingAndAcceptedSetupDeadlinesProduceOneLog(bool accept, CallSessionStatus terminal)
     {
         var (caller, callee, conversation) = await PairAsync();
-        var call = await CallsAsync(c => c.StartAsync(conversation, caller.Id, CallKind.Audio));
-        if (accept) await CallsAsync(c => c.AcceptAsync(call.Id, callee.Id));
+        var call = await CallsAsync(c => c.StartAsync(conversation, caller.Id, CallKind.Audio, Socket(caller)));
+        if (accept) await CallsAsync(c => c.AcceptAsync(call.Id, callee.Id, Socket(callee)));
         await app.WithDbAsync(db => db.CallSessions.Where(c => c.Id == call.Id).ExecuteUpdateAsync(s => s.SetProperty(c => c.ExpiresAt, DateTime.Now.AddSeconds(-1))));
         await Task.WhenAll(CallsAsync(c => c.SweepExpiredAsync()), CallsAsync(c => c.SweepExpiredAsync()));
         await AssertOneTerminalLogAsync(call.Id, terminal);
@@ -101,8 +101,8 @@ public sealed class CallSqlRegressionTests(SqlAppFixture app)
     public async Task ConcurrentTerminalRequestsAndWorkerProduceOnePersistedLog()
     {
         var (caller, callee, conversation) = await PairAsync();
-        var call = await CallsAsync(c => c.StartAsync(conversation, caller.Id, CallKind.Audio));
-        await CallsAsync(c => c.AcceptAsync(call.Id, callee.Id));
+        var call = await CallsAsync(c => c.StartAsync(conversation, caller.Id, CallKind.Audio, Socket(caller)));
+        await CallsAsync(c => c.AcceptAsync(call.Id, callee.Id, Socket(callee)));
         var results = await Task.WhenAll(AttemptAsync(() => CallsAsync(c => c.EndAsync(call.Id, caller.Id))),
             AttemptAsync(() => CallsAsync(c => c.EndAsync(call.Id, callee.Id))));
         Assert.Single(results, code => code == 200);
@@ -116,8 +116,8 @@ public sealed class CallSqlRegressionTests(SqlAppFixture app)
         var (caller, callee, conversation) = await PairAsync();
         var third = await app.CreateUserAsync();
         var other = await ChatAsync(c => c.GetOrCreatePrivateConversationAsync(caller.Id, third.Id));
-        var results = await Task.WhenAll(AttemptAsync(() => CallsAsync(c => c.StartAsync(conversation, caller.Id, CallKind.Audio))),
-            AttemptAsync(() => CallsAsync(c => c.StartAsync(other.Conversation.Id, caller.Id, CallKind.Video))));
+        var results = await Task.WhenAll(AttemptAsync(() => CallsAsync(c => c.StartAsync(conversation, caller.Id, CallKind.Audio, Socket(caller)))),
+            AttemptAsync(() => CallsAsync(c => c.StartAsync(other.Conversation.Id, caller.Id, CallKind.Video, Socket(caller)))));
         Assert.Single(results, code => code == 200);
         Assert.Single(results, code => code == 409);
         var activeId = await app.WithDbAsync(db => db.CallParticipants.Where(p => p.UserId == caller.Id && p.CallSession.Status == CallSessionStatus.Ringing)
@@ -141,11 +141,16 @@ public sealed class CallSqlRegressionTests(SqlAppFixture app)
         Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync($"/api/calls/history?conversationId={conversation}")).StatusCode);
     }
 
+    private static string Socket(TestAccount account) => "call-sql-" + account.Id;
+
     private async Task<(TestAccount Caller, TestAccount Callee, int Conversation)> PairAsync()
     {
         var caller = await app.CreateUserAsync();
         var callee = await app.CreateUserAsync();
         var result = await ChatAsync(c => c.GetOrCreatePrivateConversationAsync(caller.Id, callee.Id));
+        var tracker = app.Services.GetRequiredService<ICallSessionTracker>();
+        tracker.Connected(caller.Id, Socket(caller));
+        tracker.Connected(callee.Id, Socket(callee));
         return (caller, callee, result.Conversation.Id);
     }
 

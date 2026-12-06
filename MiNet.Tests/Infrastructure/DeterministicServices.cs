@@ -37,3 +37,18 @@ internal sealed class RecordingPushService : IPushNotificationService
         return Task.CompletedTask;
     }
 }
+
+internal sealed class RecordingAccountEmailSender : IAccountEmailSender
+{
+    public bool IsConfigured { get; set; } = true;
+    public ConcurrentQueue<AccountEmailMessage> Messages { get; } = new();
+
+    public Task SendAsync(AccountEmailMessage message, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!IsConfigured)
+            throw new InvalidOperationException("Account email delivery is not configured.");
+        Messages.Enqueue(message);
+        return Task.CompletedTask;
+    }
+}

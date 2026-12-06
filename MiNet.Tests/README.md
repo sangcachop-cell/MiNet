@@ -5,7 +5,7 @@ These xUnit tests exercise the real ASP.NET Core application and its SQL Server 
 ## Windows prerequisites
 
 - Windows with SQL Server Express LocalDB installed, including the `(localdb)\MSSQLLocalDB` instance. The Visual Studio Installer's SQL Server Express LocalDB component or the SQL Server Express LocalDB installer can provide it.
-- A .NET SDK capable of building the solution's `net9.0` projects, and the .NET 9 / ASP.NET Core 9 runtime needed by the test host.
+- A .NET SDK capable of building the solution's `net10.0` projects, and the .NET 10 LTS / ASP.NET Core 10 runtime needed by the test host.
 - NuGet access for the first restore, or an already populated package cache.
 - Run as a Windows account that can connect to its LocalDB instance with integrated security and create/drop a disposable test database. No SQL login or production credentials are needed.
 - Keep the complete migration chain in `MiNet.Data/Migrations`: the 28-migration baseline, `20261205070922_Add_P1_Chat_And_User_CreatedAt`, `20261205121718_Add_P2_Call_Sessions`, and `20261205181313_Add_DeviceTokenRegistrationSequence` (31 migrations at this checkpoint). Preserve historical migrations. Startup applies migrations; the fixture neither scaffolds another migration nor substitutes `EnsureCreated`. A fresh-database run does not, by itself, prove an upgrade of a pre-existing production database.

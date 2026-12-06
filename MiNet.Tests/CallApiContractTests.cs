@@ -150,14 +150,14 @@ public sealed class CallApiContractTests : IDisposable
             return Task.FromResult(new CallHistoryPageApiDto { Skip = skip, Take = take });
         }
         public Task<CallSessionApiDto?> GetAsync(int callId, int userId) => Task.FromResult<CallSessionApiDto?>(null);
-        public Task<CallSessionApiDto> StartAsync(int conversationId, int callerId, CallKind kind, string? connectionId = null) => throw new NotSupportedException();
-        public Task<CallSessionApiDto> AcceptAsync(int callId, int userId, string? connectionId = null) => throw new NotSupportedException();
+        public Task<CallSessionApiDto> StartAsync(int conversationId, int callerId, CallKind kind, string connectionId) => throw new NotSupportedException();
+        public Task<CallSessionApiDto> AcceptAsync(int callId, int userId, string connectionId) => throw new NotSupportedException();
         public Task<CallSessionApiDto> DeclineAsync(int callId, int userId) => throw new NotSupportedException();
         public Task<CallSessionApiDto> CancelAsync(int callId, int userId) => throw new NotSupportedException();
         public Task<CallSessionApiDto> EndAsync(int callId, int userId) => throw new NotSupportedException();
-        public Task<CallSessionApiDto> MarkConnectedAsync(int callId, int userId, string? connectionId = null) => throw new NotSupportedException();
-        public Task<CallSessionApiDto> ResumeAsync(int callId, int userId, string? connectionId = null) => throw new NotSupportedException();
-        public Task RelaySignalAsync(int callId, int userId, string signalType, string payload, string? connectionId = null) => throw new NotSupportedException();
+        public Task<CallSessionApiDto> MarkConnectedAsync(int callId, int userId, string connectionId) => throw new NotSupportedException();
+        public Task<CallSessionApiDto> ResumeAsync(int callId, int userId, string connectionId) => throw new NotSupportedException();
+        public Task RelaySignalAsync(int callId, int userId, string signalType, string payload, string connectionId) => throw new NotSupportedException();
         public Task HeartbeatAsync(int callId, int userId, string connectionId) => throw new NotSupportedException();
         public Task SweepExpiredAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }

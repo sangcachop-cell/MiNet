@@ -11,6 +11,8 @@ abstract class TokenStorage {
   Future<int> nextDeviceRegistrationSequence();
   Future<String?> readBaseUrl();
   Future<void> saveBaseUrl(String url);
+  Future<String?> readThemeMode();
+  Future<void> saveThemeMode(String? mode);
   Future<void> savePendingPkce({
     required String verifier,
     required String state,
@@ -24,6 +26,7 @@ class SecureTokenStorage implements TokenStorage {
   static const _accessKey = 'minet_access_token';
   static const _refreshKey = 'minet_refresh_token';
   static const _baseUrlKey = 'minet_api_base_url';
+  static const _themeModeKey = 'minet_theme_mode';
   static const _pendingPkceKey = 'minet_pending_pkce';
   static const _deviceRegistrationSequenceKey = 'minet_device_registration_sequence';
 
@@ -80,6 +83,14 @@ class SecureTokenStorage implements TokenStorage {
   Future<void> saveBaseUrl(String url) => _storage.write(key: _baseUrlKey, value: url);
 
   @override
+  Future<String?> readThemeMode() => _storage.read(key: _themeModeKey);
+
+  @override
+  Future<void> saveThemeMode(String? mode) => mode == null
+      ? _storage.delete(key: _themeModeKey)
+      : _storage.write(key: _themeModeKey, value: mode);
+
+  @override
   Future<void> savePendingPkce({
     required String verifier,
     required String state,
@@ -128,6 +139,7 @@ class MemoryTokenStorage implements TokenStorage {
   String? _access;
   String? _refresh;
   String? _baseUrl;
+  String? _themeMode;
   int _deviceRegistrationSequence = 0;
   ({String verifier, String state, DateTime expiresAt})? _pendingPkce;
 
@@ -163,6 +175,14 @@ class MemoryTokenStorage implements TokenStorage {
   @override
   Future<void> saveBaseUrl(String url) async {
     _baseUrl = url;
+  }
+
+  @override
+  Future<String?> readThemeMode() async => _themeMode;
+
+  @override
+  Future<void> saveThemeMode(String? mode) async {
+    _themeMode = mode;
   }
 
   @override

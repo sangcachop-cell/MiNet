@@ -81,7 +81,8 @@ namespace MiNet.Controllers.Api
                     trimmedToken,
                     normalizedPlatform,
                     request.DeviceName,
-                    request.RegistrationSequence);
+                    request.RegistrationSequence,
+                    GetSecurityStampHash());
 
                 return Ok(MapToDto(saved));
             }
@@ -116,7 +117,7 @@ namespace MiNet.Controllers.Api
             try
             {
                 var removed = await _deviceTokensService.UnregisterAsync(
-                    userId.Value, trimmedToken, request.RegistrationSequence);
+                    userId.Value, trimmedToken, request.RegistrationSequence, GetSecurityStampHash());
                 if (!removed)
                 {
                     return ApiProblem(
@@ -142,7 +143,7 @@ namespace MiNet.Controllers.Api
 
             try
             {
-                if (!await _deviceTokensService.UnregisterByIdAsync(userId.Value, id))
+                if (!await _deviceTokensService.UnregisterByIdAsync(userId.Value, id, GetSecurityStampHash()))
                     return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Device token was not found.");
 
                 return NoContent();

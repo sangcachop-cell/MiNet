@@ -104,20 +104,56 @@ namespace MiNet.Data.Services
                 ImageFileType.CoverImage => "images/covers",
                 _ => throw new ArgumentException("Invalid image type.")
             };
+            return DeleteValidatedAssetAsync(path, folder, AllowedImageExtensions, "Invalid uploaded image path.");
+        }
+
+        public Task DeleteUploadedFileAsync(string path, string subFolder)
+        {
+            var normalizedFolder = NormalizeSubFolder(subFolder);
+            return DeleteValidatedAssetAsync(path, normalizedFolder, AllowedAttachmentExtensions, "Invalid uploaded file path.");
+        }
+
+        private Task DeleteValidatedAssetAsync(
+            string path,
+            string folder,
+            HashSet<string> allowedExtensions,
+            string errorMessage)
+        {
             var normalized = (path ?? string.Empty).Replace('\\', '/').TrimStart('/');
             var filename = Path.GetFileName(normalized);
             if (!normalized.Equals($"{folder}/{filename}", StringComparison.Ordinal) ||
                 !Guid.TryParseExact(Path.GetFileNameWithoutExtension(filename), "D", out _) ||
-                !AllowedImageExtensions.Contains(Path.GetExtension(filename)))
-                throw new ArgumentException("Invalid uploaded image path.");
+                !allowedExtensions.Contains(Path.GetExtension(filename)))
+                throw new ArgumentException(errorMessage);
 
             var directory = Path.GetFullPath(Path.Combine(_webRootPath, folder));
             var target = Path.GetFullPath(Path.Combine(directory, filename));
             if (!target.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException("Invalid uploaded image path.");
+                throw new ArgumentException(errorMessage);
             if (File.Exists(target))
                 File.Delete(target);
             return Task.CompletedTask;
+        }
+
+        private static string NormalizeSubFolder(string subFolder)
+        {
+            if (string.IsNullOrWhiteSpace(subFolder))
+                throw new ArgumentException("Invalid upload folder.");
+
+            var normalizedSubFolder = subFolder.Trim();
+            if (Path.IsPathRooted(normalizedSubFolder) ||
+                normalizedSubFolder.StartsWith('/') ||
+                normalizedSubFolder.StartsWith('\\') ||
+                normalizedSubFolder.Contains('\\'))
+            {
+                throw new ArgumentException("Invalid upload folder.");
+            }
+
+            var segments = normalizedSubFolder.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (segments.Length == 0 || segments.Any(segment => segment == "." || segment == ".."))
+                throw new ArgumentException("Invalid upload folder.");
+
+            return string.Join('/', segments);
         }
 
         private static void Validate(IFormFile file, HashSet<string> allowedExtensions, string errorMessage)

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/theme_controller.dart';
 import '../providers/auth_provider.dart';
 
 enum _AuthMode { signIn, register }
@@ -162,6 +163,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final themeController = ThemeModeController.maybeOf(context, listen: true);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final textTheme = theme.textTheme;
@@ -180,6 +182,12 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
+                  if (themeController != null)
+                    IconButton(
+                      onPressed: themeController.cycle,
+                      tooltip: 'Theme: ${themeController.label}',
+                      icon: Icon(themeController.icon, size: 20),
+                    ),
                   IconButton(
                     onPressed: auth.isBusy ? null : _openServerUrlDialog,
                     tooltip: 'Server settings',
@@ -357,6 +365,10 @@ class _LoginScreenState extends State<LoginScreen> {
                                   onFieldSubmitted: (_) => _submit(),
                                   decoration: InputDecoration(
                                     labelText: 'Password',
+                                    helperText: isRegister
+                                        ? 'At least 4 chars in local dev; 12+ chars with upper, lower, digit, and symbol in production.'
+                                        : null,
+                                    helperMaxLines: 2,
                                     prefixIcon: const Icon(
                                       Icons.lock_outlined,
                                       size: 18,

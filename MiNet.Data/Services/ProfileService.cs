@@ -19,17 +19,19 @@ namespace MiNet.Data.Services
         private readonly IUsersService _usersService;
         private readonly IFilesService _filesService;
         private readonly IGitHubService _gitHubService;
+        private readonly IAccountConnectionRegistry _connectionRegistry;
         private readonly ILogger<ProfileService> _logger;
 
         public ProfileService(AppDbContext context, UserManager<User> userManager,
             IUsersService usersService, IFilesService filesService, IGitHubService gitHubService,
-            ILogger<ProfileService> logger)
+            IAccountConnectionRegistry connectionRegistry, ILogger<ProfileService> logger)
         {
             _context = context;
             _userManager = userManager;
             _usersService = usersService;
             _filesService = filesService;
             _gitHubService = gitHubService;
+            _connectionRegistry = connectionRegistry;
             _logger = logger;
         }
 
@@ -151,9 +153,9 @@ namespace MiNet.Data.Services
             return await GetOwnProfileAsync(userId);
         }
 
-        public async Task<UserProfileApiDto> UpdateAvatarAsync(int userId, IFormFile image)
+        public async Task<UserProfileApiDto> UpdateAvatarAsync(int userId, IFormFile image, string? authenticatedStampHash = null)
         {
-            var user = await GetActiveUserAsync(userId);
+            await GetActiveUserAsync(userId, authenticatedStampHash);
             if (image == null || image.Length == 0)
                 throw new ProfileServiceException(400, "Select a profile image to upload.");
             if (image.Length > 10 * 1024 * 1024)
@@ -171,10 +173,14 @@ namespace MiNet.Data.Services
             if (string.IsNullOrWhiteSpace(path))
                 throw new ProfileServiceException(400, "The profile image could not be uploaded.");
 
-            user.ProfilePictureUrl = path;
             try
             {
+                await using var scope = await AccountSecurityTransaction.BeginOrJoinAccountLockAsync(_context, userId);
+                var user = await AccountSecurityTransaction.ReloadLockedUserAsync(_context, userId);
+                ValidateLockedActiveUser(user, authenticatedStampHash);
+                user!.ProfilePictureUrl = path;
                 EnsureSucceeded(await _userManager.UpdateAsync(user));
+                await scope.CommitIfOwnedAsync();
             }
             catch
             {
@@ -191,29 +197,42 @@ namespace MiNet.Data.Services
             return await GetOwnProfileAsync(userId);
         }
 
-        public async Task ChangePasswordAsync(int userId, ChangePasswordRequestDto request)
+        public async Task ChangePasswordAsync(int userId, string authenticatedStampHash, ChangePasswordRequestDto request)
         {
+            if (string.IsNullOrWhiteSpace(authenticatedStampHash))
+                throw new ProfileServiceException(401, "Session proof is required.");
             if (string.IsNullOrEmpty(request.CurrentPassword) || request.CurrentPassword.Length > 256 ||
                 string.IsNullOrEmpty(request.NewPassword) || request.NewPassword.Length > 256)
                 throw new ProfileServiceException(400, "Current and new passwords are required and cannot exceed 256 characters.");
             if (request.NewPassword != request.ConfirmPassword)
                 throw new ProfileServiceException(400, "The passwords do not match.");
 
-            await using var tx = await _context.Database.BeginTransactionAsync();
-            await ParityQueries.LockAsync(_context, $"minet:profile:{userId}");
-            var user = await GetActiveUserAsync(userId);
-            if (!await _userManager.HasPasswordAsync(user))
-                throw new ProfileServiceException(400, "This account uses external sign-in and does not have a password to change.");
-            EnsureSucceeded(await _userManager.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword));
-            var now = DateTime.Now;
-            await _context.RefreshTokens.Where(t => t.UserId == userId && t.RevokedAt == null)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(t => t.RevokedAt, now));
-            await tx.CommitAsync();
+            await using (var scope = await AccountSecurityTransaction.BeginOrJoinAccountLockAsync(_context, userId))
+            {
+                var user = await AccountSecurityTransaction.ReloadLockedUserAsync(_context, userId);
+                ValidateLockedActiveUser(user, authenticatedStampHash);
+                if (!await _userManager.HasPasswordAsync(user!))
+                    throw new ProfileServiceException(400, "This account uses external sign-in and does not have a password to change.");
+
+                var previousStamp = user!.SecurityStamp;
+                EnsureSucceeded(await _userManager.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword));
+                if (string.Equals(previousStamp, user.SecurityStamp, StringComparison.Ordinal))
+                    EnsureSucceeded(await _userManager.UpdateSecurityStampAsync(user));
+
+                var now = DateTime.Now;
+                await _context.RefreshTokens.Where(t => t.UserId == userId && t.RevokedAt == null)
+                    .ExecuteUpdateAsync(setters => setters.SetProperty(t => t.RevokedAt, now));
+                await _context.UserTokens.Where(t => t.UserId == userId && t.LoginProvider == "MiNet.Account")
+                    .ExecuteDeleteAsync();
+                await scope.CommitIfOwnedAsync();
+            }
+
+            _connectionRegistry.AbortUserConnections(userId);
         }
 
-        public async Task<UserProfileApiDto> SyncGitHubProfileAsync(int userId, string login)
+        public async Task<UserProfileApiDto> SyncGitHubProfileAsync(int userId, string login, string? authenticatedStampHash = null)
         {
-            await GetActiveUserAsync(userId);
+            await GetActiveUserAsync(userId, authenticatedStampHash);
             login = (login ?? string.Empty).Trim().TrimStart('@');
             if (!Regex.IsMatch(login, @"\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\z"))
                 throw new ProfileServiceException(400, "Enter a valid GitHub username of up to 39 characters.");
@@ -222,25 +241,42 @@ namespace MiNet.Data.Services
                 throw new ProfileServiceException(503, result.Error);
 
             // Public repository metadata never establishes or changes an external sign-in identity.
-            await _usersService.UpdateGitHubProfileAsync(userId, result.Login ?? login, null, result.Languages);
+            if (!await _usersService.UpdateGitHubProfileAsync(userId, result.Login ?? login, null, result.Languages, authenticatedStampHash))
+                throw new ProfileServiceException(401, "Session is no longer active.");
             return await GetOwnProfileAsync(userId);
         }
 
-        public async Task<UserProfileApiDto> RemoveGitHubProfileAsync(int userId)
+        public async Task<UserProfileApiDto> RemoveGitHubProfileAsync(int userId, string? authenticatedStampHash = null)
         {
-            await GetActiveUserAsync(userId);
-            await _usersService.UnlinkGitHubAsync(userId);
+            await GetActiveUserAsync(userId, authenticatedStampHash);
+            if (!await _usersService.UnlinkGitHubAsync(userId, authenticatedStampHash))
+                throw new ProfileServiceException(401, "Session is no longer active.");
             return await GetOwnProfileAsync(userId);
         }
 
-        private async Task<User> GetActiveUserAsync(int userId)
+        private async Task<User> GetActiveUserAsync(int userId, string? expectedStampHash = null)
         {
             var user = await _userManager.FindByIdAsync(userId.ToString());
             if (user == null || user.IsDeleted)
                 throw new ProfileServiceException(401, "User account was not found.");
             if (await _userManager.IsLockedOutAsync(user))
                 throw new ProfileServiceException(403, "Your account is currently locked.");
+            if (!string.IsNullOrEmpty(expectedStampHash) &&
+                !SecurityStampFingerprint.Matches(user.Id, user.SecurityStamp, expectedStampHash))
+                throw new ProfileServiceException(401, "Your session has expired or been revoked.");
             return user;
+        }
+
+        private void ValidateLockedActiveUser(User? user, string? expectedStampHash)
+        {
+            if (user == null || user.IsDeleted)
+                throw new ProfileServiceException(401, "User account was not found.");
+            var now = DateTimeOffset.UtcNow;
+            if (user.LockoutEnabled && user.LockoutEnd.HasValue && user.LockoutEnd > now)
+                throw new ProfileServiceException(403, "Your account is currently locked.");
+            if (!string.IsNullOrEmpty(expectedStampHash) &&
+                !SecurityStampFingerprint.Matches(user.Id, user.SecurityStamp, expectedStampHash))
+                throw new ProfileServiceException(401, "Your session has expired or been revoked.");
         }
 
         private static void EnsureSucceeded(IdentityResult result)

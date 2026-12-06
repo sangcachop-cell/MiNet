@@ -30,10 +30,24 @@ namespace MiNet.Data.Services
             _options = options.Value;
         }
 
-        public async Task<AuthResponseDto> IssueTokensAsync(User user, IList<string> roles)
+        public async Task<AuthResponseDto?> IssueTokensAsync(int userId, string authenticatedStampHash)
         {
             ValidateOptions();
+            if (userId <= 0 || string.IsNullOrWhiteSpace(authenticatedStampHash))
+                return null;
 
+            await using var scope = await AccountSecurityTransaction.BeginOrJoinAccountLockAsync(_context, userId);
+            var user = await AccountSecurityTransaction.ReloadLockedUserAsync(_context, userId);
+            if (user == null || user.IsDeleted || string.IsNullOrWhiteSpace(user.SecurityStamp))
+                return null;
+
+            if (await _userManager.IsLockedOutAsync(user))
+                return null;
+
+            if (!SecurityStampFingerprint.Matches(user.Id, user.SecurityStamp, authenticatedStampHash))
+                return null;
+
+            var roles = await _userManager.GetRolesAsync(user);
             var now = DateTime.Now;
             var (accessToken, expiresAt, expiresInSeconds) = GenerateAccessToken(user, roles, now);
             var (rawRefreshToken, refreshTokenHash) = GenerateRefreshToken();
@@ -48,6 +62,7 @@ namespace MiNet.Data.Services
 
             await _context.RefreshTokens.AddAsync(entity);
             await _context.SaveChangesAsync();
+            await scope.CommitIfOwnedAsync();
 
             return BuildAuthResponse(user, roles, accessToken, rawRefreshToken, expiresInSeconds, expiresAt);
         }
@@ -60,37 +75,45 @@ namespace MiNet.Data.Services
                 return null;
 
             var incomingHash = HashToken(refreshToken.Trim());
+            var ownerId = await _context.RefreshTokens
+                .AsNoTracking()
+                .Where(rt => rt.TokenHash == incomingHash)
+                .Select(rt => (int?)rt.UserId)
+                .SingleOrDefaultAsync();
+
+            if (!ownerId.HasValue)
+                return null;
+
+            await using var scope = await AccountSecurityTransaction.BeginOrJoinAccountLockAsync(_context, ownerId.Value);
+            var user = await AccountSecurityTransaction.ReloadLockedUserAsync(_context, ownerId.Value);
             var stored = await _context.RefreshTokens
                 .AsNoTracking()
-                .Include(rt => rt.User)
                 .FirstOrDefaultAsync(rt => rt.TokenHash == incomingHash);
 
-            if (stored == null)
+            if (stored == null || user == null)
                 return null;
 
             var now = DateTime.Now;
 
-            // Reuse detection: if an already-rotated token is replayed, revoke all active sessions for this user
+            // Reuse detection: if an already-rotated token is replayed, revoke all active sessions for this user.
             if (stored.IsRevoked && !string.IsNullOrEmpty(stored.ReplacedByTokenHash))
             {
                 await _context.RefreshTokens
                     .Where(rt => rt.UserId == stored.UserId && rt.RevokedAt == null)
                     .ExecuteUpdateAsync(setters => setters.SetProperty(rt => rt.RevokedAt, now));
+                await scope.CommitIfOwnedAsync();
                 return null;
             }
 
-            if (!stored.IsActive || stored.User == null || stored.User.IsDeleted)
+            if (!stored.IsActive || user.IsDeleted || string.IsNullOrWhiteSpace(user.SecurityStamp))
                 return null;
 
-            if (await _userManager.IsLockedOutAsync(stored.User))
+            if (await _userManager.IsLockedOutAsync(user))
                 return null;
 
-            var roles = await _userManager.GetRolesAsync(stored.User);
-            var (accessToken, expiresAt, expiresInSeconds) = GenerateAccessToken(stored.User, roles, now);
+            var roles = await _userManager.GetRolesAsync(user);
+            var (accessToken, expiresAt, expiresInSeconds) = GenerateAccessToken(user, roles, now);
             var (rawRefreshToken, newHash) = GenerateRefreshToken();
-
-            // Atomic conditional rotation inside a transaction prevents parallel duplicate token chains
-            await using var tx = await _context.Database.BeginTransactionAsync();
 
             var affected = await _context.RefreshTokens
                 .Where(rt => rt.Id == stored.Id && rt.RevokedAt == null && rt.ExpiresAt > now)
@@ -99,10 +122,7 @@ namespace MiNet.Data.Services
                     .SetProperty(rt => rt.ReplacedByTokenHash, newHash));
 
             if (affected != 1)
-            {
-                await tx.RollbackAsync();
                 return null;
-            }
 
             var replacement = new RefreshToken
             {
@@ -114,9 +134,9 @@ namespace MiNet.Data.Services
 
             await _context.RefreshTokens.AddAsync(replacement);
             await _context.SaveChangesAsync();
-            await tx.CommitAsync();
+            await scope.CommitIfOwnedAsync();
 
-            return BuildAuthResponse(stored.User, roles, accessToken, rawRefreshToken, expiresInSeconds, expiresAt);
+            return BuildAuthResponse(user, roles, accessToken, rawRefreshToken, expiresInSeconds, expiresAt);
         }
 
         public async Task<bool> RevokeRefreshTokenAsync(string refreshToken, int? expectedUserId = null)
@@ -125,8 +145,22 @@ namespace MiNet.Data.Services
                 return false;
 
             var hash = HashToken(refreshToken.Trim());
+            var ownerId = await _context.RefreshTokens
+                .AsNoTracking()
+                .Where(rt => rt.TokenHash == hash)
+                .Select(rt => (int?)rt.UserId)
+                .SingleOrDefaultAsync();
+
+            if (!ownerId.HasValue)
+                return false;
+
+            if (expectedUserId.HasValue && ownerId.Value != expectedUserId.Value)
+                return false;
+
+            await using var scope = await AccountSecurityTransaction.BeginOrJoinAccountLockAsync(_context, ownerId.Value);
             var stored = await _context.RefreshTokens
-                .FirstOrDefaultAsync(rt => rt.TokenHash == hash);
+                .AsNoTracking()
+                .SingleOrDefaultAsync(rt => rt.TokenHash == hash);
 
             if (stored == null)
                 return false;
@@ -136,10 +170,13 @@ namespace MiNet.Data.Services
 
             if (!stored.IsRevoked)
             {
-                stored.RevokedAt = DateTime.Now;
-                await _context.SaveChangesAsync();
+                var now = DateTime.Now;
+                await _context.RefreshTokens
+                    .Where(rt => rt.Id == stored.Id && rt.RevokedAt == null)
+                    .ExecuteUpdateAsync(setters => setters.SetProperty(rt => rt.RevokedAt, now));
             }
 
+            await scope.CommitIfOwnedAsync();
             return true;
         }
 
@@ -165,6 +202,7 @@ namespace MiNet.Data.Services
         {
             var expiresAt = now.AddMinutes(_options.AccessTokenMinutes);
             var expiresInSeconds = (int)TimeSpan.FromMinutes(_options.AccessTokenMinutes).TotalSeconds;
+            var stampHash = SecurityStampFingerprint.Create(user.Id, user.SecurityStamp!);
 
             var claims = new List<Claim>
             {
@@ -172,6 +210,7 @@ namespace MiNet.Data.Services
                 new(ClaimTypes.Name, user.Name ?? user.UserName ?? string.Empty),
                 new(ClaimTypes.Email, user.Email ?? string.Empty),
                 new(CustomClaim.FullName, user.Name ?? string.Empty),
+                new(CustomClaim.SecurityStampHash, stampHash),
                 new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
             };
 

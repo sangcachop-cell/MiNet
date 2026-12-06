@@ -93,16 +93,28 @@ public static class ApplicationSecurity
     private static bool IsCredentialRequest(HttpRequest request)
     {
         var path = request.Path.Value?.TrimEnd('/');
-        if (!HttpMethods.IsPost(request.Method) &&
-            !(HttpMethods.IsPut(request.Method) && string.Equals(path, "/api/me/password", StringComparison.OrdinalIgnoreCase)))
+        if (HttpMethods.IsPut(request.Method))
+            return string.Equals(path, "/api/me/password", StringComparison.OrdinalIgnoreCase);
+
+        if (HttpMethods.IsDelete(request.Method))
+            return path != null && CredentialDeletePaths.Contains(path);
+
+        if (!HttpMethods.IsPost(request.Method))
             return false;
+
         // Use the selected MVC action so conventional route values keep the same policy.
         var action = request.HttpContext.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>();
-        if (HttpMethods.IsPost(request.Method) &&
-            string.Equals(action?.ControllerName, "Authentication", StringComparison.OrdinalIgnoreCase) &&
+        if (string.Equals(action?.ControllerName, "Authentication", StringComparison.OrdinalIgnoreCase) &&
             CredentialActions.Contains(action!.ActionName))
             return true;
-        return path != null && CredentialPaths.Contains(path);
+
+        if (path == null)
+            return false;
+
+        return CredentialPaths.Contains(path) ||
+               (path.StartsWith("/api/me/reauthenticate/github/", StringComparison.OrdinalIgnoreCase) &&
+                (path.EndsWith("/start", StringComparison.OrdinalIgnoreCase) ||
+                 path.EndsWith("/complete", StringComparison.OrdinalIgnoreCase)));
     }
 
     private static readonly HashSet<string> CredentialActions = new(StringComparer.OrdinalIgnoreCase)
@@ -113,8 +125,16 @@ public static class ApplicationSecurity
     private static readonly HashSet<string> CredentialPaths = new(StringComparer.OrdinalIgnoreCase)
     {
         "/api/auth/login", "/api/auth/register", "/api/auth/refresh", "/api/auth/github/exchange",
-        "/Authentication/Login", "/Authentication/Register", "/Authentication/UpdatePassword",
-        "/api/me/password"
+        "/api/auth/logout-all", "/api/auth/forgot-password", "/api/auth/reset-password",
+        "/api/auth/email/confirmation", "/api/auth/confirm-email",
+        "/api/me/password/set/request", "/api/me/password/set",
+        "/api/me/login-methods/github/start", "/api/me/login-methods/github/complete",
+        "/Authentication/Login", "/Authentication/Register", "/Authentication/UpdatePassword"
+    };
+
+    private static readonly HashSet<string> CredentialDeletePaths = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "/api/me", "/api/me/login-methods/github"
     };
 
     public static void UseApplicationSecurity(this WebApplication app)
@@ -128,6 +148,20 @@ public static class ApplicationSecurity
                 context.Response.Headers["X-Frame-Options"] = "SAMEORIGIN";
                 context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
                 context.Response.Headers["Permissions-Policy"] = "camera=(self), microphone=(self), geolocation=()";
+                if (!context.Response.Headers.ContainsKey("Content-Security-Policy"))
+                {
+                    context.Response.Headers["Content-Security-Policy"] =
+                        "default-src 'self'; " +
+                        "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://unpkg.com; " +
+                        "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; " +
+                        "img-src 'self' data: blob: https:; " +
+                        "font-src 'self' data:; " +
+                        "connect-src 'self' ws: wss: https://cdnjs.cloudflare.com https://unpkg.com; " +
+                        "media-src 'self' blob:; " +
+                        "object-src 'none'; " +
+                        "base-uri 'self'; " +
+                        "frame-ancestors 'self'";
+                }
                 return Task.CompletedTask;
             });
             await next();

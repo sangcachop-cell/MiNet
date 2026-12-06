@@ -126,7 +126,7 @@ public class ProfileContractTests(SqlAppFixture app)
     }
 
     [Fact]
-    public async Task PasswordChangeChecksCurrentPasswordRevokesRefreshButKeepsCurrentAccessUntilExpiry()
+    public async Task PasswordChangeChecksCurrentPasswordRevokesRefreshAndInvalidatesAccessTokens()
     {
         var user = await app.CreateUserAsync();
         var auth = await app.LoginAsync(user);
@@ -147,7 +147,7 @@ public class ProfileContractTests(SqlAppFixture app)
         using var refresh = await client.PostAsJsonAsync("/api/auth/refresh", new { auth.RefreshToken });
         await ContractAssertions.ProblemAsync(refresh, HttpStatusCode.Unauthorized);
         using var me = await client.GetAsync("/api/me");
-        await ContractAssertions.StatusAsync(me, HttpStatusCode.OK);
+        await ContractAssertions.ProblemAsync(me, HttpStatusCode.Unauthorized);
         using var oldLogin = await client.PostAsJsonAsync("/api/auth/login", new { user.Email, user.Password });
         await ContractAssertions.ProblemAsync(oldLogin, HttpStatusCode.Unauthorized);
     }

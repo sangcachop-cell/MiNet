@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: 10.0.x
       - name: Start isolated LocalDB instance
         shell: pwsh
         run: |
@@ -76,7 +76,14 @@ jobs:
         run: dart analyze
       - run: flutter test
       - name: Build Web release
-        run: flutter build web --release --no-tree-shake-icons
+        env:
+          MINET_API_URL: ${{ vars.MINET_API_URL }}
+        run: |
+          if [ -n "$MINET_API_URL" ]; then
+            flutter build web --release --no-tree-shake-icons --dart-define=MINET_API_URL="$MINET_API_URL"
+          else
+            flutter build web --release --no-tree-shake-icons
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: flutter-web

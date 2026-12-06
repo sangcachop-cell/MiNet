@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using MiNet.Data.Dtos;
 using MiNet.Data.Dtos.Api;
-using MiNet.Data.Helpers.Constants;
+using MiNet.Data.Helpers;
 using MiNet.Data.Helpers.Options;
 using MiNet.Data.Models;
 using MiNet.Data.Services;
@@ -22,13 +22,12 @@ namespace MiNet.Controllers.Api
         private const string MobileRedirectUriKey = "mobile_redirect_uri";
         private const string MobileCodeChallengeKey = "mobile_code_challenge";
         private const string MobileStateKey = "mobile_state";
+        private const string IntentIdKey = "mobile_oauth_intent_id";
+        private const string PurposeKey = "mobile_oauth_purpose";
         private const string LoginProviderKey = "LoginProvider";
+        private const string XsrfIdKey = "XsrfId";
         private const string GitHubVerifiedEmailClaimType = "urn:github:verified_email";
         private const string DefaultRedirectUri = "minet://auth/callback";
-
-        private static readonly Regex CodeChallengeRegex = new(
-            @"\A[A-Za-z0-9\-_]{43,128}\z",
-            RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         private static readonly Regex StateRegex = new(
             @"\A[A-Za-z0-9._\-~]{1,256}\z",
@@ -47,6 +46,8 @@ namespace MiNet.Controllers.Api
         private readonly IGitHubService _gitHubService;
         private readonly IJwtTokenService _jwtTokenService;
         private readonly IMobileOAuthCodeStore _codeStore;
+        private readonly IAccountOAuthService _accountOAuthService;
+        private readonly IAccountOAuthIntentStore _intentStore;
         private readonly MobileAuthOptions _mobileAuthOptions;
         private readonly ILogger<MobileOAuthApiController> _logger;
 
@@ -57,6 +58,8 @@ namespace MiNet.Controllers.Api
             IGitHubService gitHubService,
             IJwtTokenService jwtTokenService,
             IMobileOAuthCodeStore codeStore,
+            IAccountOAuthService accountOAuthService,
+            IAccountOAuthIntentStore intentStore,
             IOptions<MobileAuthOptions> mobileAuthOptions,
             ILogger<MobileOAuthApiController> logger)
         {
@@ -66,6 +69,8 @@ namespace MiNet.Controllers.Api
             _gitHubService = gitHubService;
             _jwtTokenService = jwtTokenService;
             _codeStore = codeStore;
+            _accountOAuthService = accountOAuthService;
+            _intentStore = intentStore;
             _mobileAuthOptions = mobileAuthOptions.Value;
             _logger = logger;
         }
@@ -94,12 +99,12 @@ namespace MiNet.Controllers.Api
                     "codeChallengeMethod must be S256.");
             }
 
-            if (string.IsNullOrEmpty(codeChallenge) || !CodeChallengeRegex.IsMatch(codeChallenge))
+            if (string.IsNullOrEmpty(codeChallenge) || !MobileOAuthCodeStore.IsValidS256Challenge(codeChallenge))
             {
                 return ApiProblem(
                     StatusCodes.Status400BadRequest,
                     "Invalid Code Challenge",
-                    "codeChallenge must be a 43 to 128 character base64url string.");
+                    "codeChallenge must be a 43 character S256 base64url string.");
             }
 
             if (!string.IsNullOrEmpty(state) && (state.Length > 256 || !StateRegex.IsMatch(state)))
@@ -121,6 +126,107 @@ namespace MiNet.Controllers.Api
             }
 
             return Challenge(properties, GitHubProvider);
+        }
+
+        [HttpGet("link/start")]
+        [AllowAnonymous]
+        public IActionResult LinkStart([FromQuery] string? intent = null)
+        {
+            if (string.IsNullOrWhiteSpace(intent) ||
+                !_intentStore.TryAdvanceToProviderReturned(intent, out var resolved) ||
+                resolved == null)
+            {
+                return ApiProblem(
+                    StatusCodes.Status400BadRequest,
+                    "Invalid Intent",
+                    "The GitHub verification session is invalid or has expired.");
+            }
+
+            var callbackUrl = Url.Action(nameof(LinkCallback), "MobileOAuthApi") ?? "/api/auth/github/link/callback";
+            var properties = _signInManager.ConfigureExternalAuthenticationProperties(
+                GitHubProvider,
+                callbackUrl,
+                resolved.UserId.ToString(CultureInfo.InvariantCulture));
+            properties.Items[IntentIdKey] = resolved.IntentId;
+            properties.Items[PurposeKey] = resolved.Purpose;
+            properties.Items[MobileRedirectUriKey] = resolved.RedirectUri;
+            properties.Items[MobileCodeChallengeKey] = resolved.CodeChallenge;
+            properties.Items[MobileStateKey] = resolved.State;
+
+            return Challenge(properties, GitHubProvider);
+        }
+
+        [HttpGet("link/callback")]
+        [AllowAnonymous]
+        public async Task<IActionResult> LinkCallback()
+        {
+            try
+            {
+                var authResult = await HttpContext.AuthenticateAsync(IdentityConstants.ExternalScheme);
+                string? intentId = null;
+                authResult?.Properties?.Items?.TryGetValue(IntentIdKey, out intentId);
+                string? rawRedirect = null;
+                authResult?.Properties?.Items?.TryGetValue(MobileRedirectUriKey, out rawRedirect);
+                string? rawState = null;
+                authResult?.Properties?.Items?.TryGetValue(MobileStateKey, out rawState);
+                var validatedState = !string.IsNullOrEmpty(rawState) && rawState.Length <= 256 && StateRegex.IsMatch(rawState)
+                    ? rawState
+                    : null;
+
+                if (string.IsNullOrWhiteSpace(rawRedirect) ||
+                    !TryResolveAllowedRedirectUri(rawRedirect, out var allowedRedirectUri, allowDefault: false))
+                {
+                    if (!string.IsNullOrEmpty(intentId)) _intentStore.Remove(intentId);
+                    return ApiProblem(
+                        StatusCodes.Status400BadRequest,
+                        "Invalid RedirectUri",
+                        "The OAuth callback is missing a valid redirectUri.");
+                }
+
+                string? purpose = null;
+                authResult?.Properties?.Items?.TryGetValue(PurposeKey, out purpose);
+                string? xsrfUserId = null;
+                authResult?.Properties?.Items?.TryGetValue(XsrfIdKey, out xsrfUserId);
+
+                if (authResult?.Succeeded != true ||
+                    authResult.Principal == null ||
+                    authResult.Properties?.Items == null ||
+                    !authResult.Properties.Items.TryGetValue(LoginProviderKey, out var loginProvider) ||
+                    !string.Equals(loginProvider, GitHubProvider, StringComparison.OrdinalIgnoreCase) ||
+                    string.IsNullOrWhiteSpace(intentId) ||
+                    string.IsNullOrWhiteSpace(purpose) ||
+                    !int.TryParse(xsrfUserId, NumberStyles.None, CultureInfo.InvariantCulture, out var expectedUserId) ||
+                    !_intentStore.TryComplete(intentId, expectedUserId, purpose, out var completedIntent) ||
+                    completedIntent == null)
+                {
+                    if (!string.IsNullOrEmpty(intentId)) _intentStore.Remove(intentId);
+                    return Redirect(BuildDeepLinkRedirect(allowedRedirectUri, "error", "github_auth_failed", validatedState));
+                }
+
+                var rawGitHubId = authResult.Principal.FindFirstValue(ClaimTypes.NameIdentifier)?.Trim();
+                if (!long.TryParse(rawGitHubId, NumberStyles.None, CultureInfo.InvariantCulture, out var githubId) || githubId <= 0)
+                {
+                    return Redirect(BuildDeepLinkRedirect(allowedRedirectUri, "error", "github_auth_failed", completedIntent.State));
+                }
+
+                var providerKey = githubId.ToString(CultureInfo.InvariantCulture);
+                var code = _codeStore.CreateCode(new MobileOAuthGrant(
+                    completedIntent.UserId,
+                    completedIntent.SecurityStampHash,
+                    GitHubProvider,
+                    providerKey,
+                    completedIntent.Purpose,
+                    completedIntent.RedirectUri,
+                    completedIntent.CodeChallenge,
+                    completedIntent.State,
+                    default));
+
+                return Redirect(BuildDeepLinkRedirect(completedIntent.RedirectUri, "code", code, completedIntent.State));
+            }
+            finally
+            {
+                await HttpContext.SignOutAsync(IdentityConstants.ExternalScheme);
+            }
         }
 
         [HttpGet("callback")]
@@ -151,7 +257,7 @@ namespace MiNet.Controllers.Api
 
                 string? codeChallenge = null;
                 authResult?.Properties?.Items?.TryGetValue(MobileCodeChallengeKey, out codeChallenge);
-                if (string.IsNullOrEmpty(codeChallenge) || !CodeChallengeRegex.IsMatch(codeChallenge))
+                if (string.IsNullOrEmpty(codeChallenge) || !MobileOAuthCodeStore.IsValidS256Challenge(codeChallenge))
                 {
                     return Redirect(BuildDeepLinkRedirect(allowedRedirectUri, "error", "invalid_request", validatedState));
                 }
@@ -177,7 +283,6 @@ namespace MiNet.Controllers.Api
                     return Redirect(BuildDeepLinkRedirect(allowedRedirectUri, "error", "github_auth_failed", validatedState));
                 }
 
-                // AspNet.Security.OAuth.GitHub maps JSON "login" -> ClaimTypes.Name and JSON "name" -> "urn:github:name"
                 var login = principal.FindFirstValue("urn:github:login")?.Trim();
                 if (string.IsNullOrWhiteSpace(login))
                     login = principal.FindFirstValue(ClaimTypes.Name)?.Trim();
@@ -189,104 +294,39 @@ namespace MiNet.Controllers.Api
 
                 var rawDisplayName = principal.FindFirstValue("urn:github:name")?.Trim();
                 var displayName = !string.IsNullOrWhiteSpace(rawDisplayName) ? rawDisplayName : login;
-
-                // Trust only the primary verified email fetched from GitHub /user/emails in OnCreatingTicket
                 var verifiedEmail = principal.FindFirstValue(GitHubVerifiedEmailClaimType)?.Trim();
                 var providerKey = githubId.ToString(CultureInfo.InvariantCulture);
 
-                // 1. Primary lookup via ASP.NET Core Identity UserLogins (immutable GitHub provider key)
-                var user = await _userManager.FindByLoginAsync(GitHubProvider, providerKey);
+                (int UserId, string StampHash)? resolved;
+                try
+                {
+                    resolved = await _accountOAuthService.ResolveOrCreateMobileSignInUserAsync(
+                        GitHubProvider, providerKey, login, displayName, verifiedEmail);
+                }
+                catch (AccountSecurityException ex)
+                {
+                    return Redirect(BuildDeepLinkRedirect(allowedRedirectUri, "error", ex.Message, validatedState));
+                }
 
+                if (resolved == null)
+                {
+                    return Redirect(BuildDeepLinkRedirect(allowedRedirectUri, "error", "github_auth_failed", validatedState));
+                }
+
+                var user = await _userManager.FindByIdAsync(resolved.Value.UserId.ToString(CultureInfo.InvariantCulture));
                 if (user != null)
-                {
-                    if (user.IsDeleted || await _userManager.IsLockedOutAsync(user))
-                    {
-                        return Redirect(BuildDeepLinkRedirect(allowedRedirectUri, "error", "account_unavailable", validatedState));
-                    }
-                }
-                else
-                {
-                    if (string.IsNullOrWhiteSpace(verifiedEmail))
-                    {
-                        return Redirect(BuildDeepLinkRedirect(allowedRedirectUri, "error", "verified_email_required", validatedState));
-                    }
+                    await TryLinkGitHubProfileBestEffortAsync(user, login, githubId, resolved.Value.StampHash);
 
-                    var existingByEmail = await _userManager.FindByEmailAsync(verifiedEmail);
-                    if (existingByEmail != null)
-                    {
-                        if (existingByEmail.IsDeleted || await _userManager.IsLockedOutAsync(existingByEmail))
-                        {
-                            return Redirect(BuildDeepLinkRedirect(allowedRedirectUri, "error", "account_unavailable", validatedState));
-                        }
-
-                        var isAdmin = await _userManager.IsInRoleAsync(existingByEmail, AppRoles.Admin);
-                        if (!existingByEmail.EmailConfirmed || isAdmin)
-                        {
-                            return Redirect(BuildDeepLinkRedirect(allowedRedirectUri, "error", "account_link_required", validatedState));
-                        }
-
-                        var existingLogins = await _userManager.GetLoginsAsync(existingByEmail);
-                        if (existingLogins.Any(l => string.Equals(l.LoginProvider, GitHubProvider, StringComparison.OrdinalIgnoreCase)))
-                        {
-                            return Redirect(BuildDeepLinkRedirect(allowedRedirectUri, "error", "account_link_required", validatedState));
-                        }
-
-                        var addLoginResult = await _userManager.AddLoginAsync(
-                            existingByEmail,
-                            new UserLoginInfo(GitHubProvider, providerKey, GitHubProvider));
-                        if (!addLoginResult.Succeeded)
-                        {
-                            return Redirect(BuildDeepLinkRedirect(allowedRedirectUri, "error", "account_link_required", validatedState));
-                        }
-
-                        user = existingByEmail;
-                    }
-                    else
-                    {
-                        var newUser = new User
-                        {
-                            Name = displayName,
-                            Email = verifiedEmail,
-                            UserName = verifiedEmail,
-                            EmailConfirmed = true
-                        };
-
-                        var createResult = await _userManager.CreateAsync(newUser);
-                        if (!createResult.Succeeded)
-                        {
-                            return Redirect(BuildDeepLinkRedirect(allowedRedirectUri, "error", "registration_failed", validatedState));
-                        }
-
-                        var roleResult = await _userManager.AddToRoleAsync(newUser, AppRoles.User);
-                        if (!roleResult.Succeeded)
-                        {
-                            await _userManager.DeleteAsync(newUser);
-                            return Redirect(BuildDeepLinkRedirect(allowedRedirectUri, "error", "registration_failed", validatedState));
-                        }
-
-                        var claimResult = await _userManager.AddClaimAsync(newUser, new Claim(CustomClaim.FullName, newUser.Name));
-                        if (!claimResult.Succeeded)
-                        {
-                            await _userManager.DeleteAsync(newUser);
-                            return Redirect(BuildDeepLinkRedirect(allowedRedirectUri, "error", "registration_failed", validatedState));
-                        }
-
-                        var loginResult = await _userManager.AddLoginAsync(
-                            newUser,
-                            new UserLoginInfo(GitHubProvider, providerKey, GitHubProvider));
-                        if (!loginResult.Succeeded)
-                        {
-                            await _userManager.DeleteAsync(newUser);
-                            return Redirect(BuildDeepLinkRedirect(allowedRedirectUri, "error", "registration_failed", validatedState));
-                        }
-
-                        user = newUser;
-                    }
-                }
-
-                await TryLinkGitHubProfileBestEffortAsync(user, login, githubId);
-
-                var code = _codeStore.CreateCode(user.Id, allowedRedirectUri, codeChallenge);
+                var code = _codeStore.CreateCode(new MobileOAuthGrant(
+                    resolved.Value.UserId,
+                    resolved.Value.StampHash,
+                    GitHubProvider,
+                    providerKey,
+                    MobileOAuthPurposes.SignIn,
+                    allowedRedirectUri,
+                    codeChallenge,
+                    validatedState ?? string.Empty,
+                    default));
                 return Redirect(BuildDeepLinkRedirect(allowedRedirectUri, "code", code, validatedState));
             }
             finally
@@ -308,7 +348,13 @@ namespace MiNet.Controllers.Api
                     "The requested redirectUri is not allowed.");
             }
 
-            if (!_codeStore.TryConsumeCode(request.Code, allowedRedirectUri, request.CodeVerifier, out var userId))
+            if (!_codeStore.TryConsumeCode(
+                    request.Code,
+                    allowedRedirectUri,
+                    request.CodeVerifier,
+                    MobileOAuthPurposes.SignIn,
+                    null,
+                    out var grant) || grant == null)
             {
                 return ApiProblem(
                     StatusCodes.Status401Unauthorized,
@@ -316,7 +362,7 @@ namespace MiNet.Controllers.Api
                     "Invalid or expired authorization code.");
             }
 
-            var user = await _userManager.FindByIdAsync(userId.ToString(CultureInfo.InvariantCulture));
+            var user = await _userManager.FindByIdAsync(grant.UserId.ToString(CultureInfo.InvariantCulture));
             if (user == null || user.IsDeleted)
             {
                 return ApiProblem(
@@ -333,12 +379,28 @@ namespace MiNet.Controllers.Api
                     "Your account is currently locked.");
             }
 
-            var roles = await _userManager.GetRolesAsync(user);
-            var response = await _jwtTokenService.IssueTokensAsync(user, roles);
+            var linked = await _userManager.FindByLoginAsync(grant.LoginProvider, grant.ProviderKey);
+            if (linked == null || linked.Id != grant.UserId)
+            {
+                return ApiProblem(
+                    StatusCodes.Status401Unauthorized,
+                    "Unauthorized",
+                    "External sign-in association is no longer valid.");
+            }
+
+            var response = await _jwtTokenService.IssueTokensAsync(grant.UserId, grant.SecurityStampHash);
+            if (response == null)
+            {
+                return ApiProblem(
+                    StatusCodes.Status401Unauthorized,
+                    "Unauthorized",
+                    "This session proof is no longer valid. Please sign in again.");
+            }
+
             return Ok(response);
         }
 
-        private async Task TryLinkGitHubProfileBestEffortAsync(User user, string login, long githubId)
+        private async Task TryLinkGitHubProfileBestEffortAsync(User user, string login, long githubId, string stampHash)
         {
             if ((!string.IsNullOrWhiteSpace(user.GitHubLogin) && user.GitHubId.HasValue) || login.Length > 100)
                 return;
@@ -353,14 +415,14 @@ namespace MiNet.Controllers.Api
                 if (string.IsNullOrWhiteSpace(langsResult.Error))
                 {
                     var languages = langsResult.Languages ?? new List<GitHubUserLanguageDto>();
-                    await _usersService.UpdateGitHubProfileAsync(user.Id, login, githubId, languages);
+                    await _usersService.UpdateGitHubProfileAsync(user.Id, login, githubId, languages, stampHash);
                 }
                 else if (string.IsNullOrWhiteSpace(user.GitHubLogin) || !user.GitHubId.HasValue)
                 {
-                    // Preserve existing UserLanguages on GitHub API failure/rate-limit while still recording GitHubLogin/GitHubId
+                    if (!SecurityStampFingerprint.Matches(user.Id, user.SecurityStamp, stampHash))
+                        return;
                     user.GitHubLogin = login;
                     user.GitHubId = githubId;
-
                     await _userManager.UpdateAsync(user);
                 }
             }

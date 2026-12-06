@@ -36,6 +36,7 @@ public sealed class SqlAppFixture : IAsyncLifetime
     private readonly OwnedLocalDb _database = new();
     private AuditApplicationFactory? _factory;
     internal RecordingPushService Push { get; } = new();
+    internal RecordingAccountEmailSender EmailSender { get; } = new();
     public string DatabaseName => _database.Name;
     public IServiceProvider Services => (_factory ?? throw new InvalidOperationException("Fixture has not started.")).Services;
 
@@ -44,7 +45,7 @@ public sealed class SqlAppFixture : IAsyncLifetime
         try
         {
             await _database.CreateAsync();
-            _factory = new AuditApplicationFactory(_database, Push);
+            _factory = new AuditApplicationFactory(_database, Push, EmailSender);
             using var startupClient = CreateClient();
             await WithDbAsync(async db =>
             {
@@ -168,7 +169,7 @@ public sealed class SqlAppFixture : IAsyncLifetime
         }
     }
 
-    private sealed class AuditApplicationFactory(OwnedLocalDb database, RecordingPushService push)
+    private sealed class AuditApplicationFactory(OwnedLocalDb database, RecordingPushService push, RecordingAccountEmailSender emailSender)
         : WebApplicationFactory<Program>
     {
         private readonly string _signingKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
@@ -200,6 +201,8 @@ public sealed class SqlAppFixture : IAsyncLifetime
                 services.AddSingleton<IGitHubService, DeterministicGitHubService>();
                 services.RemoveAll<IPushNotificationService>();
                 services.AddSingleton<IPushNotificationService>(push);
+                services.RemoveAll<IAccountEmailSender>();
+                services.AddSingleton<IAccountEmailSender>(emailSender);
                 foreach (var worker in services.Where(s => s.ServiceType == typeof(IHostedService) &&
                              s.ImplementationType?.FullName is "MiNet.Services.WeeklyDigestWorker" or "MiNet.Services.CallTimeoutWorker").ToArray())
                     services.Remove(worker);

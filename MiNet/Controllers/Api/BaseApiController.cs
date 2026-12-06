@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Cors;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using MiNet.Data.Helpers.Constants;
 using System.Security.Claims;
 
 namespace MiNet.Controllers.Api
@@ -22,6 +23,11 @@ namespace MiNet.Controllers.Api
         protected string? GetUserFullName()
         {
             return User.FindFirstValue(ClaimTypes.Name);
+        }
+
+        protected string? GetSecurityStampHash()
+        {
+            return User.FindFirstValue(CustomClaim.SecurityStampHash);
         }
 
         protected ObjectResult ApiProblem(int statusCode, string title, string detail)

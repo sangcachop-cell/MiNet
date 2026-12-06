@@ -7,6 +7,7 @@ import '../../../core/config/app_config.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/realtime/push_notification_service.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/theme_controller.dart';
 import '../../../core/utils/code_block_parser.dart';
 import '../../../core/utils/date_formatter.dart';
 import '../../../core/widgets/admin_portal_notice.dart';
@@ -281,6 +282,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final themeController = ThemeModeController.maybeOf(context, listen: true);
     final isAdmin = isAdminSession(context, listen: true);
     final social = context.watch<SocialProvider>();
     final devices = social.devices;
@@ -324,6 +326,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
           padding: const EdgeInsets.all(AppSpacing.lg),
           children: [
             _buildDeveloperHeaderCard(theme, isAdmin: isAdmin),
+            if (themeController != null) ...[
+              const SizedBox(height: AppSpacing.lg),
+              _buildAppearanceCard(theme, themeController),
+            ],
             const SizedBox(height: AppSpacing.lg),
             _buildDevicesCard(theme, social, devices),
             const SizedBox(height: AppSpacing.lg),
@@ -348,6 +354,53 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ],
             const SizedBox(height: AppSpacing.lg),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAppearanceCard(
+    ThemeData theme,
+    ThemeModeController controller,
+  ) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Appearance', style: theme.textTheme.titleSmall),
+            const SizedBox(height: AppSpacing.sm),
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<ThemeMode>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(
+                    value: ThemeMode.system,
+                    icon: Icon(Icons.brightness_auto_outlined, size: 16),
+                    label: Text('System'),
+                  ),
+                  ButtonSegment(
+                    value: ThemeMode.light,
+                    icon: Icon(Icons.light_mode_outlined, size: 16),
+                    label: Text('Light'),
+                  ),
+                  ButtonSegment(
+                    value: ThemeMode.dark,
+                    icon: Icon(Icons.dark_mode_outlined, size: 16),
+                    label: Text('Dark'),
+                  ),
+                ],
+                selected: {controller.themeMode},
+                onSelectionChanged: (selection) {
+                  if (selection.isNotEmpty) {
+                    controller.setThemeMode(selection.first);
+                  }
+                },
+              ),
+            ),
           ],
         ),
       ),
