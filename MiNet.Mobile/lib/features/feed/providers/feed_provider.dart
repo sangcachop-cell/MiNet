@@ -16,6 +16,7 @@ class FeedProvider extends ChangeNotifier {
   final Set<int> _created = {};
   final Set<int> _favoriteChanges = {};
   final Set<String> _pending = {};
+  final Map<String, Future<void>> _mutationQueues = {};
   List<int> _feedIds = [];
   List<FeedLanguageFacet> _languages = [];
   String? _selectedLanguage;
@@ -229,20 +230,67 @@ class FeedProvider extends ChangeNotifier {
     }
   }
 
-  Future<PostItem> updatePost(int id, String content) async {
-    final session = _session;
-    final result = await _repository.updatePost(id, content);
-    if (session == _session && !_disposed && _put(result)) {
-      unawaited(_refreshLanguages());
-    }
-    return result;
-  }
+  Future<PostItem> updatePost(int id, String content) => _mutatePost(
+    id,
+    'content',
+    () => _repository.updatePost(id, content),
+    (current, result) => current.copyWith(
+      content: result.content,
+      dateUpdate: result.dateUpdate,
+      isEdited: result.isEdited,
+      language: result.language,
+      clearLanguage: result.language == null,
+      languageLabel: result.languageLabel,
+      clearLanguageLabel: result.languageLabel == null,
+    ),
+    refreshLanguages: true,
+  );
 
-  Future<PostItem> toggleVisibility(int id) async {
+  Future<PostItem> toggleVisibility(int id) => _mutatePost(
+    id,
+    'visibility',
+    () => _repository.toggleVisibility(id),
+    (current, result) => current.copyWith(isPrivate: result.isPrivate),
+  );
+
+  Future<PostItem> _mutatePost(
+    int id,
+    String field,
+    Future<PostItem> Function() send,
+    PostItem Function(PostItem current, PostItem result) merge, {
+    bool refreshLanguages = false,
+  }) async {
     final session = _session;
-    final result = await _repository.toggleVisibility(id);
-    if (session == _session && !_disposed) _put(result);
-    return result;
+    final key = '${field}_$id';
+    final previous = _mutationQueues[key];
+    final settled = Completer<void>();
+    final barrier = settled.future;
+    _mutationQueues[key] = barrier;
+    try {
+      // Serialize writes to the same field; request IDs cannot order SQL commits.
+      if (previous != null) await previous;
+      if (_disposed || session != _session || _deleted.contains(id)) {
+        throw StateError(
+          'This post is no longer available in the current session.',
+        );
+      }
+      final result = await send();
+      if (!_disposed && session == _session && !_deleted.contains(id)) {
+        // A full DTO also carries fields captured before other accepted writes.
+        final current = _cache[id];
+        if (_put(current == null ? result : merge(current, result)) &&
+            refreshLanguages) {
+          unawaited(_refreshLanguages());
+        }
+      }
+      return result;
+    } finally {
+      // An old session must not release or remove a new session's queue.
+      if (identical(_mutationQueues[key], barrier)) {
+        _mutationQueues.remove(key);
+      }
+      settled.complete();
+    }
   }
 
   Future<void> deletePost(int id) async {
@@ -401,6 +449,7 @@ class FeedProvider extends ChangeNotifier {
     _created.clear();
     _favoriteChanges.clear();
     _pending.clear();
+    _mutationQueues.clear();
     _feedIds = [];
     _languages = [];
     _selectedLanguage = null;

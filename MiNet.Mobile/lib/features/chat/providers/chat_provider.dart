@@ -75,7 +75,10 @@ class ChatProvider extends ChangeNotifier {
       signalR.onConversationRemoved.listen(_removed),
       signalR.onChatReconnected.listen((_) => unawaited(resync())),
       signalR.onChatConnectionStatus.listen((status) {
-        if (status != ChatConnectionStatus.connected) _clearTyping();
+        if (status != ChatConnectionStatus.connected) {
+          _roomVisible = false;
+          _clearTyping();
+        }
         _notify();
       }),
     ]);
@@ -314,6 +317,17 @@ class ChatProvider extends ChangeNotifier {
     var cursor = room.coveredId;
     int? through;
     try {
+      // A transport reconnect can succeed while this room's Join fails.
+      if (_activeId == id) {
+        _roomVisible = false;
+        await _signalR.joinConversation(id);
+        if (!_valid(gen) ||
+            _rooms[id] != room ||
+            _activeId != id ||
+            _removedVersions.containsKey(id)) {
+          return;
+        }
+      }
       while (_valid(gen) && _rooms[id] == room) {
         final page = await _repository.getMessages(
           id,
@@ -410,10 +424,11 @@ class ChatProvider extends ChangeNotifier {
 
   void setRoomVisible(int id, bool visible, {bool atLatest = true}) {
     if (_activeId != id) return;
+    final wasVisible = _roomVisible;
     _roomVisible = visible;
     _atLatest = atLatest;
     unawaited(_sendActive());
-    if (!visible) unawaited(sendTyping(false));
+    if (!visible && wasVisible) unawaited(sendTyping(false));
   }
 
   Future<void> _sendActive() async {

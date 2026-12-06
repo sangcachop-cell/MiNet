@@ -20,8 +20,11 @@ class SignalRCallSignaling implements CallSignaling {
   final Future<String> Function() readToken;
   final Future<bool> Function() refreshToken;
   final bool Function() isSessionCurrent;
+  final HubConnection Function()? createHub;
   final _events = StreamController<CallEvent>.broadcast();
-  final _connections = StreamController<CallConnectionStatus>.broadcast();
+  // Socket closure cancels pending invocations before onreconnecting returns.
+  // Invalidate controller operations synchronously before those errors resume.
+  final _connections = StreamController<CallConnectionStatus>.broadcast(sync: true);
   HubConnection? _hub;
   Future<void>? _connecting;
   bool _disposed = false;
@@ -31,6 +34,7 @@ class SignalRCallSignaling implements CallSignaling {
     required this.readToken,
     required this.refreshToken,
     required this.isSessionCurrent,
+    this.createHub,
   });
 
   @override
@@ -62,7 +66,7 @@ class SignalRCallSignaling implements CallSignaling {
   }
 
   HubConnection _buildHub() {
-    final hub = HubConnectionBuilder()
+    final hub = createHub?.call() ?? HubConnectionBuilder()
         .withUrl('${AppConfig.baseUrl}/callHub',
             options: HttpConnectionOptions(accessTokenFactory: _readCurrentToken))
         .withAutomaticReconnect(retryDelays: [0, 2000, 5000])

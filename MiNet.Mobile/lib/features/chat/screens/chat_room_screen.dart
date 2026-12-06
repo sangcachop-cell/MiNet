@@ -74,6 +74,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
       _overlays == 0 &&
       _calls?.hasCall != true &&
       _provider?.activeConversationId == _id;
+  bool get _canSend =>
+      _ready &&
+      !_recovering &&
+      _visible &&
+      _provider?.isConnected == true &&
+      _provider?.isLoadingMessages(_id) != true &&
+      _provider?.roomError(_id) == null;
 
   @override
   void initState() {
@@ -346,13 +353,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
   }
 
   void _stopTyping() {
+    final wasTyping = _lastTyping != null;
     _typingTimer?.cancel();
     _lastTyping = null;
-    unawaited(_provider?.sendTyping(false) ?? Future<void>.value());
+    if (wasTyping) {
+      unawaited(_provider?.sendTyping(false) ?? Future<void>.value());
+    }
   }
 
   Future<void> _send() async {
-    if (_sending || _provider!.isSending) return;
+    if (_sending || _provider!.isSending || !_canSend) return;
     final original = _composer.text;
     final text = original.trim();
     final attachment = _attachment;
@@ -1103,7 +1113,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
                         onPressed:
                             busy ||
                                 unavailable ||
-                                !provider.isConnected ||
+                                !_canSend ||
                                 (_composer.text.trim().isEmpty &&
                                     _attachment == null)
                             ? null

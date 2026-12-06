@@ -22,6 +22,8 @@
     let connectionStart;
     let current;
     let disposed = false;
+    let restorePending = false;
+    let pageVersion = 0;
 
     const terminal = call => !call || call.status >= 3;
     const caller = call => call.initiatedByUserId === userId;
@@ -42,10 +44,10 @@
 
     function createSession(call) {
         return {
-            call, stopped: false, localStream: null, remoteStream: null, peer: null,
+            call, pageVersion, stopped: false, localStream: null, remoteStream: null, peer: null,
             mediaPromise: null, peerPromise: null, mediaVersion: 0, iceAbort: null,
             candidates: [], signals: [], signalQueue: Promise.resolve(), pendingSignals: 0, connected: false,
-            accepting: false, ending: false
+            accepting: false, ending: false, resuming: false, connectionVersion: 0, mediaConnectionVersion: 0, peerState: null
         };
     }
 
@@ -78,27 +80,83 @@
     }
 
     function stopHeartbeat(session) {
-        if (session.heartbeat) clearInterval(session.heartbeat);
+        if (session.heartbeat != null) clearInterval(session.heartbeat);
         session.heartbeat = null;
     }
 
     function startHeartbeat(session, pc) {
+        if (!ownsPeer(session, pc) || pc.connectionState !== 'connected' || session.resuming) return;
         stopHeartbeat(session);
-        if (!ownsPeer(session, pc) || pc.connectionState !== 'connected') return;
-        session.heartbeat = setInterval(() => {
-            if (!ownsPeer(session, pc) || pc.connectionState !== 'connected') {
-                stopHeartbeat(session);
+        const connectionVersion = session.connectionVersion;
+        const mediaVersion = session.mediaConnectionVersion;
+        let busy = false;
+        const currentHeartbeat = () => ownsPeer(session, pc) && session.heartbeat === timer &&
+            session.connectionVersion === connectionVersion && session.mediaConnectionVersion === mediaVersion &&
+            !session.resuming && pc.connectionState === 'connected' &&
+            connection?.state === window.signalR.HubConnectionState.Connected;
+        const timer = setInterval(() => {
+            if (!currentHeartbeat()) {
+                if (session.heartbeat === timer) stopHeartbeat(session);
                 return;
             }
-            if (connection?.state === window.signalR.HubConnectionState.Connected) {
-                connection.invoke('HeartbeatCall', session.call.id).catch(error => showError(error, session));
-            }
+            if (busy) return;
+            busy = true;
+            connection.invoke('HeartbeatCall', session.call.id).catch(error => {
+                if (currentHeartbeat()) showError(error, session);
+            }).finally(() => { busy = false; });
         }, 5000);
+        session.heartbeat = timer;
+    }
+
+    function confirmMediaConnection(session, pc) {
+        if (!ownsPeer(session, pc) || pc.connectionState !== 'connected' || session.resuming || session.connected ||
+            connection?.state !== window.signalR.HubConnectionState.Connected) return;
+        const connectionVersion = session.connectionVersion;
+        const mediaVersion = session.mediaConnectionVersion;
+        const currentConfirmation = () => ownsPeer(session, pc) && session.connectionVersion === connectionVersion &&
+            session.mediaConnectionVersion === mediaVersion && !session.resuming && pc.connectionState === 'connected' &&
+            connection?.state === window.signalR.HubConnectionState.Connected;
+        session.connected = true;
+        connection.invoke('MarkCallConnected', session.call.id).then(() => {
+            if (currentConfirmation()) startHeartbeat(session, pc);
+        }).catch(error => {
+            if (!currentConfirmation()) return;
+            session.connected = false;
+            showError(error, session);
+        });
+    }
+
+    async function resumeSession(session, hub, finishOnFailure = false) {
+        const version = ++session.connectionVersion;
+        session.resuming = true;
+        session.connected = false;
+        stopHeartbeat(session);
+        const currentRecovery = () => live(session) && connection === hub && session.connectionVersion === version &&
+            hub.state === window.signalR.HubConnectionState.Connected;
+        try {
+            const resumed = await hub.invoke('ResumeCall', session.call.id);
+            if (!currentRecovery()) return false;
+            session.resuming = false;
+            await handleState(resumed);
+            if (!currentRecovery()) return false;
+            if (session.peer) confirmMediaConnection(session, session.peer);
+            return true;
+        } catch (error) {
+            if (currentRecovery()) {
+                showError(error, session);
+                if (finishOnFailure) finish(session);
+            }
+            return false;
+        } finally {
+            if (currentRecovery()) session.resuming = false;
+        }
     }
 
     function releaseMedia(session) {
         stopHeartbeat(session);
         session.mediaVersion++;
+        session.mediaConnectionVersion++;
+        session.peerState = null;
         session.iceAbort?.abort();
         session.iceAbort = null;
         if (session.peer) {
@@ -117,6 +175,7 @@
         session.connected = false;
         session.candidates = [];
         session.signals = [];
+        session.signalQueue = Promise.resolve();
         session.pendingSignals = 0;
         if (current === session) {
             localVideo.srcObject = null;
@@ -146,43 +205,58 @@
         if (disposed) throw new Error('The call page is closed.');
         if (!window.signalR) throw new Error('Calling could not be loaded. Reload the page and try again.');
         if (!connection) {
-            connection = new window.signalR.HubConnectionBuilder()
+            const hub = connection = new window.signalR.HubConnectionBuilder()
                 .withUrl('/callHub').withAutomaticReconnect([0, 2000, 5000, 10000]).build();
-            connection.on('IncomingCall', call => handleState(call).catch(showError));
-            connection.on('CallStateChanged', call => handleState(call).catch(showError));
-            connection.on('CallSignal', receiveSignal);
-            connection.onreconnecting(() => {
-                if (current) status.textContent = 'Reconnecting…';
-            });
-            connection.onreconnected(async () => {
+            const active = () => !disposed && connection === hub;
+            hub.on('IncomingCall', call => { if (active()) return handleState(call).catch(showError); });
+            hub.on('CallStateChanged', call => { if (active()) return handleState(call).catch(showError); });
+            hub.on('CallSignal', signal => { if (active()) receiveSignal(signal); });
+            hub.onreconnecting(() => {
                 const session = current;
-                if (!live(session) || terminal(session.call) || (session.call.status === 0 && !caller(session.call))) return;
-                try {
-                    const resumed = await connection.invoke('ResumeCall', session.call.id);
-                    if (!live(session)) return;
-                    await handleState(resumed);
-                } catch (error) {
-                    showError(error, session);
-                    if (live(session)) finish(session);
+                if (!active() || !live(session)) return;
+                session.connectionVersion++;
+                session.resuming = true;
+                session.connected = false;
+                stopHeartbeat(session);
+                status.textContent = 'Reconnecting…';
+            });
+            hub.onreconnected(async () => {
+                const session = current;
+                if (!active() || !live(session) || terminal(session.call)) return;
+                if (session.call.status === 0 && !caller(session.call)) {
+                    session.resuming = false;
+                    return;
                 }
+                await resumeSession(session, hub, true);
             });
-            connection.onclose(() => {
+            hub.onclose(() => {
                 const session = current;
-                if (!session) return;
+                if (!active() || !session) return;
                 finish(session);
                 showError(new Error('Call connection lost. Please call again.'));
             });
         }
+        const hub = connection;
         if (connectionStart) await connectionStart;
-        else if (connection.state === window.signalR.HubConnectionState.Disconnected) {
-            const pending = connection.start();
+        else if (hub.state === window.signalR.HubConnectionState.Disconnected) {
+            const pending = hub.start();
             connectionStart = pending;
             try { await pending; }
             finally { if (connectionStart === pending) connectionStart = null; }
         }
-        if (disposed || connection.state !== window.signalR.HubConnectionState.Connected) {
+        if (disposed || connection !== hub) {
+            if (hub.state !== window.signalR.HubConnectionState.Disconnected) hub.stop().catch(() => {});
+            throw new Error('The call page is closed.');
+        }
+        if (hub.state !== window.signalR.HubConnectionState.Connected) {
             throw new Error('The call connection is reconnecting. Please try again.');
         }
+        return hub;
+    }
+
+    function connectPage() {
+        const version = pageVersion;
+        ensureConnection().catch(error => { if (pageVersion === version) showError(error); });
     }
 
     async function prepareMedia(session) {
@@ -212,8 +286,29 @@
 
     async function sendSignal(session, type, value) {
         if (!live(session) || !session.peer || terminal(session.call)) return;
-        await ensureConnection();
-        if (live(session)) await connection.invoke('RelayCallSignal', session.call.id, type, JSON.stringify(value));
+        const pc = session.peer;
+        const version = session.connectionVersion;
+        const currentSignal = () => ownsPeer(session, pc) && session.connectionVersion === version;
+        try {
+            const hub = await ensureConnection();
+            if (currentSignal()) await hub.invoke('RelayCallSignal', session.call.id, type, JSON.stringify(value));
+        } catch (error) {
+            if (currentSignal()) throw error;
+        }
+    }
+
+    async function playRemoteAudio(session, pc, showBlocked = false) {
+        if (!ownsPeer(session, pc)) return;
+        const version = session.connectionVersion;
+        const attempt = session.playbackAttempt = {};
+        try { await remoteAudio.play(); }
+        catch (error) {
+            if (!ownsPeer(session, pc) || session.connectionVersion !== version || session.playbackAttempt !== attempt) return;
+            if (showBlocked) {
+                status.textContent = 'Audio playback was blocked. Enable media to retry.';
+                resumeButton.hidden = false;
+            } else showError(error, session);
+        }
     }
 
     async function ensurePeer(session) {
@@ -244,10 +339,7 @@
                     if (!session.remoteStream.getTracks().some(existing => existing.id === track.id)) session.remoteStream.addTrack(track);
                 });
                 remoteVideo.hidden = !video(session.call);
-                remoteAudio.play().catch(() => {
-                    if (live(session)) status.textContent = 'Audio playback was blocked. Enable media to retry.';
-                    if (live(session)) resumeButton.hidden = false;
-                });
+                playRemoteAudio(session, pc, true);
                 remoteVideo.play().catch(() => {});
             };
             pc.onicecandidate = event => {
@@ -255,23 +347,21 @@
             };
             pc.onconnectionstatechange = () => {
                 if (!ownsPeer(session, pc)) return;
-                render(session);
-                if (pc.connectionState === 'connected' && !session.connected) {
-                    session.connected = true;
-                    connection.invoke('MarkCallConnected', session.call.id).then(() => startHeartbeat(session, pc)).catch(error => {
-                        if (live(session)) session.connected = false;
-                        showError(error, session);
-                    });
-                } else if (pc.connectionState === 'failed') {
+                if (session.peerState !== pc.connectionState) {
+                    session.peerState = pc.connectionState;
+                    session.mediaConnectionVersion++;
+                    session.connected = false;
                     stopHeartbeat(session);
+                }
+                render(session);
+                if (pc.connectionState === 'connected') {
+                    confirmMediaConnection(session, pc);
+                } else if (pc.connectionState === 'failed') {
                     terminate(session).catch(error => showError(error, session));
                     finish(session);
                     showError(new Error('Media connection failed. Please call again.'));
                 } else if (pc.connectionState === 'disconnected') {
-                    stopHeartbeat(session);
                     status.textContent = 'Media connection interrupted. Reconnecting…';
-                } else if (pc.connectionState === 'connected') {
-                    startHeartbeat(session, pc);
                 }
             };
             if (caller(session.call)) {
@@ -321,10 +411,13 @@
     function drainSignals(session) {
         if (!live(session) || !session.localStream || session.call.status === 0) return;
         const version = session.mediaVersion;
+        const connectionVersion = session.connectionVersion;
         for (const signal of session.signals.splice(0)) {
             session.signalQueue = session.signalQueue.then(() => {
                 if (session.mediaVersion === version) return processSignal(session, signal);
-            }).catch(error => showError(error, session)).finally(() => {
+            }).catch(error => {
+                if (session.mediaVersion === version && session.connectionVersion === connectionVersion) showError(error, session);
+            }).finally(() => {
                 if (session.mediaVersion === version) session.pendingSignals--;
             });
         }
@@ -364,13 +457,14 @@
     }
 
     async function terminate(session, call = session.call) {
-        if (call.id <= 0) return;
-        await ensureConnection();
+        if (call.id <= 0 || session.pageVersion !== pageVersion) return;
+        const hub = await ensureConnection();
+        if (session.pageVersion !== pageVersion) return;
         const method = call.status === 0 ? (caller(call) ? 'CancelCall' : 'DeclineCall') : 'EndCall';
-        try { await connection.invoke(method, call.id); }
+        try { await hub.invoke(method, call.id); }
         catch (error) {
             if (method !== 'CancelCall') throw error;
-            await connection.invoke('EndCall', call.id);
+            if (session.pageVersion === pageVersion) await hub.invoke('EndCall', call.id);
         }
     }
 
@@ -387,6 +481,7 @@
             if (!live(session)) return;
             const created = await connection.invoke('StartCall', conversationId, session.call.kind);
             if (!live(session)) {
+                if (session.pageVersion !== pageVersion) return;
                 rememberTerminal(created.id);
                 await terminate(session, created);
                 return;
@@ -424,12 +519,10 @@
         if (!session || session.call.status === 0) return;
         try {
             if (!await prepareMedia(session) || !live(session)) return;
-            await ensureConnection();
+            const hub = await ensureConnection();
             if (!live(session)) return;
-            const resumed = await connection.invoke('ResumeCall', session.call.id);
-            if (!live(session)) return;
-            await handleState(resumed);
-            if (live(session) && session.remoteStream) await remoteAudio.play();
+            const resumed = await resumeSession(session, hub);
+            if (resumed && live(session) && session.remoteStream) await playRemoteAudio(session, session.peer);
         } catch (error) { showError(error, session); }
     }
 
@@ -439,10 +532,11 @@
         session.ending = true;
         finish(session);
         try { await terminate(session); }
-        catch (error) { showError(error); }
+        catch (error) { if (session.pageVersion === pageVersion) showError(error); }
     }
 
     function dispose() {
+        restorePending = false;
         if (disposed) return;
         const session = current;
         if (session && connection?.state === window.signalR?.HubConnectionState.Connected && session.call.id > 0) {
@@ -451,6 +545,7 @@
         }
         if (session) finish(session);
         disposed = true;
+        pageVersion++;
         connection?.stop().catch(() => {});
     }
 
@@ -476,7 +571,20 @@
     document.addEventListener('submit', event => {
         if (event.target.action && new URL(event.target.action, window.location.href).pathname === '/Authentication/Logout') dispose();
     });
-    window.addEventListener('pagehide', dispose, { once: true });
+    window.addEventListener('pagehide', event => {
+        if (!event.persisted) restorePending = false;
+        if (disposed) return;
+        dispose();
+        restorePending = event.persisted === true;
+    });
+    window.addEventListener('pageshow', event => {
+        if (!event.persisted || !restorePending) return;
+        restorePending = false;
+        disposed = false;
+        connection = null;
+        connectionStart = null;
+        connectPage();
+    });
     window.MiNetCall = Object.freeze({ start: startCall, dispose });
-    ensureConnection().catch(showError);
+    connectPage();
 })();

@@ -18,7 +18,7 @@
     const messages = new Map();
     const typing = new Map();
     let connection, connected = false, connecting = false, sending = false, removed = false;
-    let recovering = false, historyReady = false, recovery = null, coveredId = boot.messages.latestMessageId || 0;
+    let recovering = false, historyReady = false, roomJoined = false, joining = null, connectionVersion = 0, recovery = null, coveredId = boot.messages.latestMessageId || 0;
     let older = boot.messages.hasMore, loadingOlder = false;
     let cutoff = null, atLatest = true, laidOutMax = 0, readAck = room?.lastReadMessageId || 0;
     let pendingRead = 0, reading = false, layoutVersion = 0, eventVersion = 0;
@@ -32,7 +32,7 @@
     const callDialog = document.getElementById?.('minet-call-dialog');
     let callLayoutPending = !!callDialog?.open;
     const visible = () => !!room && !removed && document.visibilityState === 'visible' && document.hasFocus() && !document.querySelector('dialog[open]');
-    const canRead = () => visible() && !callLayoutPending && connected && historyReady && !recovering && atLatest && cutoff == null && laidOutMax === maxId();
+    const canRead = () => visible() && !callLayoutPending && connected && roomJoined && historyReady && !recovering && atLatest && cutoff == null && laidOutMax === maxId();
     const media = value => {
         if (!value) return null;
         try {
@@ -347,10 +347,12 @@
         cutoff = null; atLatest = true; renderMessages(); active();
     }
     async function recover() {
-        if (!room || removed) return;
+        if (!room || removed || !connected || !roomJoined) return;
         if (recovery) return recovery;
-        recovery = (async () => {
-            recovering = true; historyReady = false; laidOutMax = 0; active();
+        const version = connectionVersion;
+        const current = () => connected && roomJoined && !removed && version === connectionVersion;
+        const pending = (async () => {
+            recovering = true; historyReady = false; laidOutMax = 0; updateSend(); active();
             try {
                 const cachedThrough = coveredId;
                 const cachedStart = messages.size ? Math.min(...messages.keys()) - 1 : 0;
@@ -358,7 +360,7 @@
                 for (;;) {
                     const args = { id: roomId, afterId: cursor }; if (through != null) args.throughId = through;
                     const page = await request('/Chat/History?' + new URLSearchParams(args));
-                    if (removed) return;
+                    if (!current()) return;
                     through ??= page.latestMessageId;
                     mergeMessages(page.items); renderMessages();
                     if (!page.hasMore) { coveredId = Math.max(coveredId, through || cursor); break; }
@@ -370,7 +372,7 @@
                 cursor = cachedStart;
                 while (cursor < cachedThrough) {
                     const page = await request('/Chat/History?' + new URLSearchParams({ id: roomId, afterId: cursor, throughId: cachedThrough }));
-                    if (removed) return;
+                    if (!current()) return;
                     mergeMessages(page.items);
                     if (!page.hasMore) break;
                     const next = page.nextAfterId || page.items.at(-1)?.id || cursor;
@@ -378,18 +380,24 @@
                     cursor = next;
                 }
                 await loadSummary(roomId);
+                if (!current()) return;
                 const tail = await request('/Chat/History?id=' + roomId);
+                if (!current()) return;
                 mergeMessages(tail.items);
                 await loadConversations();
+                if (!current()) return;
                 historyReady = true;
             } finally {
-                recovering = false;
-                $('chat-connection').hidden = connected && historyReady;
-                $('chat-connection').firstChild.textContent = historyReady ? '' : 'Conversation history needs refreshing. ';
-                renderMessages(); active();
+                if (current()) {
+                    recovering = false; updateSend();
+                    $('chat-connection').hidden = connected && historyReady;
+                    $('chat-connection').firstChild.textContent = historyReady ? '' : 'Conversation history needs refreshing. ';
+                    renderMessages(); active();
+                }
             }
         })();
-        try { await recovery; } finally { recovery = null; }
+        recovery = pending;
+        try { await pending; } finally { if (recovery === pending) recovery = null; }
     }
     async function loadOlder() {
         if (loadingOlder || !older || !messages.size) return;
@@ -400,13 +408,14 @@
         } catch (e) { error(e.message); }
         finally { loadingOlder = false; $('chat-older').disabled = false; }
     }
-    function updateSend() { if ($('chat-send')) $('chat-send').disabled = sending || !connected || removed || (!$('chat-input').value.trim() && !selectedFile); }
+    const canSend = () => connected && roomJoined && historyReady && !recovering && !removed;
+    function updateSend() { if ($('chat-send')) $('chat-send').disabled = sending || !canSend() || (!$('chat-input').value.trim() && !selectedFile); }
     async function send() {
-        if (sending || !connected || removed) return;
+        if (sending || !canSend()) return;
         const text = $('chat-input').value.trim(); if (!text && !selectedFile) return;
         if (text.length > 4000) { error('Message cannot exceed 4,000 characters.'); return; }
         sending = true; updateSend();
-        const file = selectedFile, original = $('chat-input').value;
+        const file = selectedFile, original = $('chat-input').value, version = connectionVersion;
         try {
             if (file && !uploadedUrl) {
                 const form = new FormData(); form.append('file', file);
@@ -414,6 +423,7 @@
                 if (file !== selectedFile) return;
                 uploadedUrl = result.url;
             }
+            if (!canSend() || version !== connectionVersion) throw new Error('Chat connection changed. Your draft is kept. Retry when the room is ready.');
             const value = await invoke('SendMessage', roomId, text, uploadedUrl, file ? file.type.startsWith('image/') ? 1 : 2 : 0);
             mergeMessages([value]);
             if ($('chat-input').value === original) { $('chat-input').value = ''; saveDraft(); }
@@ -479,26 +489,50 @@
     async function start() {
         if (!window.signalR) { error('Chat could not load. Reload the page to retry.'); return; }
         if (connecting || connected) return;
-        connecting = true;
-        try { await connection.start(); await joined(); }
-        catch (_) { status(false); error('Could not connect to chat. Use Retry to reconnect.'); }
-        finally { connecting = false; }
+        const attempt = {}, version = connectionVersion;
+        connecting = attempt;
+        try {
+            await connection.start();
+            if (connecting !== attempt || version !== connectionVersion) return;
+            await joined();
+        } catch (_) {
+            if (connecting === attempt && version === connectionVersion) {
+                status(false); error('Could not connect to chat. Use Retry to reconnect.');
+            }
+        } finally { if (connecting === attempt) connecting = false; }
     }
     function status(value) {
-        connected = value; updateSend();
+        connected = value;
+        if (!value) {
+            ++connectionVersion; connecting = false; roomJoined = false; historyReady = false; recovering = false;
+            joining = null; recovery = null; laidOutMax = 0; ++layoutVersion;
+            typing.clear(); if ($('chat-typing')) $('chat-typing').textContent = '';
+        }
+        updateSend();
         if ($('chat-connection')) {
             $('chat-connection').hidden = value && historyReady;
             $('chat-connection').firstChild.textContent = value ? 'Refreshing conversation… ' : 'Chat is offline. ';
         }
-        if (!value) { historyReady = false; typing.clear(); if ($('chat-typing')) $('chat-typing').textContent = ''; }
     }
     async function joined() {
-        status(true);
-        try {
-            if (room && !removed) { await invoke('JoinConversation', roomId); await recover(); }
-            else await loadConversations();
-            active();
-        } catch (e) { error(e.message); }
+        if (joining) return joining;
+        const version = connectionVersion;
+        const current = () => connected && !removed && version === connectionVersion;
+        roomJoined = false; historyReady = false; status(true);
+        const pending = (async () => {
+            try {
+                if (room && !removed) {
+                    await invoke('JoinConversation', roomId);
+                    if (!current()) return;
+                    roomJoined = true;
+                    await recover();
+                } else await loadConversations();
+                if (current()) active();
+            } catch (e) { if (current()) error(e.message); }
+            finally { if (current()) updateSend(); }
+        })();
+        joining = pending;
+        try { await pending; } finally { if (joining === pending) joining = null; }
     }
     $('chat-new').addEventListener('click', () => openPicker().catch(error));
     $('chat-search').addEventListener('input', () => {
@@ -564,7 +598,7 @@
             else if (bottom && cutoff == null) atLatest = true;
             $('chat-latest').hidden = atLatest && cutoff == null; active();
         }, { passive: true });
-        $('chat-reconnect').addEventListener('click', () => connected ? recover().catch(e => error(e.message)) : start());
+        $('chat-reconnect').addEventListener('click', () => connected ? (roomJoined ? recover() : joined()).catch(e => error(e.message)) : start());
         $('chat-mute').addEventListener('click', async () => { try { await mutateSummary('SetMute', roomId, !room.isMuted); renderSidebar(); } catch (e) { error(e.message); } });
         $('chat-members')?.addEventListener('click', () => { renderMembers(); openDialog($('chat-member-dialog')); });
         $('chat-add').addEventListener('click', () => { $('chat-member-dialog').close(); openPicker('add'); });
@@ -574,7 +608,7 @@
             try { await mutateSummary('RenameGroup', roomId, value.trim()); renderSidebar(); } catch (e) { error(e.message); }
         });
         $('chat-leave').addEventListener('submit', e => { if (!confirm('Leave this conversation?')) e.preventDefault(); });
-        renderHeader(); renderMessages();
+        renderHeader(); renderMessages(); updateSend();
     }
     renderSidebar();
     if (window.signalR) {

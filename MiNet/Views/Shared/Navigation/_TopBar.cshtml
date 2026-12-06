@@ -54,6 +54,7 @@
                         <a asp-controller="Notifications" asp-action="Index" class="text-blue-600 text-sm">View all</a>
                     </div>
 
+                    <p id="notification-error" role="alert" class="px-4 text-red-600" hidden></p>
                     <div class="text-sm h-[400px] w-full overflow-y-auto pr-2">
                         <div class="pl-2 p-1 text-sm font-normal" id="notification-dropdown">
                             No notifications...
@@ -97,71 +98,4 @@
 </header>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/7.0.5/signalr.min.js"></script>
-<script>
-    document.addEventListener("DOMContentLoaded", () => {
-        fetch("/Notifications/GetCount", {
-            method: 'GET',
-            cache: 'no-store',
-            headers: {
-                'Content-Type':'application/json'
-            }
-        })
-            .then(response => response.json())
-            .then(data => {
-                document.getElementById("notificationsCount").innerHTML = data;
-            })
-            .catch(error => {
-                console.error("Error fetching notification count: ", error);
-            })
-
-        document.getElementById('notificationsBtn').addEventListener('click', () => {
-            fetch('/Notifications/GetNotifications')
-                .then(resp => resp.text())
-                .then(html => {
-                    document.getElementById('notification-dropdown').innerHTML = html;
-                })
-        })
-
-        // SignalR connection for notifications (renamed to avoid conflict with chat)
-        const notificationConnection = new signalR.HubConnectionBuilder()
-            .withUrl("/notificationHub")
-            .withAutomaticReconnect()
-            .build();
-
-        notificationConnection.on("ReceiveNotification", (message) => {
-            document.getElementById("notificationsCount").innerHTML = message;
-        });
-
-        notificationConnection.start()
-            .then(() => console.log("Notification hub connected"))
-            .catch((err) => console.warn("Notification hub error: ", err));
-    })
-    function setNotificationAsRead(notificationId) {
-        const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
-
-        fetch(`/Notifications/SetNotificationAsRead?notificationId=${notificationId}`, {
-            method: 'POST',
-            headers: {
-                'RequestVerificationToken': token
-            }
-        })
-            .then(resp => {
-                if (!resp.ok) throw new Error('HTTP ' + resp.status);
-                return resp.text();
-            })
-            .then(html => {
-                document.getElementById('notification-dropdown').innerHTML = html;
-                return fetch('/Notifications/GetCount', { cache: 'no-store' });
-            })
-            .then(resp => {
-                if (!resp.ok) throw new Error('HTTP ' + resp.status);
-                return resp.json();
-            })
-            .then(count => {
-                document.getElementById('notificationsCount').innerHTML = count;
-            })
-            .catch(error => {
-                console.error("Error marking notification as read: ", error);
-            });
-    }
-</script>
+<script src="~/js/notifications.js" asp-append-version="true"></script>

@@ -353,16 +353,21 @@ void main() {
       });
       fixture.repository.mutation.complete(lateDto);
       expect(await request, same(lateDto));
-      expect(fixture.store.postById(_postId), same(lateDto));
-      expect(fixture.profile.posts.single, same(lateDto));
-      expect(fixture.favorites.posts.single, same(lateDto));
-      expect(fixture.search.posts.single, same(lateDto));
-      expect(fixture.store.posts.single, same(lateDto));
+      final accepted = fixture.store.postById(_postId)!;
+      expect(accepted.content, lateDto.content);
+      expect(accepted.isEdited, lateDto.isEdited);
+      expect(accepted.isPrivate, lateDto.isPrivate);
+      expect(accepted.language, lateDto.language);
+      expect(accepted.isFavoritedByMe, _original.isFavoritedByMe);
+      expect(fixture.profile.posts.single, same(accepted));
+      expect(fixture.favorites.posts.single, same(accepted));
+      expect(fixture.search.posts.single, same(accepted));
+      expect(fixture.store.posts.single, same(accepted));
       expect(fixture.store.isDeleted(_postId), false);
       expect(fixture.store.totalCount, 1);
       expect(fixture.store.captureVersions()[_postId], 1);
       expect(notifiedPosts, isNotEmpty);
-      expect(notifiedPosts, everyElement(same(lateDto)));
+      expect(notifiedPosts, everyElement(same(accepted)));
       expect(
         fixture.repository.languageRequests,
         facetRequests + (mutation == _Mutation.updatePost ? 1 : 0),
@@ -380,11 +385,16 @@ void main() {
         final deletion = fixture.store.deletePost(_postId);
         fixture.repository.mutation.complete(lateDto);
         await request;
-        expect(fixture.store.postById(_postId), same(lateDto));
+        final accepted = fixture.store.postById(_postId)!;
+        expect(accepted.content, lateDto.content);
+        expect(accepted.isEdited, lateDto.isEdited);
+        expect(accepted.isPrivate, lateDto.isPrivate);
+        expect(accepted.language, lateDto.language);
+        expect(accepted.isFavoritedByMe, _original.isFavoritedByMe);
         expect(fixture.store.isDeleted(_postId), false);
-        expect(fixture.profile.posts.single, same(lateDto));
-        expect(fixture.favorites.posts.single, same(lateDto));
-        expect(fixture.search.posts.single, same(lateDto));
+        expect(fixture.profile.posts.single, same(accepted));
+        expect(fixture.favorites.posts.single, same(accepted));
+        expect(fixture.search.posts.single, same(accepted));
         fixture.repository.deleteAck.complete();
         await deletion;
         expect(fixture.surfaces(), _deletedSurfaces);

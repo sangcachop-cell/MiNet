@@ -14,14 +14,23 @@ enum ChatConnectionStatus { connecting, connected, reconnecting, offline }
 class SignalRService {
   final TokenStorage _tokenStorage;
   final Future<bool> Function()? _onTokenRefresh;
+  final HubConnection Function(String, Future<String> Function())
+  _connectionFactory;
+  final DateTime Function() _now;
 
   HubConnection? _chatConnection;
   HubConnection? _notificationConnection;
   final Set<int> _joinedConversations = <int>{};
+  final Set<int> _acknowledgedJoins = <int>{};
+  final Map<int, Future<void>> _joining = {};
+  final Map<int, ({bool active, DateTime sentAt, Future<void> future})>
+  _activeHints = {};
+  final Map<int, int> _membershipVersions = {};
 
+  Future<void>? _connectFuture;
   Future<void>? _startFuture;
-  bool _isConnectingAll = false;
   int _connectionGeneration = 0;
+  int _roomEpoch = 0;
 
   final StreamController<Map<String, dynamic>> _messageController =
       StreamController<Map<String, dynamic>>.broadcast();
@@ -68,64 +77,64 @@ class SignalRService {
   Stream<Map<String, dynamic>> get onReceiveMessage =>
       _messageController.stream;
   Stream<int> get onUnreadNotificationCount => _unreadCountController.stream;
-
   bool get isChatConnected =>
       _chatConnection?.state == HubConnectionState.Connected;
 
-  SignalRService({required this._tokenStorage, this._onTokenRefresh});
+  SignalRService({
+    required this._tokenStorage,
+    this._onTokenRefresh,
+    HubConnection Function(String, Future<String> Function())?
+    connectionFactory,
+    DateTime Function()? now,
+  }) : _connectionFactory = connectionFactory ?? _createConnection,
+       _now = now ?? DateTime.now;
+
+  static HubConnection _createConnection(
+    String url,
+    Future<String> Function() readToken,
+  ) => HubConnectionBuilder()
+      .withUrl(
+        url,
+        options: HttpConnectionOptions(accessTokenFactory: readToken),
+      )
+      .withAutomaticReconnect()
+      .build();
 
   Future<void> connect() async {
-    final inFlight = _startFuture;
-    if (inFlight != null) {
-      if (_isConnectingAll) {
-        return inFlight;
-      }
-      await inFlight;
-    }
-
-    _isConnectingAll = true;
-    final future = _connectInternal();
-    _startFuture = future;
+    final inFlight = _connectFuture;
+    if (inFlight != null) return inFlight;
+    final chatReady = Completer<void>();
+    _startFuture = chatReady.future;
+    final future = _connectInternal(chatReady);
+    _connectFuture = future;
     try {
       await future;
     } finally {
-      if (identical(_startFuture, future)) {
-        _startFuture = null;
-        _isConnectingAll = false;
-      }
+      if (!chatReady.isCompleted) chatReady.complete();
+      if (identical(_startFuture, chatReady.future)) _startFuture = null;
+      if (identical(_connectFuture, future)) _connectFuture = null;
     }
   }
 
-  Future<void> _connectInternal() async {
+  Future<void> _connectInternal(Completer<void> chatReady) async {
     final gen = ++_connectionGeneration;
     await _stopHubs();
     if (gen != _connectionGeneration) return;
-
-    final chat = HubConnectionBuilder()
-        .withUrl(
-          AppConfig.chatHubUrl,
-          options: HttpConnectionOptions(accessTokenFactory: _readToken),
-        )
-        .withAutomaticReconnect()
-        .build();
+    final chat = _connectionFactory(AppConfig.chatHubUrl, _readToken);
+    final notif = _connectionFactory(AppConfig.notificationHubUrl, _readToken);
+    bool currentChat() =>
+        gen == _connectionGeneration && identical(_chatConnection, chat);
 
     chat.on('ReceiveMessage', (arguments) {
-      if (gen != _connectionGeneration || !identical(_chatConnection, chat)) {
-        return;
-      }
-      if (arguments != null && arguments.isNotEmpty) {
-        final raw = arguments.first;
-        if (raw is Map && !_messageController.isClosed) {
-          _messageController.add(Map<String, dynamic>.from(raw));
-        }
+      if (!currentChat()) return;
+      final raw = arguments?.isNotEmpty == true ? arguments!.first : null;
+      if (raw is Map && !_messageController.isClosed) {
+        _messageController.add(Map<String, dynamic>.from(raw));
       }
     });
-
     for (final event in _eventNames) {
       chat.on(event, (arguments) {
-        if (gen != _connectionGeneration || !identical(_chatConnection, chat)) {
-          return;
-        }
+        if (!currentChat()) return;
         final raw = arguments?.isNotEmpty == true ? arguments!.first : null;
         if (raw is Map && !_events.isClosed) {
           _events.add({
@@ -136,36 +145,28 @@ class SignalRService {
       });
     }
     chat.onreconnecting(({error}) {
-      if (identical(_chatConnection, chat)) {
-        _setStatus(ChatConnectionStatus.reconnecting);
-      }
+      if (!currentChat()) return;
+      _resetRoomReadiness();
+      _setStatus(ChatConnectionStatus.reconnecting);
     });
     chat.onclose(({error}) {
-      if (identical(_chatConnection, chat)) {
-        _setStatus(ChatConnectionStatus.offline);
-      }
+      if (!currentChat()) return;
+      _resetRoomReadiness();
+      _setStatus(ChatConnectionStatus.offline);
     });
     chat.onreconnected(({connectionId}) async {
-      if (gen != _connectionGeneration || !identical(_chatConnection, chat)) {
-        return;
-      }
+      if (!currentChat()) return;
+      _resetRoomReadiness();
       await _rejoinAllConversations(chat);
-      if (gen != _connectionGeneration || !identical(_chatConnection, chat)) {
-        return;
-      }
+      if (!currentChat()) return;
       _setStatus(ChatConnectionStatus.connected);
       if (!_reconnected.isClosed) _reconnected.add(null);
     });
-
-    final notif = HubConnectionBuilder()
-        .withUrl(
-          AppConfig.notificationHubUrl,
-          options: HttpConnectionOptions(accessTokenFactory: _readToken),
-        )
-        .withAutomaticReconnect()
-        .build();
-
     notif.on('ReceiveNotification', (arguments) {
+      if (gen != _connectionGeneration ||
+          !identical(_notificationConnection, notif)) {
+        return;
+      }
       if (arguments != null && arguments.isNotEmpty) {
         final count = int.tryParse(arguments.first.toString());
         if (count != null && !_unreadCountController.isClosed) {
@@ -173,34 +174,36 @@ class SignalRService {
         }
       }
     });
-
-    _chatConnection = chat;
-    _notificationConnection = notif;
-    _setStatus(ChatConnectionStatus.connecting);
     notif.onreconnected(({connectionId}) {
-      if (identical(_notificationConnection, notif) &&
+      if (gen == _connectionGeneration &&
+          identical(_notificationConnection, notif) &&
           !_notificationReconnected.isClosed) {
         _notificationReconnected.add(null);
       }
     });
+    _chatConnection = chat;
+    _notificationConnection = notif;
+    _setStatus(ChatConnectionStatus.connecting);
 
-    // Connect both hubs best-effort; REST features still work even if sockets reconnect later.
-    await Future.wait([
-      _safeStart(chat, 'chatHub').then((started) async {
-        if (started &&
-            gen == _connectionGeneration &&
-            identical(_chatConnection, chat) &&
-            chat.state == HubConnectionState.Connected) {
-          await _rejoinAllConversations(chat);
-          _setStatus(ChatConnectionStatus.connected);
-          if (!_reconnected.isClosed) _reconnected.add(null);
-        } else if (gen == _connectionGeneration &&
-            identical(_chatConnection, chat)) {
-          _setStatus(ChatConnectionStatus.offline);
-        }
-      }),
-      _safeStart(notif, 'notificationHub'),
-    ]);
+    // Notification startup must not hold chat invocations or room readiness.
+    final startingChat = _safeStart(chat, 'chatHub')
+        .then((started) async {
+          if (!currentChat()) return;
+          if (started && chat.state == HubConnectionState.Connected) {
+            await _rejoinAllConversations(chat);
+            if (!currentChat()) return;
+            _setStatus(ChatConnectionStatus.connected);
+            if (!_reconnected.isClosed) _reconnected.add(null);
+          } else {
+            _setStatus(ChatConnectionStatus.offline);
+          }
+        })
+        .whenComplete(() {
+          if (!chatReady.isCompleted) chatReady.complete();
+          if (identical(_startFuture, chatReady.future)) _startFuture = null;
+        });
+    unawaited(_safeStart(notif, 'notificationHub'));
+    await startingChat;
   }
 
   Future<bool> _safeStart(HubConnection conn, String label) async {
@@ -216,69 +219,83 @@ class SignalRService {
     }
   }
 
-  Future<void> _rejoinAllConversations(HubConnection chat) async {
-    if (!identical(_chatConnection, chat) ||
-        chat.state != HubConnectionState.Connected) {
-      return;
+  void _resetRoomReadiness() {
+    _roomEpoch++;
+    _acknowledgedJoins.clear();
+    _joining.clear();
+    _activeHints.clear();
+  }
+
+  Future<void> _joinRoom(HubConnection conn, int id) async {
+    if (_acknowledgedJoins.contains(id)) return;
+    final existing = _joining[id];
+    if (existing != null) return existing;
+    final epoch = _roomEpoch;
+    final membership = _membershipVersions[id] ?? 0;
+    final pending = () async {
+      await conn.invoke('JoinConversation', args: <Object>[id]);
+      if (!identical(_chatConnection, conn) ||
+          conn.state != HubConnectionState.Connected ||
+          epoch != _roomEpoch ||
+          membership != (_membershipVersions[id] ?? 0) ||
+          !_joinedConversations.contains(id)) {
+        throw StateError('Chat room changed while joining. Retry the room.');
+      }
+      _acknowledgedJoins.add(id);
+    }();
+    _joining[id] = pending;
+    try {
+      await pending;
+    } finally {
+      if (identical(_joining[id], pending)) _joining.remove(id);
     }
-    for (final convId in _joinedConversations.toList()) {
+  }
+
+  Future<void> _rejoinAllConversations(HubConnection chat) async {
+    for (final id in _joinedConversations.toList()) {
       if (!identical(_chatConnection, chat) ||
           chat.state != HubConnectionState.Connected) {
         break;
       }
       try {
-        await chat.invoke('JoinConversation', args: <Object>[convId]);
+        await _joinRoom(chat, id);
       } catch (e) {
-        debugPrint('SignalR rejoin conversation $convId failed: $e');
+        debugPrint('SignalR rejoin conversation $id failed: $e');
       }
     }
   }
 
-  /// Starts [conn] only when it is in [HubConnectionState.Disconnected], serialized
-  /// through [_startFuture] so concurrent callers never violate the HubConnection state machine.
-  /// Returns `true` if this call performed the start + rejoin cycle.
+  /// Serializes chat start independently of notification startup.
   Future<bool> _ensureChatStarted(
     HubConnection conn, {
     required bool rethrowOnError,
   }) async {
     final inFlight = _startFuture;
-    if (inFlight != null) {
-      await inFlight;
-    }
-
+    if (inFlight != null) await inFlight;
     if (!identical(_chatConnection, conn) ||
         conn.state != HubConnectionState.Disconnected) {
       return false;
     }
-
     final completer = Completer<void>();
     _startFuture = completer.future;
-    Object? startError;
-    StackTrace? startStackTrace;
     var started = false;
-
     try {
       await conn.start();
       if (identical(_chatConnection, conn) &&
           conn.state == HubConnectionState.Connected) {
+        _resetRoomReadiness();
         started = true;
         await _rejoinAllConversations(conn);
+        if (!identical(_chatConnection, conn)) return false;
         _setStatus(ChatConnectionStatus.connected);
         if (!_reconnected.isClosed) _reconnected.add(null);
       }
-    } catch (e, st) {
+    } catch (e) {
       debugPrint('SignalR chatHub start failed: $e');
-      startError = e;
-      startStackTrace = st;
+      if (rethrowOnError) rethrow;
     } finally {
-      if (identical(_startFuture, completer.future)) {
-        _startFuture = null;
-      }
+      if (identical(_startFuture, completer.future)) _startFuture = null;
       completer.complete();
-    }
-
-    if (rethrowOnError && startError != null) {
-      Error.throwWithStackTrace(startError, startStackTrace!);
     }
     return started;
   }
@@ -326,27 +343,33 @@ class SignalRService {
 
   Future<void> joinConversation(int conversationId) async {
     _joinedConversations.add(conversationId);
+    final gen = _connectionGeneration;
+    final membership = _membershipVersions[conversationId] ?? 0;
     final inFlight = _startFuture;
-    if (inFlight != null) {
-      await inFlight;
+    if (inFlight != null) await inFlight;
+    if (gen != _connectionGeneration ||
+        membership != (_membershipVersions[conversationId] ?? 0) ||
+        !_joinedConversations.contains(conversationId)) {
+      throw StateError('Chat room changed while joining. Retry the room.');
     }
     final conn = _chatConnection;
-    if (conn == null) return;
+    if (conn == null) throw StateError('Chat connection is not initialized.');
     if (conn.state == HubConnectionState.Disconnected) {
-      final didStartAndRejoin = await _ensureChatStarted(
-        conn,
-        rethrowOnError: false,
-      );
-      if (didStartAndRejoin) return;
+      await _ensureChatStarted(conn, rethrowOnError: false);
     }
-    if (identical(_chatConnection, conn) &&
-        conn.state == HubConnectionState.Connected) {
-      await conn.invoke('JoinConversation', args: <Object>[conversationId]);
+    if (!identical(_chatConnection, conn) ||
+        conn.state != HubConnectionState.Connected) {
+      throw StateError('Chat connection is not connected.');
     }
+    await _joinRoom(conn, conversationId);
   }
 
   Future<void> leaveConversation(int conversationId) async {
     _joinedConversations.remove(conversationId);
+    _membershipVersions.update(conversationId, (v) => v + 1, ifAbsent: () => 1);
+    _acknowledgedJoins.remove(conversationId);
+    _joining.remove(conversationId);
+    _activeHints.remove(conversationId);
     final conn = _chatConnection;
     if (conn != null && conn.state == HubConnectionState.Connected) {
       try {
@@ -359,8 +382,25 @@ class SignalRService {
 
   Future<void> setActiveConversation(int id, bool active) async {
     final connection = _chatConnection;
-    if (connection?.state == HubConnectionState.Connected) {
-      await connection!.invoke('SetActiveConversation', args: [id, active]);
+    if (connection?.state != HubConnectionState.Connected) return;
+    final previous = _activeHints[id];
+    final now = _now();
+    // Active hints have a 45 second server lease; preserve the 20 second renewal.
+    if (previous != null &&
+        previous.active == active &&
+        (!active ||
+            now.difference(previous.sentAt) < const Duration(seconds: 20))) {
+      return previous.future;
+    }
+    final future = connection!
+        .invoke('SetActiveConversation', args: [id, active])
+        .then((_) {});
+    _activeHints[id] = (active: active, sentAt: now, future: future);
+    try {
+      await future;
+    } catch (_) {
+      if (identical(_activeHints[id]?.future, future)) _activeHints.remove(id);
+      rethrow;
     }
   }
 
@@ -377,20 +417,34 @@ class SignalRService {
     String? fileUrl,
     int type = 0,
   }) async {
+    final gen = _connectionGeneration;
+    final membership = _membershipVersions[conversationId] ?? 0;
     final inFlight = _startFuture;
-    if (inFlight != null) {
-      await inFlight;
+    if (inFlight != null) await inFlight;
+    if (gen != _connectionGeneration ||
+        membership != (_membershipVersions[conversationId] ?? 0)) {
+      throw StateError('Chat room changed before sending. Retry the room.');
     }
     final conn = _chatConnection;
-    if (conn == null) {
-      throw StateError('Chat connection is not initialized.');
-    }
+    if (conn == null) throw StateError('Chat connection is not initialized.');
     if (conn.state == HubConnectionState.Disconnected) {
       await _ensureChatStarted(conn, rethrowOnError: true);
     }
     if (!identical(_chatConnection, conn) ||
         conn.state != HubConnectionState.Connected) {
       throw StateError('Chat connection is not connected.');
+    }
+    if (!_joinedConversations.contains(conversationId)) {
+      throw StateError('Join the conversation before sending a message.');
+    }
+    await _joinRoom(conn, conversationId);
+    if (gen != _connectionGeneration ||
+        membership != (_membershipVersions[conversationId] ?? 0) ||
+        !_joinedConversations.contains(conversationId) ||
+        !_acknowledgedJoins.contains(conversationId) ||
+        !identical(_chatConnection, conn) ||
+        conn.state != HubConnectionState.Connected) {
+      throw StateError('Chat room is not ready. Retry the conversation.');
     }
     await conn.invoke(
       'SendMessage',
@@ -403,13 +457,12 @@ class SignalRService {
     final notif = _notificationConnection;
     _chatConnection = null;
     _notificationConnection = null;
-
+    _resetRoomReadiness();
     chat?.off('ReceiveMessage');
     for (final event in _eventNames) {
       chat?.off(event);
     }
     notif?.off('ReceiveNotification');
-
     await Future.wait([
       if (chat != null) chat.stop().catchError((_) {}),
       if (notif != null) notif.stop().catchError((_) {}),
@@ -419,8 +472,9 @@ class SignalRService {
   Future<void> disconnect() async {
     _connectionGeneration++;
     _joinedConversations.clear();
+    _membershipVersions.clear();
     _startFuture = null;
-    _isConnectingAll = false;
+    _connectFuture = null;
     await _stopHubs();
     _setStatus(ChatConnectionStatus.offline);
   }
@@ -431,11 +485,7 @@ class SignalRService {
     await _status.close();
     await _reconnected.close();
     await _notificationReconnected.close();
-    if (!_messageController.isClosed) {
-      await _messageController.close();
-    }
-    if (!_unreadCountController.isClosed) {
-      await _unreadCountController.close();
-    }
+    if (!_messageController.isClosed) await _messageController.close();
+    if (!_unreadCountController.isClosed) await _unreadCountController.close();
   }
 }

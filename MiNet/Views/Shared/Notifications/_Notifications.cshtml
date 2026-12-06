@@ -39,7 +39,7 @@
             <ion-icon name="@iconName" class="text-2xl"></ion-icon>
             <div>
                 <p>
-                    <a href="@redirectUrl">
+                    <a href="@redirectUrl" data-notification-id="@notification.Id">
                         @if (notification.IsRead)
                         {
                             @notification.Message

@@ -29,6 +29,9 @@ class _Attempt {
   bool offered = false;
   bool accepting = false;
   bool heartbeatBusy = false;
+  bool resuming = false;
+  int connectionVersion = 0;
+  int mediaVersion = 0;
   bool ended = false;
   Timer? deadline;
   Timer? grace;
@@ -144,9 +147,10 @@ class CallController extends ChangeNotifier {
         final previous = connection;
         connection = status;
         final active = _attempt;
-        if (active != null) {
-          active.heartbeat?.cancel();
-          if (status == CallConnectionStatus.connected && previous != status) {
+        if (active != null && previous != status) {
+          active.connectionVersion++;
+          _stopHeartbeat(active);
+          if (status == CallConnectionStatus.connected) {
             unawaited(_resume(active));
           } else if (status != CallConnectionStatus.connected) {
             _grace(active);
@@ -385,7 +389,7 @@ class CallController extends ChangeNotifier {
       a.offered = true;
       final offer = await media.createOffer();
       if (!_live(a)) return;
-      await _relay(a, 'offer', offer);
+      if (!await _relay(a, 'offer', offer)) return;
       if (!_live(a)) return;
       a.descriptionSent = true;
       await _flushLocal(a);
@@ -447,7 +451,7 @@ class CallController extends ChangeNotifier {
         if (signal.signalType == 'offer') {
           final answer = await a.media!.createAnswer();
           if (!_live(a)) return;
-          await _relay(a, 'answer', answer);
+          if (!await _relay(a, 'answer', answer)) continue;
           if (!_live(a)) return;
           a.descriptionSent = true;
           await _flushLocal(a);
@@ -460,24 +464,33 @@ class CallController extends ChangeNotifier {
     }
   }
 
-  Future<void> _relay(
+  Future<bool> _relay(
     _Attempt a,
     String type,
     Map<String, dynamic> payload,
   ) async {
-    if (!_live(a)) return;
-    await a.signaling.invoke('RelayCallSignal', [
-      a.session!.id,
-      type,
-      jsonEncode(payload),
-    ]);
+    final connectionVersion = a.connectionVersion;
+    bool currentConnection() =>
+        _live(a) && a.connectionVersion == connectionVersion && ready;
+    if (!currentConnection()) return false;
+    try {
+      await a.signaling.invoke('RelayCallSignal', [
+        a.session!.id,
+        type,
+        jsonEncode(payload),
+      ]);
+      return currentConnection();
+    } catch (_) {
+      if (currentConnection()) rethrow;
+      return false;
+    }
   }
 
   Future<void> _flushLocal(_Attempt a) async {
     if (a.relaying || !_live(a) || !a.descriptionSent) return;
     a.relaying = true;
     try {
-      while (_live(a) && a.localCandidates.isNotEmpty) {
+      while (_live(a) && ready && !a.resuming && a.localCandidates.isNotEmpty) {
         await _relay(a, 'ice', a.localCandidates.removeFirst());
       }
     } catch (_) {
@@ -487,13 +500,22 @@ class CallController extends ChangeNotifier {
     }
   }
 
-  void _mediaState(_Attempt a, CallMediaStatus status) {
-    if (!_live(a)) return;
-    mediaStatus = status;
+  void _stopHeartbeat(_Attempt a) {
     a.heartbeat?.cancel();
+    a.heartbeat = null;
+    a.heartbeatBusy = false;
+  }
+
+  void _mediaState(_Attempt a, CallMediaStatus status) {
+    if (!_live(a) || mediaStatus == status) return;
+    mediaStatus = status;
+    a.mediaVersion++;
+    _stopHeartbeat(a);
     if (status == CallMediaStatus.connected) {
-      a.grace?.cancel();
-      a.grace = null;
+      if (ready && !a.resuming) {
+        a.grace?.cancel();
+        a.grace = null;
+      }
       unawaited(_markConnected(a));
     } else if (status == CallMediaStatus.failed) {
       unawaited(_fail(a, 'The media connection failed.'));
@@ -511,46 +533,77 @@ class CallController extends ChangeNotifier {
   }
 
   Future<void> _markConnected(_Attempt a) async {
+    final connectionVersion = a.connectionVersion;
+    final mediaVersion = a.mediaVersion;
+    bool currentConnection() =>
+        _live(a) &&
+        a.connectionVersion == connectionVersion &&
+        a.mediaVersion == mediaVersion &&
+        !a.resuming &&
+        isMediaConnected &&
+        ready;
     try {
-      if (!_live(a) || !isMediaConnected || !ready) return;
+      if (!currentConnection()) return;
       await a.signaling.invoke('MarkCallConnected', [a.session!.id]);
-      if (!_live(a) || !isMediaConnected || !ready) return;
-      a.heartbeat?.cancel();
-      a.heartbeat = Timer.periodic(const Duration(seconds: 5), (_) async {
-        if (!_live(a) || !isMediaConnected || !ready || a.heartbeatBusy) return;
+      if (!currentConnection()) return;
+      _stopHeartbeat(a);
+      a.heartbeat = Timer.periodic(const Duration(seconds: 5), (timer) async {
+        bool currentHeartbeat() =>
+            _live(a) &&
+            identical(a.heartbeat, timer) &&
+            isMediaConnected &&
+            !a.resuming &&
+            ready;
+        if (!currentHeartbeat() || a.heartbeatBusy) return;
         a.heartbeatBusy = true;
         try {
           await a.signaling.invoke('HeartbeatCall', [a.session!.id]);
+          if (currentHeartbeat()) {
+            a.grace?.cancel();
+            a.grace = null;
+          }
         } catch (_) {
-          if (_live(a)) _grace(a);
+          if (currentHeartbeat()) _grace(a);
         } finally {
-          a.heartbeatBusy = false;
+          if (currentHeartbeat()) a.heartbeatBusy = false;
         }
       });
     } catch (_) {
-      if (_live(a)) await _fail(a, 'Could not confirm the media connection.');
+      if (currentConnection()) {
+        await _fail(a, 'Could not confirm the media connection.');
+      }
     }
   }
 
   Future<void> _resume(_Attempt a) async {
-    if (!_live(a) || a.session == null || !a.acquired) return;
+    if (!_live(a) || a.session == null || !a.acquired || !ready) return;
+    final connectionVersion = a.connectionVersion;
+    a.resuming = true;
+    bool currentConnection() =>
+        _live(a) && a.connectionVersion == connectionVersion && ready;
     try {
       final value = _parse(
         await a.signaling.invoke('ResumeCall', [a.session!.id]),
       );
-      if (!_live(a)) return;
+      if (!currentConnection()) return;
+      a.resuming = false;
       _state(value);
       if (!_live(a)) return;
       if (isMediaConnected) {
         a.grace?.cancel();
         a.grace = null;
         await _markConnected(a);
+        if (!currentConnection() || !isMediaConnected) return;
+        a.descriptionSent = true;
+        await _flushLocal(a);
       } else if (a.outgoing && a.peerReady) {
         final offer = await a.media!.createOffer(iceRestart: true);
-        if (_live(a)) await _relay(a, 'offer', offer);
+        if (!currentConnection() || !await _relay(a, 'offer', offer)) return;
+        a.descriptionSent = true;
+        await _flushLocal(a);
       }
     } catch (_) {
-      if (_live(a)) await _fail(a, 'Could not resume the call.');
+      if (currentConnection()) await _fail(a, 'Could not resume the call.');
     }
   }
 
@@ -596,7 +649,7 @@ class CallController extends ChangeNotifier {
     a.ended = true;
     a.deadline?.cancel();
     a.grace?.cancel();
-    a.heartbeat?.cancel();
+    _stopHeartbeat(a);
     a.signals.clear();
     a.candidates.clear();
     a.localCandidates.clear();
