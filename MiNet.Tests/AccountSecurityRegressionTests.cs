@@ -456,6 +456,82 @@ public sealed class AccountSecurityRegressionTests(SqlAppFixture app)
         await ContractAssertions.ProblemAsync(blockedUnlink, HttpStatusCode.Conflict);
     }
 
+    [Fact]
+    public async Task SignalR_HubAuth_WithSimultaneousCookieAndBearer_AuthenticatesStrictlyAsBearerUser()
+    {
+        var cookieUser = await app.CreateUserAsync(AppRoles.User, "Cookie User");
+        var bearerUser = await app.CreateUserAsync(AppRoles.User, "Bearer User");
+
+        using var cookieClient = app.CreateClient();
+        var loginResp = await ContractAssertions.MvcLoginAsync(cookieClient, cookieUser);
+        Assert.Equal(HttpStatusCode.Redirect, loginResp.StatusCode);
+        Assert.True(loginResp.Headers.TryGetValues("Set-Cookie", out var setCookies));
+        var cookieHeader = string.Join("; ", setCookies.Select(c => c.Split(';')[0]));
+
+        var bearerAuth = await app.LoginAsync(bearerUser);
+        int conversationId = 0;
+        await app.WithDbAsync(async db =>
+        {
+            var conv = new Conversation { IsGroup = false, DateCreated = DateTime.Now };
+            db.Conversations.Add(conv);
+            await db.SaveChangesAsync();
+            db.ConversationMembers.Add(new ConversationMember { ConversationId = conv.Id, UserId = cookieUser.Id, JoinedDate = DateTime.Now });
+            db.ConversationMembers.Add(new ConversationMember { ConversationId = conv.Id, UserId = bearerUser.Id, JoinedDate = DateTime.Now });
+            await db.SaveChangesAsync();
+            conversationId = conv.Id;
+        });
+
+        using var bearerClient = app.CreateClient();
+        bearerClient.DefaultRequestHeaders.TryAddWithoutValidation("Cookie", cookieHeader);
+        using var negotiate = await bearerClient.PostAsync(
+            "/chatHub/negotiate?negotiateVersion=1&access_token=" + Uri.EscapeDataString(bearerAuth.AccessToken),
+            null);
+        Assert.Equal(HttpStatusCode.OK, negotiate.StatusCode);
+
+        using var socket = await app.ConnectWebSocketAsync(
+            "/chatHub",
+            bearerAuth.AccessToken,
+            CancellationToken.None,
+            cookieHeader);
+        var handshake = Encoding.UTF8.GetBytes("{\"protocol\":\"json\",\"version\":1}\u001e");
+        await socket.SendAsync(new ArraySegment<byte>(handshake), WebSocketMessageType.Text, true, CancellationToken.None);
+        var buf = new byte[4096];
+        var res = await socket.ReceiveAsync(new ArraySegment<byte>(buf), CancellationToken.None);
+        Assert.Equal(WebSocketMessageType.Text, res.MessageType);
+
+        var joinPayload = $"{{\"type\":1,\"invocationId\":\"j1\",\"target\":\"JoinConversation\",\"arguments\":[{conversationId}]}}\u001e";
+        await socket.SendAsync(Encoding.UTF8.GetBytes(joinPayload), WebSocketMessageType.Text, true, CancellationToken.None);
+        var joinRes = await socket.ReceiveAsync(new ArraySegment<byte>(buf), CancellationToken.None);
+        var joinMsg = Encoding.UTF8.GetString(buf, 0, joinRes.Count);
+        Assert.Contains("\"invocationId\":\"j1\"", joinMsg);
+        Assert.DoesNotContain("\"error\"", joinMsg);
+
+        var marker = "hubauth-" + Guid.NewGuid().ToString("N");
+        var sendPayload = $"{{\"type\":1,\"invocationId\":\"s1\",\"target\":\"SendMessage\",\"arguments\":[{conversationId},\"{marker}\",null,0]}}\u001e";
+        await socket.SendAsync(Encoding.UTF8.GetBytes(sendPayload), WebSocketMessageType.Text, true, CancellationToken.None);
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var seenCompletion = false;
+        while (DateTime.UtcNow < deadline && !seenCompletion)
+        {
+            var r = await socket.ReceiveAsync(new ArraySegment<byte>(buf), CancellationToken.None);
+            var text = Encoding.UTF8.GetString(buf, 0, r.Count);
+            if (text.Contains("\"invocationId\":\"s1\"", StringComparison.Ordinal))
+            {
+                Assert.DoesNotContain("\"error\"", text);
+                seenCompletion = true;
+            }
+        }
+        Assert.True(seenCompletion);
+
+        await app.WithDbAsync(async db =>
+        {
+            var saved = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.FirstOrDefaultAsync(
+                db.Messages, m => m.ConversationId == conversationId && m.Content == marker);
+            Assert.NotNull(saved);
+            Assert.Equal(bearerUser.Id, saved!.SenderId);
+        });
+    }
+
     private async Task<WebSocket> ConnectAndHandshakeAsync(string hubPath, string token, CancellationToken ct)
     {
         var socket = await app.ConnectWebSocketAsync(hubPath, token, ct);

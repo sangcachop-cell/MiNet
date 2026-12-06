@@ -73,11 +73,18 @@ public sealed class SqlAppFixture : IAsyncLifetime
         });
 
     public Task<System.Net.WebSockets.WebSocket> ConnectWebSocketAsync(
-        string hubPath, string accessToken, CancellationToken cancellationToken) =>
-        (_factory ?? throw new InvalidOperationException("Fixture has not started."))
-            .Server.CreateWebSocketClient().ConnectAsync(
-                new Uri("wss://localhost" + hubPath + "?access_token=" + Uri.EscapeDataString(accessToken)),
-                cancellationToken);
+        string hubPath, string accessToken, CancellationToken cancellationToken, string? cookieHeader = null)
+    {
+        var wsClient = (_factory ?? throw new InvalidOperationException("Fixture has not started."))
+            .Server.CreateWebSocketClient();
+        if (!string.IsNullOrEmpty(cookieHeader))
+        {
+            wsClient.ConfigureRequest = req => req.Headers.Cookie = cookieHeader;
+        }
+        return wsClient.ConnectAsync(
+            new Uri("wss://localhost" + hubPath + "?access_token=" + Uri.EscapeDataString(accessToken)),
+            cancellationToken);
+    }
 
     public async Task<TestAccount> CreateUserAsync(string role = AppRoles.User, string? name = null)
     {

@@ -255,7 +255,19 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
 
             return Task.CompletedTask;
         };
-    }).AddJwtBearer();
+    }).AddJwtBearer()
+    .AddPolicyScheme("HubAuth", "Hub Cookie or Bearer", options =>
+    {
+        options.ForwardDefaultSelector = context =>
+        {
+            var hasBearer =
+                context.Request.Headers.Authorization.Any(h => h != null && h.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) ||
+                !string.IsNullOrEmpty(context.Request.Query["access_token"]);
+            return hasBearer
+                ? JwtBearerDefaults.AuthenticationScheme
+                : IdentityConstants.ApplicationScheme;
+        };
+    });
 
 builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
     .Configure<IOptions<JwtOptions>, IHostEnvironment>((options, configuredJwt, environment) =>
@@ -548,7 +560,7 @@ app.MapControllerRoute(
 
 var hubAuthPolicy = new AuthorizeAttribute
 {
-    AuthenticationSchemes = $"{IdentityConstants.ApplicationScheme},{JwtBearerDefaults.AuthenticationScheme}"
+    AuthenticationSchemes = "HubAuth"
 };
 app.MapHub<NotificationHub>("/notificationHub", options => options.CloseOnAuthenticationExpiration = true)
     .RequireCors("MobileApi")
