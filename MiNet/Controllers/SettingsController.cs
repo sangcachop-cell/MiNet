@@ -88,10 +88,14 @@ namespace MiNet.Controllers
         [HttpGet]
         public IActionResult ConnectGitHub()
         {
-            if (GetUserId() == null) return RedirectToLogin();
+            var loggedInUserId = GetUserId();
+            if (loggedInUserId == null) return RedirectToLogin();
 
             var redirectUrl = Url.Action(nameof(GitHubCallback), "Settings");
-            var properties = _signInManager.ConfigureExternalAuthenticationProperties("GitHub", redirectUrl);
+            var properties = _signInManager.ConfigureExternalAuthenticationProperties(
+                "GitHub",
+                redirectUrl,
+                loggedInUserId.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
             return Challenge(properties, "GitHub");
         }
 
@@ -101,65 +105,115 @@ namespace MiNet.Controllers
             var loggedInUserId = GetUserId();
             if (loggedInUserId == null) return RedirectToLogin();
 
-            var info = await HttpContext.AuthenticateAsync(IdentityConstants.ExternalScheme);
-            var principal = info?.Principal;
-            if (principal == null)
+            try
             {
-                TempData["GitHubError"] = "GitHub did not return a login. Try again, or link by username below.";
+                var info = await HttpContext.AuthenticateAsync(IdentityConstants.ExternalScheme);
+                var principal = info?.Principal;
+                if (info?.Succeeded != true || principal == null)
+                {
+                    TempData["GitHubError"] = "GitHub did not return a login. Try again, or link by username below.";
+                    return RedirectToAction("Index");
+                }
+
+                string? rawProvider = null;
+                info.Properties?.Items?.TryGetValue("LoginProvider", out rawProvider);
+                if (!string.Equals(rawProvider, "GitHub", StringComparison.OrdinalIgnoreCase))
+                {
+                    TempData["GitHubError"] = "Invalid external authentication provider.";
+                    return RedirectToAction("Index");
+                }
+
+                string? xsrfUserId = null;
+                info.Properties?.Items?.TryGetValue("XsrfId", out xsrfUserId);
+                if (!string.Equals(xsrfUserId, loggedInUserId.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal))
+                {
+                    TempData["GitHubError"] = "GitHub verification did not match your current session.";
+                    return RedirectToAction("Index");
+                }
+
+                var login = principal.FindFirstValue("urn:github:login")
+                            ?? principal.FindFirstValue(ClaimTypes.Name);
+
+                if (string.IsNullOrWhiteSpace(login))
+                {
+                    TempData["GitHubError"] = "GitHub did not return a username.";
+                    return RedirectToAction("Index");
+                }
+
+                long? githubId = long.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var parsedId)
+                    ? parsedId
+                    : null;
+
+                // Public metadata check only; does not modify UserLogins.
+                var owner = await _usersService.GetUserByGitHubLoginAsync(login);
+                if (owner != null && owner.Id != loggedInUserId.Value)
+                {
+                    TempData["GitHubError"] = $"GitHub account @{login} is already linked to another MiNet profile.";
+                    return RedirectToAction("Index");
+                }
+
+                var result = await _gitHubService.GetUserLanguagesAsync(login);
+                if (!string.IsNullOrWhiteSpace(result.Error))
+                {
+                    TempData["GitHubError"] = result.Error;
+                    return RedirectToAction("Index");
+                }
+
+                await _usersService.UpdateGitHubProfileAsync(loggedInUserId.Value, result.Login!, githubId, result.Languages);
+
+                var stack = string.Join(", ", result.Languages.Select(l => l.Language));
+                TempData["GitHubOk"] = string.IsNullOrEmpty(stack)
+                    ? $"Connected GitHub @{result.Login}."
+                    : $"Connected GitHub @{result.Login} — stack: {stack}.";
+
                 return RedirectToAction("Index");
             }
-
-            var login = principal.FindFirstValue("urn:github:login")
-                        ?? principal.FindFirstValue(ClaimTypes.Name);
-
-            if (string.IsNullOrWhiteSpace(login))
+            finally
             {
                 await HttpContext.SignOutAsync(IdentityConstants.ExternalScheme);
-                TempData["GitHubError"] = "GitHub did not return a username.";
-                return RedirectToAction("Index");
             }
-
-            long? githubId = long.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var parsedId)
-                ? parsedId
-                : null;
-
-            // A GitHub account can only be linked to one MiNet profile
-            var owner = await _usersService.GetUserByGitHubLoginAsync(login);
-            if (owner != null && owner.Id != loggedInUserId.Value)
-            {
-                await HttpContext.SignOutAsync(IdentityConstants.ExternalScheme);
-                TempData["GitHubError"] = $"GitHub account @{login} is already linked to another MiNet profile.";
-                return RedirectToAction("Index");
-            }
-
-            var result = await _gitHubService.GetUserLanguagesAsync(login);
-            if (!string.IsNullOrWhiteSpace(result.Error))
-            {
-                await HttpContext.SignOutAsync(IdentityConstants.ExternalScheme);
-                TempData["GitHubError"] = result.Error;
-                return RedirectToAction("Index");
-            }
-
-            await _usersService.UpdateGitHubProfileAsync(loggedInUserId.Value, result.Login!, githubId, result.Languages);
-            await HttpContext.SignOutAsync(IdentityConstants.ExternalScheme);
-
-            var stack = string.Join(", ", result.Languages.Select(l => l.Language));
-            TempData["GitHubOk"] = string.IsNullOrEmpty(stack)
-                ? $"Connected GitHub @{result.Login}."
-                : $"Connected GitHub @{result.Login} — stack: {stack}.";
-
-            return RedirectToAction("Index");
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> UpdateProfilePicture(UpdateProfilePictureVM profilePictureVM)
         {
             var loggedInUserId = GetUserId();
             if (loggedInUserId == null) return RedirectToLogin();
 
-            var uploadedProfilePictureUrl = await _filesService.UploadImageAsync(profilePictureVM.ProfilePictureImage, Data.Helpers.Enums.ImageFileType.ProfilePicture);
+            if (profilePictureVM?.ProfilePictureImage == null || profilePictureVM.ProfilePictureImage.Length == 0)
+            {
+                TempData["UserProfileError"] = "Please select a profile picture image to upload.";
+                TempData["ActiveTab"] = "Profile";
+                return RedirectToAction("Index");
+            }
 
-            await _usersService.UpdateUserProfilePicture(loggedInUserId.Value, uploadedProfilePictureUrl);
+            string uploadedProfilePictureUrl;
+            try
+            {
+                uploadedProfilePictureUrl = await _filesService.UploadImageAsync(
+                    profilePictureVM.ProfilePictureImage,
+                    Data.Helpers.Enums.ImageFileType.ProfilePicture);
+            }
+            catch (ArgumentException ex)
+            {
+                TempData["UserProfileError"] = ex.Message;
+                TempData["ActiveTab"] = "Profile";
+                return RedirectToAction("Index");
+            }
+
+            if (string.IsNullOrWhiteSpace(uploadedProfilePictureUrl))
+            {
+                TempData["UserProfileError"] = "Profile picture upload failed. Please choose a valid image file.";
+                TempData["ActiveTab"] = "Profile";
+                return RedirectToAction("Index");
+            }
+
+            if (!await _usersService.UpdateUserProfilePicture(loggedInUserId.Value, uploadedProfilePictureUrl))
+            {
+                await _filesService.DeleteUploadedImageAsync(uploadedProfilePictureUrl, Data.Helpers.Enums.ImageFileType.ProfilePicture);
+                return RedirectToLogin();
+            }
 
             return RedirectToAction("Index");
         }

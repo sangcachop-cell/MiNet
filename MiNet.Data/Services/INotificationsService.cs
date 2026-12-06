@@ -1,4 +1,4 @@
-﻿using MiNet.Data.Models;
+using MiNet.Data.Models;
 
 namespace MiNet.Data.Services
 {
@@ -13,6 +13,9 @@ namespace MiNet.Data.Services
         Task AddCustomNotificationAsync(int userId, string notificationType, string message, int? postId = null);
         Task<int> GetUnreadNotificationsCountAsync(int userId);
         Task<List<Notification>> GetNotifications(int userId);
+        Task<MiNet.Data.Dtos.Api.NotificationsResponseApiDto> GetNotificationsPageAsync(int userId, int skip = 0, int take = 20);
+        Task<int> MarkAllAsReadAsync(int userId);
+        Task<Notification?> GetNotificationByIdAsync(int notificationId);
         Task SetNotificationAsReadAsync(int notificationId);
     }
 }

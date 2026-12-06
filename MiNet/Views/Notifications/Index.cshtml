@@ -1,0 +1,37 @@
+@model MiNet.Data.Dtos.Api.NotificationsResponseApiDto
+@{
+    ViewData["Title"] = "Notifications";
+    var pagination = (MiNet.ViewModels.PaginationVM)ViewBag.Pagination;
+}
+<main id="site__main" class="2xl:ml-[--w-side] xl:ml-[--w-side-sm] p-2.5 mt-[--m-top]">
+    <div class="web-content">
+        <div class="web-panel">
+            <div class="text-xl font-bold text-black">Notifications</div>
+            <p class="web-muted">@Model.UnreadCount unread</p>
+            @if (Model.UnreadCount > 0)
+            {
+                <form asp-action="MarkAllAsRead" method="post"><input type="hidden" name="page" value="@pagination.Page" /><button type="submit" class="button">Mark all as read</button></form>
+            }
+        </div>
+        @if (Model.Items.Count == 0) { <div class="web-panel">No notifications on this page. New activity will appear here.</div> }
+        @foreach (var notification in Model.Items)
+        {
+            var target = notification.Type switch
+            {
+                NotificationType.FriendRequest or NotificationType.FriendRequestApproved => Url.Action("Index", "Friends"),
+                NotificationType.WeeklyDigest => Url.Action("Index", "Explore"),
+                _ => notification.PostId.HasValue ? Url.Action("Details", "Home", new { postId = notification.PostId }) : null
+            };
+            <article class="web-panel">
+                @if (target != null) { <a href="@target" class="@(notification.IsRead ? "" : "font-bold")">@notification.Message</a> }
+                else { <p class="@(notification.IsRead ? "" : "font-bold")">@notification.Message</p> }
+                <p class="web-muted"><time datetime="@notification.DateCreated.ToString("o")">@notification.DateCreated.ToString("dd/MM/yyyy HH:mm")</time></p>
+                @if (!notification.IsRead)
+                {
+                    <form asp-action="Read" method="post"><input type="hidden" name="notificationId" value="@notification.Id" /><input type="hidden" name="page" value="@pagination.Page" /><button type="submit" class="text-blue-600">Mark as read</button></form>
+                }
+            </article>
+        }
+        <partial name="_Pagination" model="pagination" />
+    </div>
+</main>

@@ -2,7 +2,7 @@
     <div class="p-2 max-xl:bg-white shadow-sm 2xl:w-72 sm:w-64 w-[80%] h-[calc(100vh-64px)] relative z-30 max-lg:border-r dark:max-xl:!bg-slate-700 dark:border-slate-700">
 
         <div class="pr-4" data-simplebar>
-            <nav id="side">
+            <nav id="side" data-web-nav aria-label="Main navigation">
                 <ul>
                     <li>
                         <a asp-controller="Home" asp-action="Index">
@@ -16,6 +16,9 @@
                             <span> Explore </span>
                         </a>
                     </li>
+                    <li><a asp-controller="Notifications" asp-action="Index"><ion-icon name="notifications-outline" class="w-6 text-2xl"></ion-icon><span>Notifications</span></a></li>
+                    <li><a asp-controller="Search" asp-action="Index"><ion-icon name="search-outline" class="w-6 text-2xl"></ion-icon><span>Search</span></a></li>
+                    <li><a asp-controller="Explore" asp-action="Bookmarks"><ion-icon name="bookmark-outline" class="w-6 text-2xl"></ion-icon><span>Saved repositories</span></a></li>
                     <li>
                         <a asp-controller="Favorites" asp-action="Index">
                             <img src="~/images/icons/page.png" class="w-6" />
@@ -36,7 +39,7 @@
                     </li>
                 </ul>
             </nav>
-            <nav id="side" class="font-medium text-sm text-black border-t pt-3 mt-2">
+            <nav id="side-pages" data-web-nav class="font-medium text-sm text-black border-t pt-3 mt-2">
                 <div class="px-3 pb-2 text-sm font-medium">
                     <div class="text-black">Pages</div>
                 </div>

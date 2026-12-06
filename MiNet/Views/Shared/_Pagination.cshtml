@@ -1,0 +1,19 @@
+@model MiNet.ViewModels.PaginationVM
+@{
+    var previous = new Dictionary<string, string>(Model.Filters) { [Model.PageParameter] = (Model.Page - 1).ToString() };
+    var next = new Dictionary<string, string>(Model.Filters) { [Model.PageParameter] = (Model.Page + 1).ToString() };
+}
+@if (Model.TotalCount > 0 || Model.Page > 1)
+{
+    <nav class="web-pagination" aria-label="Pagination">
+        @if (Model.HasPrevious)
+        {
+            <a asp-controller="@Model.Controller" asp-action="@Model.Action" asp-all-route-data="previous" rel="prev">Previous</a>
+        }
+        <span>Page @Model.Page of @Model.TotalPages · @Model.TotalCount results</span>
+        @if (Model.HasNext)
+        {
+            <a asp-controller="@Model.Controller" asp-action="@Model.Action" asp-all-route-data="next" rel="next">Next</a>
+        }
+    </nav>
+}

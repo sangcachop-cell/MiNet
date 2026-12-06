@@ -1,4 +1,5 @@
 @model LoginVM;
+@{ ViewData["Title"] = "Sign in"; }
 
 <div class="sm:flex">
     @*form section*@
@@ -26,7 +27,7 @@
                             <p class="font-semibold">Account Locked</p>
                             <p class="mt-0.5 text-gray-600">@TempData["LoginError"]</p>
                         </div>
-                        <button type="button" onclick="document.getElementById('login-notification').style.display='none'" class="text-gray-400 hover:text-gray-600 transition-colors flex-shrink-0">
+                        <button type="button" aria-label="Dismiss login message" onclick="document.getElementById('login-notification').style.display='none'" class="text-gray-400 hover:text-gray-600 transition-colors flex-shrink-0">
                             <ion-icon name="close" class="text-lg"></ion-icon>
                         </button>
                     </div>
@@ -47,7 +48,7 @@
                                 </p>
                             }
                         </div>
-                        <button type="button" onclick="document.getElementById('login-notification').style.display='none'" class="text-orange-400 hover:text-orange-600 transition-colors flex-shrink-0">
+                        <button type="button" aria-label="Dismiss login message" onclick="document.getElementById('login-notification').style.display='none'" class="text-orange-400 hover:text-orange-600 transition-colors flex-shrink-0">
                             <ion-icon name="close" class="text-lg"></ion-icon>
                         </button>
                     </div>
@@ -108,7 +109,7 @@
                                 </p>
                             }
                         </div>
-                        <button type="button" onclick="document.getElementById('login-notification').style.display='none'" class="text-red-400 hover:text-red-600 transition-colors flex-shrink-0">
+                        <button type="button" aria-label="Dismiss login message" onclick="document.getElementById('login-notification').style.display='none'" class="text-red-400 hover:text-red-600 transition-colors flex-shrink-0">
                             <ion-icon name="close" class="text-lg"></ion-icon>
                         </button>
                     </div>
@@ -117,16 +118,16 @@
 
             <form asp-controller="Authentication" asp-action="Login" method="post" class="space-y-7 text-sm text-black font-medium">
                 <div>
-                    <label asp-for="Email">Email address</label>
+                    <label for="email">Email address</label>
                     <div class="mt-2.5">
-                        <input asp-for="Email" id="email" name="email" type="email" placeholder="Email" required="" class="!w-full" />
+                        <input asp-for="Email" id="email" autocomplete="username" name="email" type="email" placeholder="Email" required="" class="!w-full" />
                         <span asp-validation-for="Email" class="text-red-500 text-xs mt-1"></span>
                     </div>
                 </div>
                 <div>
-                    <label asp-for="Password">Password</label>
+                    <label for="password">Password</label>
                     <div class="mt-2.5">
-                        <input asp-for="Password" id="password" name="password" type="password" placeholder="***" required="" class="!w-full" />
+                        <input asp-for="Password" id="password" autocomplete="current-password" name="password" type="password" placeholder="***" required="" class="!w-full" />
                         <span asp-validation-for="Password" class="text-red-500 text-xs mt-1"></span>
                     </div>
                 </div>

@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore.Metadata.Internal;
+using Microsoft.EntityFrameworkCore.Metadata.Internal;
 using Microsoft.AspNetCore.Identity;
 using System.ComponentModel.DataAnnotations;
 using System;
@@ -15,6 +15,9 @@ namespace MiNet.Data.Models
         public String? ProfilePictureUrl { get; set; }
         public string? Bio { get; set; }
         public bool IsDeleted { get; set; }
+
+        // Existing accounts keep an unknown registration date when this column is added.
+        public DateTime? DateCreated { get; set; } = DateTime.Now;
 
         // GitHub profile linked by the user (login is enough to fetch public repos)
         [MaxLength(100)]

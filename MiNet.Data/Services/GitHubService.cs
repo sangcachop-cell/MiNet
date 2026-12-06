@@ -272,7 +272,8 @@ namespace MiNet.Data.Services
                 }
             }
 
-            _cache.Set(cacheKey, result, UserLanguagesCacheDuration);
+            if (result.Count == languages.Length && result.All(item => item.Available))
+                _cache.Set(cacheKey, result, UserLanguagesCacheDuration);
             return result;
         }
 

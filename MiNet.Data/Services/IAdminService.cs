@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -20,7 +20,10 @@ namespace MiNet.Data.Services
 
         // User Management
         Task<List<User>> GetAllUsersAsync();
-        Task<User> GetUserByIdAsync(int userId);
+        Task<User?> GetUserByIdAsync(int userId);
+        Task<AdminUsersPage> GetUsersPageAsync(string? query, string? status, int skip = 0, int take = 20);
+        Task<bool> IsAdministratorAsync(int userId);
+        Task<Post?> GetPostByIdAsync(int postId);
         Task LockUserAsync(int userId);
         Task UnlockUserAsync(int userId);
         Task DeleteUserAsync(int userId);
@@ -34,7 +37,20 @@ namespace MiNet.Data.Services
         Task ApprovePostAsync(int id);
     }
 
-    // ViewModel cho Dashboard
+    public class AdminUsersPage
+    {
+        public List<User> Items { get; set; } = new();
+        public int TotalCount { get; set; }
+    }
+
+    public class AdminMonthlyGrowth
+    {
+        public DateTime Month { get; set; }
+        public int NewUsers { get; set; }
+        public int NewPosts { get; set; }
+    }
+
+    // Dashboard and analytics data
     public class AdminDashboardViewModel
     {
         public int TotalUsers { get; set; }
@@ -45,5 +61,7 @@ namespace MiNet.Data.Services
         public List<Post> TopPosts { get; set; } = new List<Post>();
         public int NewUsersThisMonth { get; set; }
         public int NewPostsThisMonth { get; set; }
+        public int UnknownRegistrationDates { get; set; }
+        public List<AdminMonthlyGrowth> MonthlyGrowth { get; set; } = new();
     }
 }

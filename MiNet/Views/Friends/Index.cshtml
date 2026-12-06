@@ -13,21 +13,20 @@
                 </div>
             </div>
 
-            <div class="grid grid-cols-2 gap-2">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
                 @foreach (var _friendship in Model.Friends)
                 {
                     var friend = _friendship.SenderId == int.Parse(User.FindFirstValue(System.Security.Claims.ClaimTypes.NameIdentifier)) ?
                             _friendship.Receiver :
                             _friendship.Sender;
-                    <div class="flex md:items-center space-x-4 p-4 rounded-md box">
+                    <div class="flex flex-wrap md:items-center gap-4 p-4 rounded-md box">
 
                         <div class="w-14 h-14 flex-shrink-0 rounded-lg relative">
-                            <img src="@(string.IsNullOrEmpty(friend.ProfilePictureUrl) ? Url.Content("~/images/avatar/user.png") :
-                                                                                         Url.Content(friend.ProfilePictureUrl))"
+                            <img src="@MediaUrlHelper.Avatar(friend.ProfilePictureUrl)"
                                  class="absolute w-full h-full inset-0 rounded-md object-cover shadow-sm" />
                         </div>
 
-                        <div class="flex-1">
+                        <div class="flex-1 min-w-0">
                             <a asp-controller="Users" asp-action="Details" asp-route-userId="@friend.Id" class="text-base font-semibold capitalize text-black">@friend.Name</a>
                         </div>
 
@@ -42,7 +41,7 @@
                             {
                                 <form asp-controller="Chat" asp-action="StartPrivateChat" method="post">
                                     <input type="hidden" name="targetUserId" value="@friend.Id" />
-                                    <button type="submit" class="button bg-primary-soft text-primary gap-1 max-md:hidden">
+                                    <button type="submit" class="button bg-primary-soft text-primary gap-1">
                                         <ion-icon name="chatbubble-ellipses-outline" class="text-xl -ml-1"></ion-icon> Message
                                     </button>
                                 </form>
@@ -50,7 +49,7 @@
 
                             <form asp-controller="Friends" asp-action="RemoveFriend" method="post">
                                 <input type="hidden" name="friendshipId" value="@_friendship.Id" />
-                                <button type="submit" class="button bg-red-soft text-red gap-1 max-md:hidden">
+                                <button type="submit" class="button bg-red-soft text-red gap-1">
                                     <ion-icon name="remove-circle-outline" class="text-xl -ml-1"></ion-icon> Remove
                                 </button>
                             </form>
@@ -69,25 +68,24 @@
                 </div>
             </div>
 
-            <div class="grid grid-cols-2 gap-2">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
                 @foreach (var request in Model.FriendRequestsReceived)
                 {
-                    <div class="flex md:items-center space-x-4 p-4 rounded-md box">
+                    <div class="flex flex-wrap md:items-center gap-4 p-4 rounded-md box">
 
                         <div class="w-14 h-14 flex-shrink-0 rounded-lg relative">
-                            <img src="@(string.IsNullOrEmpty(request.Sender.ProfilePictureUrl) ? Url.Content("~/images/avatar/user.png") :
-                                                                                                 Url.Content(request.Sender.ProfilePictureUrl))"
+                            <img src="@MediaUrlHelper.Avatar(request.Sender.ProfilePictureUrl)"
                                  class="absolute w-full h-full inset-0 rounded-md object-cover shadow-sm" />
                         </div>
 
-                        <div class="flex-1">
+                        <div class="flex-1 min-w-0">
                             <a asp-controller="Users" asp-action="Details" asp-route-userId="@request.Sender.Id" class="text-base font-semibold capitalize text-black">@request.Sender.Name</a>
                         </div>
 
                         <form asp-controller="Friends" asp-action="UpdateFriendRequest" method="post">
                             <input type="hidden" name="requestId" value="@request.Id" />
                             <input type="hidden" name="status" value="@FriendshipStatus.Rejected" />
-                            <button type="submit" class="button bg-red-soft text-red gap-1 max-md:hidden">
+                            <button type="submit" class="button bg-red-soft text-red gap-1">
                                 <ion-icon name="remove-circle-outline" class="text-xl -ml-1"></ion-icon> Reject
                             </button>
                         </form>
@@ -95,7 +93,7 @@
                         <form asp-controller="Friends" asp-action="UpdateFriendRequest" method="post">
                             <input type="hidden" name="requestId" value="@request.Id" />
                             <input type="hidden" name="status" value="@FriendshipStatus.Accepted" />
-                            <button type="submit" class="button bg-primary-soft text-primary gap-1 max-md:hidden">
+                            <button type="submit" class="button bg-primary-soft text-primary gap-1">
                                 <ion-icon name="checkbox-outline" class="text-xl -ml-1"></ion-icon> Accept
                             </button>
                         </form>
@@ -113,30 +111,43 @@
                 </div>
             </div>
 
-            <div class="grid grid-cols-2 gap-2">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
                 @foreach (var request in Model.FriendRequestsSent)
                 {
-                    <div class="flex md:items-center space-x-4 p-4 rounded-md box">
+                    <div class="flex flex-wrap md:items-center gap-4 p-4 rounded-md box">
 
                         <div class="w-14 h-14 flex-shrink-0 rounded-lg relative">
-                            <img src="@(string.IsNullOrEmpty(request.Receiver.ProfilePictureUrl) ? Url.Content("~/images/avatar/user.png") :
-                                                                                                   Url.Content(request.Receiver.ProfilePictureUrl))"
+                            <img src="@MediaUrlHelper.Avatar(request.Receiver.ProfilePictureUrl)"
                                  class="absolute w-full h-full inset-0 rounded-md object-cover shadow-sm" />
                         </div>
 
-                        <div class="flex-1">
+                        <div class="flex-1 min-w-0">
                             <a asp-controller="Users" asp-action="Details" asp-route-userId="@request.Receiver.Id" class="text-base font-semibold capitalize text-black">@request.Receiver.Name</a>
                         </div>
 
                         <form asp-controller="Friends" asp-action="UpdateFriendRequest" method="post">
                             <input type="hidden" name="requestId" value="@request.Id" />
                             <input type="hidden" name="status" value="@FriendshipStatus.Canceled" />
-                            <button type="submit" class="button text-primary gap-1 max-md:hidden">
+                            <button type="submit" class="button text-primary gap-1">
                                 <ion-icon name="remove-circle-outline" class="text-xl -ml-1"></ion-icon> Cancel
                             </button>
                         </form>
                     </div>
                 }
+            </div>
+        }
+
+        @if (Model.Friends.Count == 0 && Model.FriendRequestsReceived.Count == 0 && Model.FriendRequestsSent.Count == 0)
+        {
+            <div class="bg-white rounded-xl shadow-sm border1 p-8 text-center mt-6">
+                <div class="w-14 h-14 mx-auto rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mb-3">
+                    <ion-icon name="people-outline" class="text-3xl"></ion-icon>
+                </div>
+                <h2 class="text-lg font-semibold text-black">No friends or requests yet</h2>
+                <p class="text-sm text-gray-500 mt-1">Explore the feed to discover developers and send friend requests.</p>
+                <a asp-controller="Home" asp-action="Index" class="inline-flex items-center justify-center mt-4 px-5 py-2 rounded-lg bg-primary text-white text-sm font-semibold">
+                    Back to Feed
+                </a>
             </div>
         }
 

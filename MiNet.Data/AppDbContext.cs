@@ -29,6 +29,11 @@ namespace MiNet.Data
         public DbSet<PostRepoShare> PostRepoShares { get; set; }
         public DbSet<RepoBookmark> RepoBookmarks { get; set; }
         public DbSet<UserLanguage> UserLanguages { get; set; }
+        public DbSet<RefreshToken> RefreshTokens { get; set; }
+        public DbSet<DeviceToken> DeviceTokens { get; set; }
+        public DbSet<DeviceTokenRegistrationFence> DeviceTokenRegistrationFences { get; set; }
+        public DbSet<CallSession> CallSessions { get; set; }
+        public DbSet<CallParticipant> CallParticipants { get; set; }
 
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -108,6 +113,7 @@ namespace MiNet.Data
 
             base.OnModelCreating(modelBuilder);
             modelBuilder.Entity<User>().ToTable("Users");
+            modelBuilder.Entity<User>().HasIndex(u => u.DateCreated);
             modelBuilder.Entity<IdentityRole<int>>().ToTable("Roles");
             modelBuilder.Entity<IdentityUserRole<int>>().ToTable("UserRoles");
             modelBuilder.Entity<IdentityUserClaim<int>>().ToTable("UserClaims");
@@ -177,6 +183,28 @@ namespace MiNet.Data
 
             // Conversation configurations
             modelBuilder.Entity<ConversationMember>()
+                .Property(cm => cm.Role)
+                .HasDefaultValue("Member");
+
+            modelBuilder.Entity<ConversationMember>()
+                .Property(cm => cm.IsMuted)
+                .HasDefaultValue(false);
+
+            modelBuilder.Entity<Message>()
+                .Property(m => m.IsDeleted)
+                .HasDefaultValue(false);
+
+            modelBuilder.Entity<ConversationMember>()
+                .HasIndex(cm => new { cm.ConversationId, cm.UserId })
+                .IsUnique();
+
+            modelBuilder.Entity<ConversationMember>()
+                .HasIndex(cm => new { cm.UserId, cm.ConversationId });
+
+            modelBuilder.Entity<Message>()
+                .HasIndex(m => new { m.ConversationId, m.Id });
+
+            modelBuilder.Entity<ConversationMember>()
                 .HasOne(cm => cm.Conversation)
                 .WithMany(c => c.Members)
                 .HasForeignKey(cm => cm.ConversationId)
@@ -200,6 +228,75 @@ namespace MiNet.Data
                 .WithMany()
                 .HasForeignKey(m => m.SenderId)
                 .OnDelete(DeleteBehavior.SetNull);
+
+            // Refresh tokens for API/mobile JWT sessions
+            modelBuilder.Entity<RefreshToken>()
+                .HasOne(rt => rt.User)
+                .WithMany()
+                .HasForeignKey(rt => rt.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<RefreshToken>()
+                .HasIndex(rt => rt.TokenHash)
+                .IsUnique();
+
+            modelBuilder.Entity<RefreshToken>()
+                .HasIndex(rt => rt.UserId);
+
+            // Push notification device tokens (FCM/APNs)
+            modelBuilder.Entity<DeviceToken>()
+                .HasOne(dt => dt.User)
+                .WithMany()
+                .HasForeignKey(dt => dt.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<DeviceToken>()
+                .HasIndex(dt => dt.Token)
+                .IsUnique();
+
+            modelBuilder.Entity<DeviceToken>()
+                .HasIndex(dt => dt.UserId);
+
+            modelBuilder.Entity<DeviceToken>()
+                .Property(dt => dt.RegistrationSequence)
+                .HasDefaultValue(0L);
+
+            modelBuilder.Entity<CallSession>()
+                .HasOne(call => call.Conversation)
+                .WithMany(conversation => conversation.CallSessions)
+                .HasForeignKey(call => call.ConversationId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<CallSession>()
+                .HasIndex(call => new { call.ConversationId, call.DateCreated });
+
+            modelBuilder.Entity<CallSession>()
+                .HasIndex(call => new { call.Status, call.ExpiresAt });
+
+            modelBuilder.Entity<CallParticipant>()
+                .HasOne(participant => participant.CallSession)
+                .WithMany(call => call.Participants)
+                .HasForeignKey(participant => participant.CallSessionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<CallParticipant>()
+                .HasOne(participant => participant.User)
+                .WithMany()
+                .HasForeignKey(participant => participant.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<CallParticipant>()
+                .HasIndex(participant => new { participant.CallSessionId, participant.UserId })
+                .IsUnique();
+
+            modelBuilder.Entity<CallParticipant>()
+                .HasIndex(participant => new { participant.UserId, participant.Status });
+
+            modelBuilder.Entity<Message>()
+                .HasOne(message => message.CallSession)
+                .WithOne()
+                .HasForeignKey<Message>(message => message.CallSessionId)
+                .OnDelete(DeleteBehavior.NoAction);
         }
     }
 }

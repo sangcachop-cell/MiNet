@@ -1,0 +1,46 @@
+@model MiNet.ViewModels.SearchVM
+@{ ViewData["Title"] = "Search"; }
+<main id="site__main" class="2xl:ml-[--w-side] xl:ml-[--w-side-sm] p-2.5 mt-[--m-top]">
+    <div class="web-content">
+        <div class="web-panel">
+            <div class="text-xl font-bold text-black">Search</div>
+            <form asp-action="Index" method="get" class="web-filters" role="search">
+                <label>Posts, people, or #hashtags<input type="search" name="q" value="@(Model.Hashtag ?? Model.Query)" maxlength="200" placeholder="Search MiNet" /></label>
+                <label>Results<select name="type"><option value="all" selected="@(Model.Type == "all")">All</option><option value="posts" selected="@(Model.Type == "posts")">Posts</option><option value="users" selected="@(Model.Type == "users")">People</option></select></label>
+                <button type="submit" class="button bg-primary text-white">Search</button>
+            </form>
+            @if (Model.Error != null) { <p role="alert">@Model.Error</p> }
+            else if (!Model.HasFilters) { <p class="web-muted">Search for a post, developer, repository name, or exact hashtag.</p> }
+        </div>
+        @if (Model.HasFilters && Model.Error == null)
+        {
+            @if (Model.Type != "posts" && Model.Hashtag == null)
+            {
+                <section class="web-panel" aria-label="People results">
+                    <div class="text-lg font-semibold text-black">People (@Model.UsersPagination.TotalCount)</div>
+                    @if (Model.Users.Count == 0) { <p class="web-muted">No people match your search.</p> }
+                    @foreach (var person in Model.Users)
+                    {
+                        <a asp-controller="Users" asp-action="Details" asp-route-userId="@person.Id" class="web-person">
+                            <img src="@MediaUrlHelper.Avatar(person.ProfilePictureUrl)" alt="" width="44" height="44" />
+                            <span><strong>@person.Name</strong><span class="web-muted">@person.UserName</span><span class="web-bio">@person.Bio</span></span>
+                        </a>
+                    }
+                    <partial name="_Pagination" model="Model.UsersPagination" />
+                </section>
+            }
+            @if (Model.Type != "users")
+            {
+                <div class="text-lg font-semibold text-black">Posts (@Model.PostsPagination.TotalCount) @Model.Hashtag</div>
+                <div id="posts-container" class="space-y-4">
+                    @if (Model.Posts.Count == 0) { <div class="web-panel">No posts match your search. Try another keyword or hashtag.</div> }
+                    @foreach (var post in Model.Posts)
+                    {
+                        <partial name="Home/_Post" model="post" view-data='new ViewDataDictionary(ViewData) { { "ShowAllComment", false } }' />
+                    }
+                </div>
+                <partial name="_Pagination" model="Model.PostsPagination" />
+            }
+        }
+    </div>
+</main>

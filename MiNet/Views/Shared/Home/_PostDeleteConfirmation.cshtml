@@ -1,4 +1,4 @@
-﻿<div id="postDeleteDialog" uk-modal>
+<div id="postDeleteDialog" uk-modal>
     <div class="uk-modal-dialog relative mx-auto bg-white rounded-lg shadow-xl w-[400px]">
         <!-- Modal Header -->
         <div class="p-6">
@@ -12,7 +12,8 @@
 
         <!-- Modal Footer-->
         <div class="flex justify-end p-6 text-sm font-medium">
-            <form asp-controller="Home" asp-action="PostRemove">
+            <form asp-controller="Home" asp-action="PostRemove" method="post">
+                <input type="hidden" name="returnUrl" value="@(Context.Request.PathBase + Context.Request.Path + Context.Request.QueryString)" />
                 <input type="hidden" name="postId" id="deleteConfirmationPostId" value="" />
                 <button type="button" class="px-4 py-1.5 rounded-md uk-modal-close">Cancel</button>
                 <button type="submit" class="px-5 py-1.5 bg-gray-100 rounded-md">Delete</button>

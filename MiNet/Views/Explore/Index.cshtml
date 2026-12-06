@@ -79,6 +79,7 @@
                 </div>
 
                 <form method="get" asp-controller="Explore" asp-action="Index" class="flex flex-wrap items-end gap-2 mt-3">
+                    <input type="hidden" name="sort" value="@Model.Sort" />
                     <label class="flex flex-col gap-1 text-xs font-medium text-slate-700">
                         From date
                         <input type="date" name="from" value="@Model.From.ToString("yyyy-MM-dd")" max="@today"
@@ -116,7 +117,7 @@
                         var presetFrom = Model.To.AddDays(-(days - 1)).ToString("yyyy-MM-dd");
                         var presetTo = Model.To.ToString("yyyy-MM-dd");
                         var isActive = Model.RangeInDays == days;
-                        <a href="@Url.Action("Index", "Explore", new { from = presetFrom, to = presetTo, language = Model.Language })"
+                        <a href="@Url.Action("Index", "Explore", new { from = presetFrom, to = presetTo, language = Model.Language, sort = Model.Sort })"
                            class="px-2.5 py-1 rounded-full border1 @(isActive ? "bg-primary text-white" : "bg-slate-100 text-slate-700")">
                             @days days
                         </a>

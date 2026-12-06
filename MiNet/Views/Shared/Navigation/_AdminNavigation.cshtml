@@ -1,0 +1,9 @@
+@{
+    var action = ViewContext.RouteData.Values["action"]?.ToString();
+}
+<nav class="admin-navigation" aria-label="Admin navigation">
+    @foreach (var item in new[] { (Action: "Index", Label: "Dashboard"), (Action: "Users", Label: "Users"), (Action: "ReportedPosts", Label: "Reported posts"), (Action: "Analytics", Label: "Analytics") })
+    {
+        <a asp-controller="Admin" asp-action="@item.Action" aria-current="@(action == item.Action ? "page" : null)" class="@(action == item.Action ? "web-nav-active" : "")">@item.Label</a>
+    }
+</nav>

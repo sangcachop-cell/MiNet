@@ -48,20 +48,23 @@ namespace MiNet.Data.Services
         {
             var since = now.Subtract(MinimumGap);
 
-            // The digest notification itself is the "already sent" marker, so no extra column is needed
-            var alreadySentUserIds = await _context.Notifications
-                .Where(n => n.Type == NotificationType.WeeklyDigest && n.DateCreated >= since)
-                .Select(n => n.UserId)
-                .Distinct()
-                .ToListAsync(cancellationToken);
-
-            var recipients = await _context.Users
-                .Where(u => !u.IsDeleted && !alreadySentUserIds.Contains(u.Id))
+            var recipients = await ParityQueries.PublicUsers(_context)
+                .Where(u => !_context.Notifications.Any(n => n.UserId == u.Id &&
+                    n.Type == NotificationType.WeeklyDigest && n.DateCreated >= since))
                 .Select(u => u.Id)
                 .ToListAsync(cancellationToken);
 
             if (recipients.Count == 0)
                 return 0;
+
+            var languageRows = await _context.UserLanguages.AsNoTracking()
+                .Where(l => recipients.Contains(l.UserId))
+                .Select(l => new { l.UserId, l.Language, l.RepoCount })
+                .ToListAsync(cancellationToken);
+            var languagesByUser = languageRows.GroupBy(l => l.UserId)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(l => l.RepoCount)
+                    .ThenBy(l => l.Language, StringComparer.Ordinal)
+                    .Take(MaxLanguages).Select(l => l.Language).ToList());
 
             var weekTo = now.Date;
             var weekFrom = weekTo.AddDays(-(DigestWindowDays - 1));
@@ -72,12 +75,8 @@ namespace MiNet.Data.Services
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var languages = await _context.UserLanguages
-                    .Where(l => l.UserId == userId)
-                    .OrderByDescending(l => l.RepoCount)
-                    .Take(MaxLanguages)
-                    .Select(l => l.Language)
-                    .ToListAsync(cancellationToken);
+                var languages = languagesByUser.TryGetValue(userId, out var topLanguages)
+                    ? topLanguages : new List<string>();
 
                 var message = await BuildMessageAsync(languages, weekFrom, weekTo, repoOfTheDay, cancellationToken);
                 if (message == null)

@@ -1,6 +1,7 @@
-@inject UserManager<User> UserManager;
+@inject MiNet.Data.Services.IUsersService UsersService
 @{
-    var loggedInUser = await UserManager.GetUserAsync(User);
+    var userId = int.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
+    var loggedInUser = userId > 0 ? await UsersService.GetUser(userId) : null;
     var userName = loggedInUser?.UserName;
     var fullName = loggedInUser?.Name;
     var profilePictureUrl = loggedInUser?.ProfilePictureUrl;
@@ -26,11 +27,11 @@
     </div>
     <div class="flex-1 relative">
         <div class="max-w-[1220px] mx-auto flex items-center">
-            <form id="search--box"
+            <form id="search--box" asp-controller="Search" asp-action="Index" method="get" role="search"
                   class="xl:w-[680px] sm:w-96 sm:relative rounded-xl overflow-hidden z-20 bg-secondery max-md:hidden w-screen left-0 max-sm:fixed max-sm:top-2">
 
                 <ion-icon name="search" class="absolute left-4 top-1/2 -translate-y-1/2"></ion-icon>
-                <input type="text" name="query" placeholder="Search Posts, Friends..." class="w-full !pl-10 !font-normal !bg-transparent h-12 !text-sm" />
+                <input type="search" name="q" maxlength="200" aria-label="Search posts, people, and hashtags" value="@Context.Request.Query["q"]" placeholder="Search posts, people, #hashtags" class="w-full !pl-10 !font-normal !bg-transparent h-12 !text-sm" />
             </form>
         </div>
 
@@ -38,20 +39,22 @@
             <div class="flex items-center sm:gap-4 gap-2 absolute right-5 top-1/2 -translate-y-1/2 text-black">
 
                 @* notification icon *@
-                <button type="button" class="sm:p-2 p-1 rounded-full relative sm:bg-secondery" id="notificationsBtn">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-6 h-6 max-sm:hidden">
+                <button type="button" class="sm:p-2 p-1 rounded-full relative sm:bg-secondery" id="notificationsBtn" aria-label="Notifications">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-6 h-6">
                         <path d="M5.85 3.5a.75.75 0 00-1.117-1 9.719 9.719 0 00-2.348 4.876.75.75 0 001.479.248A8.219 8.219 0 015.85 3.5zM19.267 2.5a.75.75 0 10-1.118 1 8.22 8.22 0 011.987 4.124.75.75 0 001.48-.248A9.72 9.72 0 0019.266 2.5z" />
                         <path fill-rule="evenodd" d="M12 2.25A6.75 6.75 0 005.25 9v.75a8.217 8.217 0 01-2.119 5.52.75.75 0 00.298 1.206c1.544.57 3.16.99 4.831 1.243a3.75 3.75 0 107.48 0 24.583 24.583 0 004.83-1.244.75.75 0 00.298-1.205 8.217 8.217 0 01-2.118-5.52V9A6.75 6.75 0 0012 2.25zM9.75 18c0-.034 0-.067.002-.1a25.05 25.05 0 004.496 0l.002.1a2.25 2.25 0 11-4.5 0z" clip-rule="evenodd" />
                     </svg>
                     <div class="absolute top-0 right-0 -m-1 bg-red-600 text-white text-xs px-1 rounded-full" id="notificationsCount">0</div>
                 </button>
 
-                <div class="hidden bg-white pr-1.5 rounded-lg drop-shadow-xl md:w-[365px] w-screen border2" uk-drop="offset:6;pos: bottom-right; mode: click; animate-out: true;">
+                <div class="bg-white pr-1.5 rounded-lg drop-shadow-xl md:w-[365px] w-screen border2" uk-drop="offset:6;pos: bottom-right; mode: click; animate-out: true;">
 
                     <div class="flex items-center justify-between gap-2 p-4 pb-2">
-                        <h3 class="font-bold text-xl">Notifications</h3>
+                        <div class="font-bold text-xl text-black">Notifications</div>
+                        <a asp-controller="Notifications" asp-action="Index" class="text-blue-600 text-sm">View all</a>
                     </div>
 
+                    <p id="notification-error" role="alert" class="px-4 text-red-600" hidden></p>
                     <div class="text-sm h-[400px] w-full overflow-y-auto pr-2">
                         <div class="pl-2 p-1 text-sm font-normal" id="notification-dropdown">
                             No notifications...
@@ -60,14 +63,14 @@
 
                 </div>
 
-                <div class="rounded-full relative bg-secondery cursor-pointer shrink-0">
-                    <img src="@(string.IsNullOrEmpty(profilePictureUrl) ? Url.Content("~/images/avatar/user.png") : Url.Content("~" + profilePictureUrl))" class="sm:w-9 sm:h-9 w-7 h-7 rounded-full shadow shrink-0" />
-                </div>
-                <div class="hidden bg-white rounded-lg drop-shadow-xl w-64 border2" uk-drop="offset:6;pos: bottom-right;animate-out: true;">
+                <button type="button" aria-label="Account menu" class="rounded-full relative bg-secondery cursor-pointer shrink-0 border-0 p-0">
+                    <img src="@MediaUrlHelper.Avatar(profilePictureUrl)" alt="Account avatar" class="sm:w-9 sm:h-9 w-7 h-7 rounded-full shadow shrink-0" />
+                </button>
+                <div class="bg-white rounded-lg drop-shadow-xl w-64 border2" uk-drop="offset:6;pos: bottom-right; mode: click; animate-out: true;">
 
-                    <a>
+                    <a asp-controller="Users" asp-action="Details" asp-route-userId="@loggedInUser?.Id">
                         <div class="p-4 py-5 flex items-center gap-4">
-                            <img src="@(string.IsNullOrEmpty(profilePictureUrl) ? Url.Content("~/images/avatar/user.png") : Url.Content("~" + profilePictureUrl))" " class="w-10 h-10 rounded-full shadow" />
+                            <img src="@MediaUrlHelper.Avatar(profilePictureUrl)" alt="Account avatar" class="w-10 h-10 rounded-full shadow" />
                             <div class="flex-1">
                                 <h4 class="text-sm font-medium text-black">@fullName</h4>
                                 <div class="text-sm mt-1 text-blue-600 font-light/70">@userName</div>
@@ -82,12 +85,11 @@
                             </div>
                         </a>
                         <hr />
-                        <a asp-controller="Authentication" asp-action="Logout">
-                            <div class="flex items-center gap-2.5 hover:bg-secondery p-2 px-2.5 rounded-md">
+                        <form asp-controller="Authentication" asp-action="Logout" method="post" class="m-0">
+                            <button type="submit" class="w-full text-left flex items-center gap-2.5 hover:bg-secondery p-2 px-2.5 rounded-md cursor-pointer bg-transparent" style="border:0;">
                                 <ion-icon name="exit-outline" class="text-lg"></ion-icon> Log Out
-
-                            </div>
-                        </a>
+                            </button>
+                        </form>
                     </nav>
                 </div>
             </div>
@@ -96,56 +98,4 @@
 </header>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/7.0.5/signalr.min.js"></script>
-<script>
-    document.addEventListener("DOMContentLoaded", () => {
-        fetch("/Notifications/GetCount", {
-            method: 'GET',
-            headers: {
-                'Content-Type':'application/json'
-            }
-        })
-            .then(response => response.json())
-            .then(data => {
-                document.getElementById("notificationsCount").innerHTML = data;
-            })
-            .catch(error => {
-                console.error("Error fetching notification count: ", error);
-            })
-
-        document.getElementById('notificationsBtn').addEventListener('click', () => {
-            fetch('/Notifications/GetNotifications')
-                .then(resp => resp.text())
-                .then(html => {
-                    document.getElementById('notification-dropdown').innerHTML = html;
-                })
-        })
-
-        // SignalR connection for notifications (renamed to avoid conflict with chat)
-        const notificationConnection = new signalR.HubConnectionBuilder()
-            .withUrl("/notificationHub")
-            .withAutomaticReconnect()
-            .build();
-
-        notificationConnection.on("ReceiveNotification", (message) => {
-            document.getElementById("notificationsCount").innerHTML = message;
-        });
-
-        notificationConnection.start()
-            .then(() => console.log("Notification hub connected"))
-            .catch((err) => console.warn("Notification hub error: ", err));
-    })
-    function setNotificationAsRead(notificationId) {
-        console.log('Mark as read => notification => ', notificationId);
-
-        fetch(`/Notifications/SetNotificationAsRead?notificationId=${notificationId}`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            }
-        })
-            .then(resp => resp.text())
-            .then(html => {
-                document.getElementById('notification-dropdown').innerHTML = html;
-            })
-    }
-</script>
+<script src="~/js/notifications.js" asp-append-version="true"></script>

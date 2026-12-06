@@ -3,10 +3,13 @@
 @{
     ViewData["Title"] = "User Details";
     var isLocked = Model.LockoutEnd.HasValue && Model.LockoutEnd > System.DateTimeOffset.UtcNow;
+    var returnUrl = ViewBag.ReturnUrl as string ?? Url.Action("Users");
+    var detailsReturnUrl = Url.Action("UserDetails", new { userId = Model.Id, returnUrl });
 }
 
-<main id="site__main" class="flex-1 overflow-y-auto">
+<main id="site__main" class="flex-1 overflow-y-auto mt-[--m-top]">
     <div class="p-6 bg-gray-50 min-h-screen">
+        <partial name="Navigation/_AdminNavigation" />
 
         <!-- Success Message -->
         @if (TempData["SuccessMessage"] != null)
@@ -22,7 +25,7 @@
 
         <!-- Header -->
         <div class="mb-8">
-            <a href="@Url.Action("Users")" class="text-blue-600 hover:text-blue-800 font-medium mb-4 inline-block">
+            <a href="@returnUrl" class="text-blue-600 hover:text-blue-800 font-medium mb-4 inline-block">
                 ← Back to list
             </a>
             <h1 class="text-3xl font-bold text-gray-900">User Details</h1>
@@ -42,9 +45,7 @@
                     <!-- User Info -->
                     <div class="px-6 pb-6">
                         <div class="flex items-end -mt-16 mb-4">
-                            <img src="@(!string.IsNullOrEmpty(Model.ProfilePictureUrl) ?
-                                                                       Url.Content("~/" + Model.ProfilePictureUrl) :
-                                                                       Url.Content("~/images/avatar/user.png"))"
+                            <img src="@MediaUrlHelper.Avatar(Model.ProfilePictureUrl)"
                                  class="w-32 h-32 rounded-full border-4 border-white" />
                             <div class="ml-4 flex-1">
                                 <h2 class="text-2xl font-bold text-gray-900">@Model.Name</h2>
@@ -128,10 +129,14 @@
                         {
                             @foreach (var post in Model.Posts.OrderByDescending(p => p.DateCreated).Take(5))
                             {
+                                var rawContent = post.Content ?? string.Empty;
+                                var contentPreview = string.IsNullOrWhiteSpace(rawContent)
+                                    ? "(No text)"
+                                    : (rawContent.Length > 100 ? rawContent.Substring(0, 100) + "..." : rawContent);
                                 <div class="p-6 hover:bg-gray-50 transition">
                                     <div class="flex justify-between items-start">
                                         <div class="flex-1">
-                                            <p class="text-gray-800">@post.Content.Substring(0, Math.Min(100, post.Content.Length))...</p>
+                                            <p class="text-gray-800">@contentPreview</p>
                                             <div class="flex gap-4 mt-2 text-xs text-gray-500">
                                                 <span>❤️ @(post.Likes?.Count ?? 0)</span>
                                                 <span>💬 @(post.Comments?.Count ?? 0)</span>
@@ -140,7 +145,7 @@
                                         </div>
                                         <a href="@Url.Action("PostDetails", new { postId = post.Id })"
                                            class="text-blue-600 hover:text-blue-800 font-medium ml-4 whitespace-nowrap">
-                                            👁️ Xem
+                                            View
                                         </a>
                                     </div>
                                 </div>
@@ -161,6 +166,7 @@
                     @if (isLocked)
                     {
                         <form asp-controller="Admin" asp-action="UnlockUser" method="post" class="mb-3">
+                            <input type="hidden" name="returnUrl" value="@detailsReturnUrl" />
                             <input type="hidden" name="userId" value="@Model.Id" />
                             <button type="submit" class="w-full bg-green-600 text-white px-4 py-3 rounded-lg hover:bg-green-700 font-semibold transition">
                                 <ion-icon name="lock-open-outline" class="mr-2"></ion-icon> Unlock
@@ -170,6 +176,7 @@
                     else
                     {
                         <form asp-controller="Admin" asp-action="LockUser" method="post" class="mb-3">
+                            <input type="hidden" name="returnUrl" value="@detailsReturnUrl" />
                             <input type="hidden" name="userId" value="@Model.Id" />
                             <button type="submit" class="w-full bg-orange-600 text-white px-4 py-3 rounded-lg hover:bg-orange-700 font-semibold transition">
                                 <ion-icon name="lock-closed-outline" class="mr-2"></ion-icon> Lock
@@ -178,6 +185,7 @@
                     }
 
                     <form asp-controller="Admin" asp-action="DeleteUser" method="post" onsubmit="return confirm('WARNING: This will permanently delete this user account and ALL associated data (posts, comments, likes, friendships, etc.). This action CANNOT be undone. Are you sure you want to proceed?');">
+                        <input type="hidden" name="returnUrl" value="@returnUrl" />
                         <input type="hidden" name="userId" value="@Model.Id" />
                         <button type="submit" class="w-full bg-red-600 text-white px-4 py-3 rounded-lg hover:bg-red-700 font-semibold transition">
                             <ion-icon name="trash-outline" class="mr-2"></ion-icon> Delete Permanently

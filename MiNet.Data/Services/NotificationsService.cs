@@ -1,8 +1,10 @@
-﻿using MiNet.Data.Models;
+using System.Globalization;
+using MiNet.Data.Models;
 using MiNet.Data.Helpers.Constants;
 using MiNet.Data.Hubs;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace MiNet.Data.Services
 {
@@ -10,10 +12,19 @@ namespace MiNet.Data.Services
     {
         private readonly AppDbContext _context;
         private readonly IHubContext<NotificationHub> _hubContext;
-        public NotificationsService(AppDbContext context, IHubContext<NotificationHub> hubContext)
+        private readonly IPushNotificationService _pushNotificationService;
+        private readonly ILogger<NotificationsService> _logger;
+
+        public NotificationsService(
+            AppDbContext context,
+            IHubContext<NotificationHub> hubContext,
+            IPushNotificationService pushNotificationService,
+            ILogger<NotificationsService> logger)
         {
             _context = context;
             _hubContext = hubContext;
+            _pushNotificationService = pushNotificationService;
+            _logger = logger;
         }
 
         public async Task AddNewNotificationAsync(int userId, string notificationType, string userFullName, int? postId)
@@ -41,6 +52,31 @@ namespace MiNet.Data.Services
 
             await _hubContext.Clients.User(userId.ToString())
                 .SendAsync("ReceiveNotification", notificationNumber);
+
+            try
+            {
+                var data = new Dictionary<string, string>
+                {
+                    ["type"] = notificationType ?? string.Empty,
+                    ["notificationId"] = newNotification.Id.ToString(CultureInfo.InvariantCulture)
+                };
+
+                if (postId.HasValue)
+                {
+                    data["postId"] = postId.Value.ToString(CultureInfo.InvariantCulture);
+                }
+
+                using var pushCts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                await _pushNotificationService.SendToUserAsync(userId, "MiNet", message, data, pushCts.Token);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Failed to send push notification for notification {NotificationId} to user {UserId}.",
+                    newNotification.Id,
+                    userId);
+            }
         }
 
         public async Task<int> GetUnreadNotificationsCountAsync(int userId)
@@ -62,18 +98,70 @@ namespace MiNet.Data.Services
             return allNotifications;
         }
 
+        public async Task<Notification?> GetNotificationByIdAsync(int notificationId)
+        {
+            return await _context.Notifications.FirstOrDefaultAsync(n => n.Id == notificationId);
+        }
+
+        public async Task<MiNet.Data.Dtos.Api.NotificationsResponseApiDto> GetNotificationsPageAsync(
+            int userId, int skip = 0, int take = 20)
+        {
+            (skip, take) = ParityQueries.Page(skip, take);
+            var query = _context.Notifications.AsNoTracking().Where(n => n.UserId == userId);
+            var totalCount = await query.CountAsync();
+            var unreadCount = await query.CountAsync(n => !n.IsRead);
+            var items = skip >= totalCount ? new List<Notification>() : await query
+                .OrderByDescending(n => n.DateCreated).ThenByDescending(n => n.Id)
+                .Skip(skip).Take(take).ToListAsync();
+            return new MiNet.Data.Dtos.Api.NotificationsResponseApiDto
+            {
+                TotalCount = totalCount,
+                UnreadCount = unreadCount,
+                Skip = skip,
+                Take = take,
+                Items = items.Select(n => new MiNet.Data.Dtos.Api.NotificationApiDto
+                {
+                    Id = n.Id,
+                    Message = n.Message ?? string.Empty,
+                    IsRead = n.IsRead,
+                    Type = n.Type ?? string.Empty,
+                    PostId = n.PostId,
+                    DateCreated = n.DateCreated,
+                    DateUpdated = n.DateUpdated
+                }).ToList()
+            };
+        }
+
+        public async Task<int> MarkAllAsReadAsync(int userId)
+        {
+            // Notifications arriving after this snapshot retain their unread state.
+            var cutoffId = await _context.Notifications.Where(n => n.UserId == userId)
+                .MaxAsync(n => (int?)n.Id) ?? 0;
+            var now = DateTime.Now;
+            await _context.Notifications.Where(n => n.UserId == userId && n.Id <= cutoffId && !n.IsRead)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(n => n.IsRead, true)
+                    .SetProperty(n => n.DateUpdated, now));
+            return await PublishUnreadCountAsync(userId);
+        }
+
         public async Task SetNotificationAsReadAsync(int notificationId)
         {
-            var notificationDb = await _context.Notifications.FirstOrDefaultAsync(n => n.Id == notificationId);
+            var userId = await _context.Notifications.Where(n => n.Id == notificationId)
+                .Select(n => (int?)n.UserId).FirstOrDefaultAsync();
+            if (!userId.HasValue)
+                return;
+            var now = DateTime.Now;
+            await _context.Notifications.Where(n => n.Id == notificationId && !n.IsRead)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(n => n.IsRead, true)
+                    .SetProperty(n => n.DateUpdated, now));
+            await PublishUnreadCountAsync(userId.Value);
+        }
 
-            if (notificationDb != null)
-            {
-                notificationDb.DateUpdated = DateTime.Now;
-                notificationDb.IsRead = true;
-
-                _context.Notifications.Update(notificationDb);
-                await _context.SaveChangesAsync();
-            }
+        private async Task<int> PublishUnreadCountAsync(int userId)
+        {
+            var unread = await GetUnreadNotificationsCountAsync(userId);
+            await _hubContext.Clients.User(userId.ToString()).SendAsync("ReceiveNotification", unread);
+            return unread;
         }
 
         private string GetPostMessage(string notificationType, string userFullName)

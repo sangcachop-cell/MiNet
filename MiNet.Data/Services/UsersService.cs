@@ -1,11 +1,7 @@
-﻿using MiNet.Data.Dtos;
+using MiNet.Data.Dtos;
+using MiNet.Data.Helpers;
 using MiNet.Data.Models;
 using Microsoft.EntityFrameworkCore;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace MiNet.Data.Services
 {
@@ -19,35 +15,45 @@ namespace MiNet.Data.Services
 
         public async Task<User> GetUser(int loggedInUserId)
         {
-            return await _appDbContext.Users.FirstOrDefaultAsync(n => n.Id == loggedInUserId) ?? new User();
+            return await _appDbContext.Users.AsNoTracking().FirstOrDefaultAsync(n => n.Id == loggedInUserId) ?? new User();
         }
 
-        public async Task UpdateUserProfilePicture(int loggedInUserId, string profilePictureUrl)
+        public async Task<bool> UpdateUserProfilePicture(
+            int loggedInUserId,
+            string profilePictureUrl,
+            string? expectedStampHash = null)
         {
-            var userDb = await _appDbContext.Users.FirstOrDefaultAsync(n => n.Id == loggedInUserId);
+            await using var scope = await AccountSecurityTransaction.BeginOrJoinAccountLockAsync(_appDbContext, loggedInUserId);
+            var userDb = await AccountSecurityTransaction.ReloadLockedUserAsync(_appDbContext, loggedInUserId);
+            if (!IsEligibleActiveUser(userDb, expectedStampHash))
+                return false;
 
-            if (userDb != null)
+            userDb!.ProfilePictureUrl = profilePictureUrl;
+            _appDbContext.Users.Update(userDb);
+            await _appDbContext.SaveChangesAsync();
+            await scope.CommitIfOwnedAsync();
+            return true;
+        }
+
+        public async Task<List<Post>> GetUserPosts(int userId, int? viewerUserId = null)
+        {
+            return await ParityQueries.WithPostDetails(ParityQueries.VisiblePosts(_appDbContext, viewerUserId ?? 0)
+                    .Where(p => p.UserId == userId))
+                .OrderByDescending(p => p.DateCreated).ThenByDescending(p => p.Id).ToListAsync();
+        }
+
+        public async Task<PagedPostsResult> GetUserPostsPageAsync(int userId, int viewerUserId, int skip = 0, int take = 20)
+        {
+            (skip, take) = ParityQueries.Page(skip, take);
+            var query = ParityQueries.VisiblePosts(_appDbContext, viewerUserId).Where(p => p.UserId == userId);
+            var count = await query.CountAsync();
+            return new PagedPostsResult
             {
-                userDb.ProfilePictureUrl = profilePictureUrl;
-                _appDbContext.Users.Update(userDb);
-                await _appDbContext.SaveChangesAsync();
-            }
-        }
-
-        public async Task<List<Post>> GetUserPosts(int userId)
-        {
-            var allPosts = await _appDbContext.Posts
-                .Where(n => n.UserId == userId && n.Reports.Count < 5 && !n.IsDeleted)
-                .Include(n => n.User)
-                .Include(n => n.Likes)
-                .Include(n => n.Favorites)
-                .Include(n => n.Comments).ThenInclude(n => n.User)
-                .Include(n => n.Reports)
-                .Include(n => n.RepoShare)
-                .OrderByDescending(n => n.DateCreated)
-                .ToListAsync();
-
-            return allPosts;
+                TotalCount = count,
+                Items = skip >= count ? new List<Post>() : await ParityQueries.WithPostDetails(query)
+                    .OrderByDescending(p => p.DateCreated).ThenByDescending(p => p.Id)
+                    .Skip(skip).Take(take).ToListAsync()
+            };
         }
 
         public async Task<List<UserLanguage>> GetUserLanguagesAsync(int userId)
@@ -58,16 +64,24 @@ namespace MiNet.Data.Services
                 .ToListAsync();
         }
 
-        public async Task UpdateGitHubProfileAsync(int userId, string login, long? githubId, List<GitHubUserLanguageDto> languages)
+        public async Task<bool> UpdateGitHubProfileAsync(
+            int userId,
+            string login,
+            long? githubId,
+            List<GitHubUserLanguageDto> languages,
+            string? expectedStampHash = null)
         {
-            var user = await _appDbContext.Users
-                .Include(u => u.Languages)
-                .FirstOrDefaultAsync(u => u.Id == userId);
+            await using var scope = await AccountSecurityTransaction.BeginOrJoinAccountLockAsync(_appDbContext, userId);
+            var user = await AccountSecurityTransaction.ReloadLockedUserAsync(_appDbContext, userId);
+            if (!IsEligibleActiveUser(user, expectedStampHash))
+                return false;
 
-            if (user == null) return;
+            await _appDbContext.Entry(user!).Collection(u => u.Languages).LoadAsync();
 
-            user.GitHubLogin = login;
-            user.GitHubId = githubId;
+            user!.GitHubLogin = login;
+            // Metadata-only syncs pass null; only an OAuth result may replace the linked GitHub ID.
+            if (githubId.HasValue)
+                user.GitHubId = githubId;
             user.GitHubSyncedAt = DateTime.Now;
 
             _appDbContext.UserLanguages.RemoveRange(user.Languages);
@@ -84,17 +98,20 @@ namespace MiNet.Data.Services
 
             _appDbContext.Users.Update(user);
             await _appDbContext.SaveChangesAsync();
+            await scope.CommitIfOwnedAsync();
+            return true;
         }
 
-        public async Task UnlinkGitHubAsync(int userId)
+        public async Task<bool> UnlinkGitHubAsync(int userId, string? expectedStampHash = null)
         {
-            var user = await _appDbContext.Users
-                .Include(u => u.Languages)
-                .FirstOrDefaultAsync(u => u.Id == userId);
+            await using var scope = await AccountSecurityTransaction.BeginOrJoinAccountLockAsync(_appDbContext, userId);
+            var user = await AccountSecurityTransaction.ReloadLockedUserAsync(_appDbContext, userId);
+            if (!IsEligibleActiveUser(user, expectedStampHash))
+                return false;
 
-            if (user == null) return;
+            await _appDbContext.Entry(user!).Collection(u => u.Languages).LoadAsync();
 
-            user.GitHubLogin = null;
+            user!.GitHubLogin = null;
             user.GitHubId = null;
             user.GitHubSyncedAt = null;
 
@@ -102,6 +119,8 @@ namespace MiNet.Data.Services
 
             _appDbContext.Users.Update(user);
             await _appDbContext.SaveChangesAsync();
+            await scope.CommitIfOwnedAsync();
+            return true;
         }
 
         public async Task<User?> GetUserByGitHubLoginAsync(string login)
@@ -111,7 +130,24 @@ namespace MiNet.Data.Services
             var normalized = login.Trim().ToLower();
 
             return await _appDbContext.Users
-                .FirstOrDefaultAsync(u => u.GitHubLogin != null && u.GitHubLogin.ToLower() == normalized);
+                .Where(u => !u.IsDeleted && u.GitHubLogin != null && u.GitHubLogin.ToLower() == normalized)
+                .FirstOrDefaultAsync();
+        }
+
+        private static bool IsEligibleActiveUser(User? user, string? expectedStampHash)
+        {
+            if (user == null || user.IsDeleted)
+                return false;
+
+            var now = DateTimeOffset.UtcNow;
+            if (user.LockoutEnabled && user.LockoutEnd.HasValue && user.LockoutEnd > now)
+                return false;
+
+            if (!string.IsNullOrEmpty(expectedStampHash) &&
+                !SecurityStampFingerprint.Matches(user.Id, user.SecurityStamp, expectedStampHash))
+                return false;
+
+            return true;
         }
     }
 }
