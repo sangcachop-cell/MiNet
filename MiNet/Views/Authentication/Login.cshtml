@@ -1,5 +1,10 @@
 @model LoginVM;
-@{ ViewData["Title"] = "Sign in"; }
+@{
+    ViewData["Title"] = "Sign in";
+    var externalProviders = ViewBag.UsableExternalProviders as IReadOnlySet<string>;
+    bool hasGoogle = externalProviders?.Contains("Google") == true;
+    bool hasGitHub = externalProviders?.Contains("GitHub") == true;
+}
 
 <div class="sm:flex">
     @*form section*@
@@ -11,6 +16,14 @@
                 <h2 class="text-2xl font-semibold mb-1.5">Sign in to your account</h2>
                 <p class="text-sm text-gray-700 font-normal">If you have not signed up yet. <a asp-controller="Authentication" asp-action="Register" class="text-blue-700">Register here!</a></p>
             </div>
+
+            @if (TempData["LoginSuccess"] is string loginSuccess)
+            {
+                <div class="flex items-start gap-3 p-4 rounded-lg bg-green-50 border border-green-200 text-green-800 text-sm" role="status">
+                    <ion-icon name="checkmark-circle" class="text-xl text-green-600 flex-shrink-0 mt-0.5"></ion-icon>
+                    <div class="flex-1">@loginSuccess</div>
+                </div>
+            }
 
             @if (TempData["LoginError"] != null)
             {
@@ -134,26 +147,35 @@
 
                 <div class="flex items-center justify-between">
                     <div class="flex items-center gap-2.5">
-                        <input id="rememberme" name="rememberme" type="checkbox">
+                        <input asp-for="RememberMe" id="rememberme" type="checkbox" />
                         <label for="rememberme" class="font-normal">Remember me</label>
                     </div>
-                    <a href="#" class="text-blue-700">Forget password</a>
+                    <a asp-controller="Authentication" asp-action="ForgotPassword" class="text-blue-700">Forgot password?</a>
                 </div>
 
                 <div>
                     <button type="submit" class="button bg-primary text-white w-full">Sign in</button>
                 </div>
 
-                <div class="text-center flex items-center gap-6">
-                    <hr class="flex-1 border-slate-200">
-                    Or continue with
-                    <hr class="flex-1 border-slate-200">
-                </div>
+                @if (hasGoogle || hasGitHub)
+                {
+                    <div class="text-center flex items-center gap-6">
+                        <hr class="flex-1 border-slate-200">
+                        Or continue with
+                        <hr class="flex-1 border-slate-200">
+                    </div>
 
-                <div class="flex gap-2">
-                    <a asp-controller="Authentication" asp-action="ExternalLogin" asp-route-provider="Google" class="button flex-1 flex items-center gap-2 bg-primary text-white text-sm"> <ion-icon name="logo-google" class="text-lg"></ion-icon> google </a>
-                    <a asp-controller="Authentication" asp-action="ExternalLogin" asp-route-provider="GitHub" class="button flex-1 flex items-center gap-2 bg-black text-white text-sm"><ion-icon name="logo-github" class="text-lg"></ion-icon> github </a>
-                </div>
+                    <div class="flex gap-2">
+                        @if (hasGoogle)
+                        {
+                            <a asp-controller="Authentication" asp-action="ExternalLogin" asp-route-provider="Google" class="button flex-1 flex items-center gap-2 bg-primary text-white text-sm"> <ion-icon name="logo-google" class="text-lg"></ion-icon> Google </a>
+                        }
+                        @if (hasGitHub)
+                        {
+                            <a asp-controller="Authentication" asp-action="ExternalLogin" asp-route-provider="GitHub" class="button flex-1 flex items-center gap-2 bg-black text-white text-sm"><ion-icon name="logo-github" class="text-lg"></ion-icon> GitHub </a>
+                        }
+                    </div>
+                }
             </form>
         </div>
     </div>

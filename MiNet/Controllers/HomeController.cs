@@ -289,7 +289,7 @@ namespace MiNet.Controllers
             if (post.IsPrivate && post.UserId != loggedInUserId.Value)
                 return Forbid();
 
-            if (comment.UserId != loggedInUserId.Value && post.UserId != loggedInUserId.Value)
+            if (comment.UserId != loggedInUserId.Value && post.UserId != loggedInUserId.Value && !User.IsInRole(AppRoles.Admin))
                 return Forbid();
 
             await _postsService.RemovePostCommentAsync(removeCommentVM.CommentId);

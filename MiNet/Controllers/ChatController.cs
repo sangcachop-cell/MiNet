@@ -84,14 +84,14 @@ namespace MiNet.Controllers
         }
 
         [HttpGet]
-        public async Task<IActionResult> History(int id, int? beforeId = null, int? afterId = null, int? throughId = null)
+        public async Task<IActionResult> History(int id, int? beforeId = null, int? afterId = null, int? throughId = null, string? q = null)
         {
             var userId = GetUserId();
             if (!userId.HasValue) return Unauthorized();
             try
             {
                 return Json(await _chatService.GetMessagesPageAsync(id, userId.Value,
-                    beforeId: beforeId, afterId: afterId, throughId: throughId));
+                    beforeId: beforeId, afterId: afterId, search: q, throughId: throughId));
             }
             catch (ChatOperationException ex) { return ChatError(ex); }
         }

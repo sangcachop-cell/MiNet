@@ -66,7 +66,11 @@ class ApiClient {
     return normalized.startsWith('/api/auth/login') ||
         normalized.startsWith('/api/auth/register') ||
         normalized.startsWith('/api/auth/refresh') ||
-        normalized.startsWith('/api/auth/github/');
+        normalized.startsWith('/api/auth/github/') ||
+        normalized.startsWith('/api/auth/forgot-password') ||
+        normalized.startsWith('/api/auth/reset-password') ||
+        normalized.startsWith('/api/auth/email/confirmation') ||
+        normalized.startsWith('/api/auth/confirm-email');
   }
 
   static bool _shouldSkipAutoRefresh(String path) {
@@ -344,10 +348,15 @@ class ApiClient {
 
   Future<void> delete(
     String path, {
+    Object? data,
     Map<String, dynamic>? queryParameters,
   }) async {
     try {
-      await _dio.delete<void>(path, queryParameters: queryParameters);
+      await _dio.delete<void>(
+        path,
+        data: data,
+        queryParameters: queryParameters,
+      );
     } on DioException catch (e) {
       throw ApiException.fromDio(e);
     }

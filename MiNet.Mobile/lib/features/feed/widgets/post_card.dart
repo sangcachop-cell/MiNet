@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -28,6 +29,7 @@ class PostCard extends StatelessWidget {
   final Future<PostItem> Function()? onLoadComments;
   final ValueChanged<PostAuthor>? onCommentAuthorTap;
   final VoidCallback? onAuthorTap;
+  final ValueChanged<String>? onHashtagTap;
 
   const PostCard({
     super.key,
@@ -44,6 +46,7 @@ class PostCard extends StatelessWidget {
     this.onLoadComments,
     this.onCommentAuthorTap,
     this.onAuthorTap,
+    this.onHashtagTap,
   });
 
   List<PopupMenuEntry<_PostMenuAction>> _buildMenuItems(BuildContext context) {
@@ -259,7 +262,11 @@ class PostCard extends StatelessWidget {
                 if (segments[i].isCode)
                   _CodeBlockCard(segment: segments[i])
                 else
-                  Text(segments[i].text, style: theme.textTheme.bodyLarge),
+                  _HashtagText(
+                    text: segments[i].text,
+                    style: theme.textTheme.bodyLarge,
+                    onHashtagTap: onHashtagTap,
+                  ),
               ],
             ],
             if (resolvedImage != null) ...[
@@ -462,60 +469,177 @@ class _CodeBlockCard extends StatelessWidget {
   }
 }
 
+class _HashtagText extends StatefulWidget {
+  final String text;
+  final TextStyle? style;
+  final ValueChanged<String>? onHashtagTap;
+
+  const _HashtagText({
+    required this.text,
+    this.style,
+    this.onHashtagTap,
+  });
+
+  @override
+  State<_HashtagText> createState() => _HashtagTextState();
+}
+
+class _HashtagTextState extends State<_HashtagText> {
+  static final RegExp _hashtagPattern = RegExp(r'(^|\s)(#[A-Za-z0-9_]+)');
+  final List<TapGestureRecognizer> _recognizers = [];
+
+  @override
+  void dispose() {
+    _clearRecognizers();
+    super.dispose();
+  }
+
+  void _clearRecognizers() {
+    for (final recognizer in _recognizers) {
+      recognizer.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _clearRecognizers();
+    final onTap = widget.onHashtagTap;
+    if (onTap == null || !widget.text.contains('#')) {
+      return Text(widget.text, style: widget.style);
+    }
+
+    final matches = _hashtagPattern.allMatches(widget.text).toList();
+    if (matches.isEmpty) {
+      return Text(widget.text, style: widget.style);
+    }
+
+    final theme = Theme.of(context);
+    final hashtagStyle = (widget.style ?? theme.textTheme.bodyLarge)?.copyWith(
+      color: theme.colorScheme.primary,
+      fontWeight: FontWeight.w500,
+    );
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+
+    for (final match in matches) {
+      final leadingSpace = match.group(1) ?? '';
+      final hashtag = match.group(2)!;
+      final tagStart = match.start + leadingSpace.length;
+      if (tagStart > cursor) {
+        spans.add(TextSpan(text: widget.text.substring(cursor, tagStart)));
+      }
+      final recognizer = TapGestureRecognizer()..onTap = () => onTap(hashtag);
+      _recognizers.add(recognizer);
+      spans.add(
+        TextSpan(
+          text: hashtag,
+          style: hashtagStyle,
+          recognizer: recognizer,
+        ),
+      );
+      cursor = match.end;
+    }
+
+    if (cursor < widget.text.length) {
+      spans.add(TextSpan(text: widget.text.substring(cursor)));
+    }
+
+    return Text.rich(TextSpan(style: widget.style, children: spans));
+  }
+}
+
 class _PostImageFrame extends StatelessWidget {
   final String imageUrl;
 
   const _PostImageFrame({required this.imageUrl});
 
+  void _openFullscreen(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog.fullscreen(
+        backgroundColor: Colors.black,
+        child: Stack(
+          children: [
+            Center(
+              child: InteractiveViewer(
+                minScale: 0.8,
+                maxScale: 4.0,
+                child: Image.network(imageUrl, fit: BoxFit.contain),
+              ),
+            ),
+            Positioned(
+              top: 16,
+              right: 16,
+              child: SafeArea(
+                child: IconButton.filled(
+                  tooltip: 'Close image',
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  icon: const Icon(Icons.close),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: theme.colorScheme.outline),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 320),
-        child: Image.network(
-          imageUrl,
-          width: double.infinity,
-          fit: BoxFit.cover,
-          loadingBuilder: (context, child, loadingProgress) {
-            if (loadingProgress == null) return child;
-            return const SizedBox(
-              height: 180,
-              child: Center(
-                child: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+    return GestureDetector(
+      onTap: () => _openFullscreen(context),
+      child: Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: theme.colorScheme.outline),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 320),
+          child: Image.network(
+            imageUrl,
+            width: double.infinity,
+            fit: BoxFit.cover,
+            loadingBuilder: (context, child, loadingProgress) {
+              if (loadingProgress == null) return child;
+              return const SizedBox(
+                height: 180,
+                child: Center(
+                  child: SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
                 ),
-              ),
-            );
-          },
-          errorBuilder: (context, _, _) {
-            return SizedBox(
-              height: 132,
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.broken_image_outlined,
-                      size: 24,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Text('Image unavailable', style: theme.textTheme.bodySmall),
-                  ],
+              );
+            },
+            errorBuilder: (context, _, _) {
+              return SizedBox(
+                height: 132,
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.broken_image_outlined,
+                        size: 24,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        'Image unavailable',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );
@@ -1145,31 +1269,38 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                       ),
                     ),
                     const SizedBox(width: AppSpacing.sm),
-                    FilledButton(
-                      onPressed:
-                          _isSubmitting ||
-                              _isLoading ||
-                              _loadError != null ||
-                              _controller.text.trim().isEmpty
-                          ? null
-                          : _submitComment,
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(44, 44),
-                        padding: EdgeInsets.zero,
-                      ),
-                      child: _isSubmitting
-                          ? SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: theme.colorScheme.onPrimary,
-                              ),
-                            )
-                          : Semantics(
-                              label: 'Send comment',
-                              child: Icon(Icons.send_outlined, size: 18),
-                            ),
+                    ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: _controller,
+                      builder: (context, value, _) {
+                        final canSend =
+                            !_isSubmitting &&
+                            !_isLoading &&
+                            _loadError == null &&
+                            value.text.trim().isNotEmpty;
+                        return FilledButton(
+                          onPressed: canSend ? _submitComment : null,
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(44, 44),
+                            padding: EdgeInsets.zero,
+                          ),
+                          child: _isSubmitting
+                              ? SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: theme.colorScheme.onPrimary,
+                                  ),
+                                )
+                              : Semantics(
+                                  label: 'Send comment',
+                                  child: const Icon(
+                                    Icons.send_outlined,
+                                    size: 18,
+                                  ),
+                                ),
+                        );
+                      },
                     ),
                   ],
                 ),

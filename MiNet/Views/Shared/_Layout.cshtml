@@ -10,6 +10,15 @@
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/MiNet.styles.css" asp-append-version="true" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css" />
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('minet-theme') === 'dark') {
+                    document.documentElement.classList.add('dark');
+                }
+            } catch (_) { }
+        })();
+    </script>
     @await RenderSectionAsync("Styles", required: false)
 </head>
 <body>
@@ -42,9 +51,9 @@
     <script src="~/js/site.js" asp-append-version="true"></script>
 
     @* //asset script *@
-    <script src="~/js/uikit.min.js"></script>
-    <script src="~/js/simplebar.js"></script>
-    <script src="~/js/script.js"></script>
+    <script src="~/js/uikit.min.js" asp-append-version="true"></script>
+    <script src="~/js/simplebar.js" asp-append-version="true"></script>
+    <script src="~/js/script.js" asp-append-version="true"></script>
 
     @* Ion Icon *@
     <script type="module" src="https://unpkg.com/ionicons@5.5.2/dist/ionicons/ionicons.esm.js"></script>

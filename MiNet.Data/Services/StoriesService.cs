@@ -29,6 +29,7 @@ namespace MiNet.Data.Services
                 .Where(story => !story.IsDeleted && story.DateCreated >= cutoff && activeUserIds.Contains(story.UserId))
                 .Include(s => s.User)
                 .OrderByDescending(story => story.DateCreated).ThenByDescending(story => story.Id)
+                .Take(100)
                 .ToListAsync();
 
             return allStories;

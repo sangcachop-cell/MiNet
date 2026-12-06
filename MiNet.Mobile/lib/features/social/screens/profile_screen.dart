@@ -287,7 +287,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final social = context.watch<SocialProvider>();
     final devices = social.devices;
     final posts = social.myPosts;
-    final postCount = _postsController?.totalCount ?? posts.length;
+    final postCount = _postsController?.effectiveCount ?? posts.length;
 
     return Scaffold(
       appBar: AppBar(
@@ -442,7 +442,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         Padding(
                           padding: const EdgeInsets.only(top: 2),
                           child: Text(
-                            '@$handle',
+                            handle.contains('@') ? handle : '@$handle',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodySmall?.merge(

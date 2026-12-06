@@ -50,7 +50,7 @@ namespace MiNet.Controllers.Api
             var page = await _usersService.GetUserPostsPageAsync(id, viewerUserId.Value, skip, take);
             return Ok(new PagedResponseDto<PostApiDto>
             {
-                Items = page.Items.Select(post => PostApiMapper.ToDto(post, viewerUserId.Value)).ToList(),
+                Items = page.Items.Select(post => PostApiMapper.ToDto(post, viewerUserId.Value, includeComments: false)).ToList(),
                 TotalCount = page.TotalCount,
                 Skip = skip,
                 Take = take

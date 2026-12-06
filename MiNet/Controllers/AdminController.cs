@@ -155,8 +155,7 @@ namespace MiNet.Controllers
         // ==================== Analytics ====================
         public async Task<IActionResult> Analytics()
         {
-            var stats = await _adminService.GetDashboardStatsAsync();
-            stats.TopPosts = await _adminService.GetTopPostsAsync(10);
+            var stats = await _adminService.GetDashboardStatsAsync(topPostsCount: 10);
             ViewBag.Languages = await _gitHubService.GetLanguageMomentumAsync(DateTime.Today);
             return View(stats);
         }

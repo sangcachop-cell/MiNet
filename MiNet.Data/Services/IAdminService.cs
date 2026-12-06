@@ -10,7 +10,7 @@ namespace MiNet.Data.Services
     public interface IAdminService
     {
         // Dashboard Statistics
-        Task<AdminDashboardViewModel> GetDashboardStatsAsync();
+        Task<AdminDashboardViewModel> GetDashboardStatsAsync(int topPostsCount = 5);
 
         // Reported Posts Management
         Task<List<Post>> GetReportedPostsAsync();
@@ -34,7 +34,6 @@ namespace MiNet.Data.Services
         Task<int> GetTotalReportsCountAsync();
         Task<int> GetOnlineUsersCountAsync();
         Task<List<Post>> GetTopPostsAsync(int count = 10);
-        Task ApprovePostAsync(int id);
     }
 
     public class AdminUsersPage
@@ -57,6 +56,7 @@ namespace MiNet.Data.Services
         public int TotalPosts { get; set; }
         public int TotalReports { get; set; }
         public int OnlineUsers { get; set; }
+        public int ReportedPostsCount { get; set; }
         public List<Post> ReportedPosts { get; set; } = new List<Post>();
         public List<Post> TopPosts { get; set; } = new List<Post>();
         public int NewUsersThisMonth { get; set; }

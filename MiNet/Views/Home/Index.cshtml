@@ -6,6 +6,10 @@
             @* stories *@
             @await Component.InvokeAsync("Stories")
 
+            @if (TempData["FeedSuccess"] is string feedSuccess)
+            {
+                <div class="md:max-w-[580px] mx-auto mb-3 rounded-xl border border-green-200 bg-green-50 text-green-700 p-3 text-sm font-semibold" role="status">@feedSuccess</div>
+            }
             @if (TempData["FeedOk"] is string feedOk)
             {
                 <div class="md:max-w-[580px] mx-auto mb-3 rounded-xl border1 bg-slate-100 text-slate-700 p-3 text-sm font-semibold">@feedOk</div>

@@ -261,6 +261,42 @@ class AuthProvider extends ChangeNotifier {
     await _logoutForSession(_apiClient.sessionEpoch);
   }
 
+  Future<String> forgotPassword(String email) =>
+      _repository.forgotPassword(email: email);
+
+  Future<void> resetPassword({
+    required String email,
+    required String token,
+    required String newPassword,
+    required String confirmPassword,
+  }) => _repository.resetPassword(
+    email: email,
+    token: token,
+    newPassword: newPassword,
+    confirmPassword: confirmPassword,
+  );
+
+  Future<String> requestEmailConfirmation(String email) =>
+      _repository.requestEmailConfirmation(email: email);
+
+  Future<void> confirmEmail({required int userId, required String token}) =>
+      _repository.confirmEmail(userId: userId, token: token);
+
+  Future<void> logoutAll() async {
+    await _repository.logoutAll();
+    await completeAccountDeleted();
+  }
+
+  /// Clears local auth state after server-side session revocation or account deletion.
+  Future<void> completeAccountDeleted() async {
+    _isLoggingOut = true;
+    try {
+      await handleSessionExpired();
+    } finally {
+      _isLoggingOut = false;
+    }
+  }
+
   Future<bool> _logoutForSession(int session) async {
     if (_isLoggingOut ||
         session != _apiClient.sessionEpoch ||

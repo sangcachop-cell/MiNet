@@ -200,6 +200,18 @@ class ChatProvider extends ChangeNotifier {
 
   Future<List<ConversationMember>> getFriends() => _repository.getFriends();
 
+  Future<PagedMessages> searchMessages(
+    int conversationId,
+    String query, {
+    int skip = 0,
+    int take = 50,
+  }) => _repository.getMessages(
+    conversationId,
+    query: query.trim(),
+    skip: skip,
+    take: take,
+  );
+
   Future<void> openConversation(int id) async {
     final gen = _generation;
     final closing = _closeFuture;
@@ -216,15 +228,25 @@ class ChatProvider extends ChangeNotifier {
     room.error = null;
     _notify();
     try {
-      await _signalR.joinConversation(id);
+      // Load HTTP history even if SignalR is offline or join fails.
+      Object? joinError;
+      try {
+        await _signalR.joinConversation(id);
+      } catch (error) {
+        joinError = error;
+      }
       if (!_valid(gen) || _rooms[id] != room) return;
       if (!room.historyLoaded) {
         await _loadInitialHistory(id, room, gen);
       } else {
-        await _syncRoom(id, room, gen);
+        await _syncRoom(id, room, gen, skipJoin: joinError == null);
       }
+      if (!_valid(gen) || _rooms[id] != room) return;
       final summary = conversationById(id);
       room.readAck = _max(room.readAck, summary?.lastReadMessageId ?? 0);
+      if (joinError != null && _signalR.isChatConnected) {
+        room.error = friendlyError(joinError);
+      }
     } catch (error) {
       if (_valid(gen) && _rooms[id] == room) room.error = friendlyError(error);
     } finally {
@@ -302,13 +324,28 @@ class ChatProvider extends ChangeNotifier {
   }
 
   /// Drain a fixed ID range; live events cannot advance the HTTP recovery cursor.
-  Future<void> _syncRoom(int id, _Room room, int gen) async {
+  Future<void> _syncRoom(
+    int id,
+    _Room room,
+    int gen, {
+    bool skipJoin = false,
+  }) async {
     if (room.syncing) return;
     if (!room.historyLoaded) {
       if (room.loading) return;
-      await _signalR.joinConversation(id);
+      Object? joinError;
+      if (!skipJoin) {
+        try {
+          await _signalR.joinConversation(id);
+        } catch (error) {
+          joinError = error;
+        }
+      }
       if (!_valid(gen) || _rooms[id] != room) return;
       await _loadInitialHistory(id, room, gen);
+      if (joinError != null && _signalR.isChatConnected) {
+        throw joinError;
+      }
       return;
     }
     room.syncing = true;
@@ -316,11 +353,16 @@ class ChatProvider extends ChangeNotifier {
     final cachedStart = room.messages.isEmpty ? 0 : room.messages.first.id - 1;
     var cursor = room.coveredId;
     int? through;
+    Object? joinError;
     try {
       // A transport reconnect can succeed while this room's Join fails.
-      if (_activeId == id) {
+      if (_activeId == id && !skipJoin) {
         _roomVisible = false;
-        await _signalR.joinConversation(id);
+        try {
+          await _signalR.joinConversation(id);
+        } catch (error) {
+          joinError = error;
+        }
         if (!_valid(gen) ||
             _rooms[id] != room ||
             _activeId != id ||
@@ -366,7 +408,11 @@ class ChatProvider extends ChangeNotifier {
         if (next <= cursor) throw StateError('History did not advance');
         cursor = next;
       }
-      if (_valid(gen) && _rooms[id] == room) room.error = null;
+      if (_valid(gen) && _rooms[id] == room) {
+        room.error = joinError != null && _signalR.isChatConnected
+            ? friendlyError(joinError)
+            : null;
+      }
     } finally {
       room.syncing = false;
     }
@@ -402,6 +448,10 @@ class ChatProvider extends ChangeNotifier {
   }
 
   Future<void> reconnect() async {
+    if (_signalR.chatStatus == ChatConnectionStatus.connecting ||
+        _signalR.chatStatus == ChatConnectionStatus.reconnecting) {
+      return;
+    }
     await _signalR.connect();
     if (!_signalR.isChatConnected) {
       _error = 'Chat is offline. Check your connection and try again.';

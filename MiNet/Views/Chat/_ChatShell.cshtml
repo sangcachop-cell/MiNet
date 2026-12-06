@@ -11,7 +11,7 @@
 <main id="site__main" class="2xl:ml-[--w-side] xl:ml-[--w-side-sm] mt-[--m-top] chat-shell @(room == null ? "chat-inbox" : "chat-open")" data-chat-root>
     <div hidden id="chat-csrf">@Html.AntiForgeryToken()</div>
     <aside class="chat-sidebar" aria-label="Conversations">
-        <div class="chat-heading"><strong>Messages <span id="chat-total">@Model.Page.TotalUnreadCount</span></strong><button type="button" id="chat-new">New message</button></div>
+        <div class="chat-heading"><strong>Messages <span id="chat-total" class="chat-badge">@(Model.Page.TotalUnreadCount > 0 ? Model.Page.TotalUnreadCount.ToString() : "")</span></strong><button type="button" id="chat-new">New message</button></div>
         <label class="chat-search">Search conversations<input id="chat-search" type="search" maxlength="100" placeholder="Search by name or group" /></label>
         <div id="chat-conversations" class="chat-conversations">
             @foreach (var item in Model.Page.Items)
@@ -36,6 +36,10 @@
             <header class="chat-room-header">
                 <a asp-action="Index" class="chat-back">Back</a>
                 <div class="chat-room-title"><strong id="chat-title">@title</strong><small id="chat-presence">@(room.IsGroup ? $"{room.Members.Count} members" : other?.IsOnline == true ? "Online" : "Offline")</small></div>
+                <div class="chat-room-search">
+                    <input id="chat-msg-search" type="search" maxlength="100" placeholder="Search messages…" aria-label="Search messages in this conversation" />
+                    <button type="button" id="chat-msg-search-clear" hidden>Clear</button>
+                </div>
                 <button type="button" id="chat-mute">@(room.IsMuted ? "Unmute" : "Mute")</button>
                 @if (!room.IsGroup && room.Members.Count == 2 && other != null && !other.IsDeleted)
                 {
@@ -46,6 +50,7 @@
                 <form asp-action="Leave" asp-route-id="@room.Id" method="post" id="chat-leave"><button type="submit">Leave</button></form>
             </header>
             <div id="chat-connection" role="status">Connecting to chat… <button type="button" id="chat-reconnect">Retry</button></div>
+            <div id="chat-search-banner" class="chat-search-banner" hidden><span id="chat-search-status"></span><button type="button" id="chat-search-exit">Back to latest</button></div>
             <div class="chat-history-toolbar"><button type="button" id="chat-older" hidden="@(!Model.MessagePage.HasMore)">Load earlier messages</button><button type="button" id="chat-latest" hidden>New messages · Jump to latest</button></div>
             <div id="chat-messages" class="chat-messages" tabindex="0" aria-label="Messages">
                 @foreach (var msg in Model.MessagePage.Items)
@@ -73,5 +78,17 @@
     <dialog id="chat-picker"><form id="chat-picker-form"><div class="chat-heading"><strong id="chat-picker-title">New message</strong><button type="button" data-close>Close</button></div><label id="chat-picker-mode">Conversation type<select id="chat-mode"><option value="private">Direct message</option><option value="group">Group</option></select></label><label id="chat-group-title-label" hidden>Group title<input id="chat-group-title" maxlength="100" /></label><label>Search friends<input id="chat-friend-search" type="search" /></label><div id="chat-friends"></div><p id="chat-picker-error" role="alert"></p><button type="submit" id="chat-picker-submit">Start conversation</button></form></dialog>
     <dialog id="chat-member-dialog"><div class="chat-heading"><strong>Group members</strong><button type="button" data-close>Close</button></div><div id="chat-member-list"></div><div id="chat-owner-actions"><button type="button" id="chat-rename">Rename group</button><button type="button" id="chat-add">Add friends</button></div></dialog>
     <dialog id="chat-lightbox"><button type="button" data-close>Close</button><img id="chat-lightbox-image" alt="Image attachment" /><a id="chat-lightbox-download" download>Download image</a></dialog>
+    <dialog id="chat-modal">
+        <form id="chat-modal-form">
+            <div class="chat-heading"><strong id="chat-modal-title">Confirm</strong><button type="button" data-close>Close</button></div>
+            <p id="chat-modal-message" hidden></p>
+            <label id="chat-modal-input-wrap" hidden><span id="chat-modal-label"></span><input id="chat-modal-input" type="text" /></label>
+            <p id="chat-modal-error" role="alert" hidden></p>
+            <div class="chat-modal-actions">
+                <button type="button" id="chat-modal-cancel">Cancel</button>
+                <button type="submit" id="chat-modal-confirm">Confirm</button>
+            </div>
+        </form>
+    </dialog>
     <script type="application/json" id="chat-bootstrap">@Html.Raw(bootstrap)</script>
 </main>

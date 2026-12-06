@@ -43,19 +43,27 @@ class _PendingAttachment {
 class _ChatRoomScreenState extends State<ChatRoomScreen>
     with WidgetsBindingObserver {
   final _composer = TextEditingController();
+  final _searchController = TextEditingController();
   final _scroll = ScrollController();
   final _picker = ImagePicker();
   ChatProvider? _provider;
   CallController? _calls;
   Timer? _heartbeat;
   Timer? _typingTimer;
+  Timer? _searchDebounce;
   DateTime? _lastTyping;
+  DateTime? _lastRecoverAt;
   ChatConnectionStatus? _connectionStatus;
   bool _foreground = true;
   bool _routeCurrent = false;
   bool _opened = false;
   bool _ready = false;
   bool _recovering = false;
+  bool _searching = false;
+  bool _searchLoading = false;
+  String? _searchError;
+  List<ChatMessage> _searchResults = const [];
+  int _searchRequest = 0;
   bool _atLatest = true;
   bool _sending = false;
   bool _picking = false;
@@ -156,19 +164,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
   }
 
   void _providerChanged() {
-    if (_opened && _routeCurrent && _provider!.activeConversationId != _id) {
+    if (_opened &&
+        _routeCurrent &&
+        !_recovering &&
+        _provider!.activeConversationId != _id) {
       _ready = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _routeCurrent) unawaited(_recover());
+        if (mounted && _routeCurrent && !_recovering) unawaited(_recover());
       });
     }
     final status = _provider!.connectionStatus;
     if (status != _connectionStatus) {
       _connectionStatus = status;
       _ready = false;
-      if (status == ChatConnectionStatus.connected && _opened) {
+      if (status == ChatConnectionStatus.connected && _opened && !_recovering) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) unawaited(_recover());
+          if (mounted && !_recovering) unawaited(_recover());
         });
       }
     }
@@ -205,6 +216,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     _calls?.routeDisposed(_id);
     _heartbeat?.cancel();
     _typingTimer?.cancel();
+    _searchDebounce?.cancel();
     _provider?.removeListener(_providerChanged);
     _provider?.saveDraft(_id, _composer.text);
     _provider?.setRoomVisible(_id, false);
@@ -214,6 +226,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
       ),
     );
     _composer.dispose();
+    _searchController.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -294,8 +307,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     });
   }
 
-  Future<void> _recover() async {
+  Future<void> _recover({bool manual = false}) async {
     if (_recovering || !mounted) return;
+    final status = _provider?.connectionStatus;
+    if (!manual &&
+        (status == ChatConnectionStatus.connecting ||
+            status == ChatConnectionStatus.reconnecting)) {
+      return;
+    }
+    final now = DateTime.now();
+    if (!manual &&
+        _lastRecoverAt != null &&
+        now.difference(_lastRecoverAt!) < const Duration(seconds: 2)) {
+      return;
+    }
+    _lastRecoverAt = now;
     _recovering = true;
     setState(() => _ready = false);
     _syncVisibility();
@@ -318,6 +344,61 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
       _feedback(ChatProvider.friendlyError(error));
     } finally {
       _recovering = false;
+    }
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      _searching = !_searching;
+      _searchDebounce?.cancel();
+      if (!_searching) {
+        _searchController.clear();
+        _searchResults = const [];
+        _searchError = null;
+        _searchLoading = false;
+        _searchRequest++;
+      }
+    });
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      setState(() {
+        _searchResults = const [];
+        _searchError = null;
+        _searchLoading = false;
+        _searchRequest++;
+      });
+      return;
+    }
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) unawaited(_runSearch(trimmed));
+    });
+  }
+
+  Future<void> _runSearch(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty || !mounted) return;
+    final requestId = ++_searchRequest;
+    setState(() {
+      _searchLoading = true;
+      _searchError = null;
+    });
+    try {
+      final page = await _provider!.searchMessages(_id, trimmed);
+      if (!mounted || requestId != _searchRequest) return;
+      setState(() {
+        _searchResults = page.items.reversed.toList();
+      });
+    } catch (error) {
+      if (!mounted || requestId != _searchRequest) return;
+      setState(() => _searchError = ChatProvider.friendlyError(error));
+    } finally {
+      if (mounted && requestId == _searchRequest) {
+        setState(() => _searchLoading = false);
+      }
     }
   }
 
@@ -753,7 +834,20 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
-        title: InkWell(
+        title: _searching
+            ? TextField(
+                controller: _searchController,
+                autofocus: true,
+                textInputAction: TextInputAction.search,
+                onChanged: _onSearchChanged,
+                onSubmitted: (value) => unawaited(_runSearch(value)),
+                decoration: const InputDecoration(
+                  hintText: 'Search messages…',
+                  border: InputBorder.none,
+                  isDense: true,
+                ),
+              )
+            : InkWell(
           onTap: conversation.isGroup
               ? _members
               : other != null && !other.isDeleted && widget.onUserTap != null
@@ -801,21 +895,33 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
           ),
         ),
         actions: [
-          if (calls?.canCall(conversation) == true) ...[
+          if (_searching)
             IconButton(
-              tooltip: 'Start audio call',
-              onPressed: () =>
-                  unawaited(calls!.start(conversation, CallKind.audio)),
-              icon: const Icon(Icons.call_outlined),
-            ),
+              tooltip: 'Close search',
+              onPressed: _toggleSearch,
+              icon: const Icon(Icons.close),
+            )
+          else ...[
             IconButton(
-              tooltip: 'Start video call',
-              onPressed: () =>
-                  unawaited(calls!.start(conversation, CallKind.video)),
-              icon: const Icon(Icons.videocam_outlined),
+              tooltip: 'Search messages',
+              onPressed: _toggleSearch,
+              icon: const Icon(Icons.search),
             ),
-          ],
-          PopupMenuButton<String>(
+            if (calls?.canCall(conversation) == true) ...[
+              IconButton(
+                tooltip: 'Start audio call',
+                onPressed: () =>
+                    unawaited(calls!.start(conversation, CallKind.audio)),
+                icon: const Icon(Icons.call_outlined),
+              ),
+              IconButton(
+                tooltip: 'Start video call',
+                onPressed: () =>
+                    unawaited(calls!.start(conversation, CallKind.video)),
+                icon: const Icon(Icons.videocam_outlined),
+              ),
+            ],
+            PopupMenuButton<String>(
             tooltip: 'Conversation options',
             onSelected: (value) {
               switch (value) {
@@ -860,6 +966,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
               ),
             ],
           ),
+          ],
         ],
       ),
       body: Column(
@@ -875,29 +982,88 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
                   child: const Text('Back to Messages'),
                 ),
               ],
-            ),
-          if (!provider.isConnected || !_ready)
+            )
+          else if (!provider.isConnected || roomError != null || !_ready)
             MaterialBanner(
               content: Text(
                 !provider.isConnected
-                    ? 'Chat is offline. Your draft and attachment are kept.'
-                    : 'Refreshing conversation…',
+                    ? (provider.connectionStatus ==
+                                  ChatConnectionStatus.connecting ||
+                              provider.connectionStatus ==
+                                  ChatConnectionStatus.reconnecting
+                          ? 'Connecting to chat…'
+                          : 'Chat is offline. Your draft and attachment are kept.')
+                    : (roomError ?? 'Refreshing conversation…'),
               ),
               actions: [
                 TextButton(
-                  onPressed: _recovering ? null : _recover,
+                  onPressed:
+                      _recovering ||
+                          provider.connectionStatus ==
+                              ChatConnectionStatus.connecting ||
+                          provider.connectionStatus ==
+                              ChatConnectionStatus.reconnecting
+                      ? null
+                      : () => _recover(manual: true),
                   child: const Text('Retry'),
                 ),
               ],
             ),
-          if (roomError != null)
-            MaterialBanner(
-              content: Text(roomError),
-              actions: [
-                TextButton(onPressed: _recover, child: const Text('Retry')),
-              ],
-            ),
-          Expanded(
+          if (_searching && _searchController.text.trim().isNotEmpty)
+            Expanded(
+              child: _searchLoading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _searchError != null
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(_searchError!),
+                            TextButton(
+                              onPressed: () =>
+                                  _runSearch(_searchController.text),
+                              child: const Text('Retry'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : _searchResults.isEmpty
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text('No matching messages found.'),
+                      ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      itemCount: _searchResults.length,
+                      itemBuilder: (_, index) {
+                        final message = _searchResults[index];
+                        final mine = message.senderId == widget.currentUserId;
+                        return _MessageBubble(
+                          message: message,
+                          mine: mine,
+                          group: conversation.isGroup,
+                          onImage: _openImage,
+                          onFile: (url) => unawaited(_openUrl(url)),
+                          onUser:
+                              message.senderId == null ||
+                                  message.isDeletedUser ||
+                                  widget.onUserTap == null
+                              ? null
+                              : () => widget.onUserTap!(message.senderId!),
+                        );
+                      },
+                    ),
+            )
+          else
+            Expanded(
             child: Stack(
               children: [
                 if (loading && messages.isEmpty)

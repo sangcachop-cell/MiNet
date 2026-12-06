@@ -60,26 +60,13 @@ namespace MiNet.Data.Services
         public async Task<List<Hashtag>> GetTrendingHashtagsAsync(int take = 3)
         {
             take = Math.Clamp(take, 1, 50);
-            // Aggregate only currently visible public posts; global counters may include private posts.
-            var rows = ParityQueries.VisiblePosts(_context, 0).AsNoTracking()
-                .Where(p => p.Content.Contains("#"))
-                .Select(p => new { p.Content, p.DateCreated, p.DateUpdate }).AsAsyncEnumerable();
-            var counts = new Dictionary<string, Hashtag>(StringComparer.OrdinalIgnoreCase);
-            await foreach (var row in rows)
-            {
-                foreach (var name in HashtagHelper.GetHashtags(row.Content ?? string.Empty))
-                {
-                    if (!counts.TryGetValue(name, out var item))
-                    {
-                        item = new Hashtag { Name = name, DateCreated = row.DateCreated, DateUpdate = row.DateUpdate };
-                        counts.Add(name, item);
-                    }
-                    item.Count++;
-                    if (row.DateCreated < item.DateCreated) item.DateCreated = row.DateCreated;
-                    if (row.DateUpdate > item.DateUpdate) item.DateUpdate = row.DateUpdate;
-                }
-            }
-            return counts.Values.OrderByDescending(h => h.Count).ThenBy(h => h.Name).Take(take).ToList();
+            return await _context.Hashtags
+                .AsNoTracking()
+                .Where(h => h.Count > 0)
+                .OrderByDescending(h => h.Count)
+                .ThenBy(h => h.Name)
+                .Take(take)
+                .ToListAsync();
         }
     }
 }

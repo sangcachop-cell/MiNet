@@ -263,6 +263,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
     if (context.read<AuthProvider>().currentUser?.isAdmin ?? false) {
       return;
     }
+    final social = context.read<SocialProvider>();
+    if (!social.isLoadingFriends) {
+      unawaited(social.loadFriendsOverview());
+    }
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => FriendsScreen(
@@ -421,6 +425,17 @@ class _MainShellScreenState extends State<MainShellScreen> {
         selectedIndex: _selectedIndex,
         onDestinationSelected: (index) {
           setState(() => _selectedIndex = index);
+          if (index == 3 && !user.isAdmin) {
+            unawaited(social.loadNotifications(silent: true));
+            if (!social.isLoadingFriends) {
+              unawaited(social.loadFriendsOverview());
+            }
+          } else if (index == 4) {
+            unawaited(auth.refreshProfile());
+            if (!user.isAdmin && !social.isLoadingFriends) {
+              unawaited(social.loadFriendsOverview());
+            }
+          }
         },
         destinations: [
           const NavigationDestination(

@@ -216,3 +216,99 @@ a:focus-visible, button:focus-visible { outline:2px solid #2563eb; outline-offse
 
 #posts-container { min-width:0; }
 #posts-container > [id^="post-"] { min-width:0; max-width:100%; }
+
+/* Dark mode theme (html.dark) */
+html.dark {
+    color-scheme: dark;
+}
+html.dark body {
+    background-color: #0f172a;
+    color: #e2e8f0;
+}
+html.dark header,
+html.dark #site__sidebar,
+html.dark .bg-white,
+html.dark .box,
+html.dark .web-panel,
+html.dark .admin-card {
+    background-color: #1e293b !important;
+    color: #e2e8f0 !important;
+    border-color: #334155 !important;
+}
+html.dark .bg-gray-50,
+html.dark .bg-slate-100,
+html.dark .bg-secondery,
+html.dark .bg-secondary {
+    background-color: #0f172a !important;
+    color: #e2e8f0 !important;
+}
+html.dark .text-black,
+html.dark .text-gray-900,
+html.dark .text-gray-800,
+html.dark .text-gray-700,
+html.dark .text-slate-700,
+html.dark .text-slate-800 {
+    color: #f1f5f9 !important;
+}
+html.dark .text-gray-600,
+html.dark .text-gray-500,
+html.dark .text-slate-500,
+html.dark .text-slate-600,
+html.dark .web-muted {
+    color: #94a3b8 !important;
+}
+html.dark .border1,
+html.dark .border2,
+html.dark .border-slate-200,
+html.dark .border-gray-200,
+html.dark .border-gray-100,
+html.dark hr {
+    border-color: #334155 !important;
+}
+html.dark input:not([type="checkbox"]):not([type="radio"]),
+html.dark textarea,
+html.dark select {
+    background-color: #0f172a !important;
+    color: #f1f5f9 !important;
+    border-color: #334155 !important;
+}
+html.dark .web-nav-active {
+    background-color: #334155 !important;
+    color: #f8fafc !important;
+}
+html.dark .chat-shell,
+html.dark .chat-shell dialog,
+html.dark #minet-call-dialog {
+    background-color: #1e293b !important;
+    color: #f1f5f9 !important;
+    border-color: #334155 !important;
+}
+html.dark .chat-messages {
+    background-color: #0f172a !important;
+}
+html.dark .chat-bubble {
+    background-color: #1e293b !important;
+    border-color: #334155 !important;
+    color: #f1f5f9 !important;
+}
+html.dark .chat-message.mine .chat-bubble {
+    background-color: #1d4ed8 !important;
+    border-color: #2563eb !important;
+    color: #ffffff !important;
+}
+html.dark .chat-message.mine .chat-bubble small {
+    color: #dbeafe !important;
+}
+html.dark .chat-conversation {
+    color: #f1f5f9 !important;
+    border-color: #334155 !important;
+}
+html.dark .chat-conversation:hover,
+html.dark .chat-conversation.selected {
+    background-color: #334155 !important;
+}
+html.dark .chat-shell button:not(#chat-send):not(#chat-picker-submit) {
+    background-color: #0f172a !important;
+    color: #e2e8f0 !important;
+    border-color: #334155 !important;
+}

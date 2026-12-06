@@ -290,7 +290,11 @@ class DeveloperProfileHeader extends StatelessWidget {
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     if (profile.userName?.isNotEmpty ?? false)
-                      Text('@${profile.userName}'),
+                      Text(
+                        profile.userName!.contains('@')
+                            ? profile.userName!
+                            : '@${profile.userName}',
+                      ),
                   ],
                 ),
               ),

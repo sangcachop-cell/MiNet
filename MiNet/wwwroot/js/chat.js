@@ -23,7 +23,10 @@
     let cutoff = null, atLatest = true, laidOutMax = 0, readAck = room?.lastReadMessageId || 0;
     let pendingRead = 0, reading = false, layoutVersion = 0, eventVersion = 0;
     let queryVersion = 0, query = '', nextSkip = boot.page.items.length, more = boot.page.hasMore;
+    let msgSearchQuery = '', msgSearchResults = null, msgSearchVersion = 0, msgSearchTimer;
     let selectedFile = null, uploadedUrl = null, friends = [], pickerMode = 'create';
+    let modalResolve = null;
+    const setUnreadTotal = value => { const n = Number(value) || 0; $('chat-total').textContent = n > 0 ? String(n) : ''; };
     let searchTimer, typingTimer, lastTyping = 0;
     const csrf = $('chat-csrf').querySelector('input').value;
     const draftKey = 'minet:chat:draft:' + userId + ':' + roomId;
@@ -186,6 +189,62 @@
         if (!values.length) list.append(node('p', 'No conversations found. Choose New message to start.', 'chat-heading'));
         $('chat-more').hidden = !more;
     }
+    function openActionModal({ title: heading, message = '', inputLabel = '', inputValue = '', maxLength = 4000, confirmText = 'Confirm', promptMode = false }) {
+        return new Promise(resolve => {
+            const dialog = $('chat-modal');
+            modalResolve = resolve;
+            $('chat-modal-title').textContent = heading;
+            $('chat-modal-message').textContent = message;
+            $('chat-modal-message').hidden = !message;
+            $('chat-modal-input-wrap').hidden = !promptMode;
+            $('chat-modal-label').textContent = inputLabel;
+            const input = $('chat-modal-input');
+            input.value = inputValue;
+            input.maxLength = maxLength;
+            $('chat-modal-error').textContent = '';
+            $('chat-modal-error').hidden = true;
+            $('chat-modal-confirm').textContent = confirmText;
+            dialog.dataset.mode = promptMode ? 'prompt' : 'confirm';
+            openDialog(dialog);
+            if (promptMode) { input.focus(); input.select(); }
+        });
+    }
+    const openConfirmModal = (heading, message, confirmText = 'Confirm') => openActionModal({ title: heading, message, confirmText, promptMode: false });
+    const openPromptModal = (heading, inputLabel, inputValue, maxLength, confirmText = 'Save') => openActionModal({ title: heading, inputLabel, inputValue, maxLength, confirmText, promptMode: true });
+    function finishModal(value) {
+        const resolve = modalResolve;
+        modalResolve = null;
+        if ($('chat-modal').open) $('chat-modal').close();
+        if (resolve) resolve(value);
+    }
+    async function runMessageSearch(raw) {
+        if (!room) return;
+        msgSearchQuery = (raw || '').trim();
+        const clearBtn = $('chat-msg-search-clear');
+        const banner = $('chat-search-banner');
+        if (clearBtn) clearBtn.hidden = !msgSearchQuery;
+        if (!msgSearchQuery) {
+            msgSearchResults = null;
+            if (banner) banner.hidden = true;
+            renderMessages();
+            return;
+        }
+        const token = ++msgSearchVersion;
+        try {
+            const page = await request('/Chat/History?' + new URLSearchParams({ id: roomId, q: msgSearchQuery }));
+            if (token !== msgSearchVersion) return;
+            msgSearchResults = page.items || [];
+            if (banner) {
+                banner.hidden = false;
+                $('chat-search-status').textContent = msgSearchResults.length
+                    ? `Showing ${msgSearchResults.length} matching message${msgSearchResults.length === 1 ? '' : 's'} for "${msgSearchQuery}"`
+                    : `No messages matching "${msgSearchQuery}"`;
+            }
+            renderMessages();
+        } catch (e) {
+            if (token === msgSearchVersion) error(e.message);
+        }
+    }
     async function loadConversations(loadMore = false) {
         const token = ++queryVersion, version = eventVersion, search = query;
         const baselines = new Map([...summaryCache.keys()].map(id => [id, snapshot(id)]));
@@ -197,7 +256,7 @@
         page.items.filter(c => !removedSummaries.has(c.id)).forEach(value => upsertSummary(value, baselines.get(value.id) || {}));
         live.forEach(value => { if (!summaries.has(value.id)) summaries.set(value.id, summaryCache.get(value.id)); });
         nextSkip = skip + page.items.length; more = page.hasMore && page.items.length > 0;
-        if (eventVersion === version) $('chat-total').textContent = page.totalUnreadCount;
+        if (eventVersion === version) setUnreadTotal(page.totalUnreadCount);
         renderSidebar();
     }
     function renderHeader() {
@@ -239,13 +298,13 @@
             const receipt = node('small', seen(message)); receipt.dataset.receipt = message.id; bubble.append(receipt);
             const actions = node('div', null, 'chat-message-actions');
             if (message.type === 0) actions.append(action('Edit', async () => {
-                const content = prompt('Edit message', message.content);
+                const content = await openPromptModal('Edit message', 'Message text', message.content, 4000, 'Save');
                 if (content == null || content.trim() === message.content) return;
                 if (!content.trim() || content.trim().length > 4000) { error('Enter 1 to 4,000 characters.'); return; }
                 mergeMessages([await invoke('EditMessage', message.id, content.trim())]); renderMessages();
             }));
             actions.append(action('Delete', async () => {
-                if (!confirm('Delete this message for everyone?')) return;
+                if (!await openConfirmModal('Delete message', 'Delete this message for everyone?', 'Delete')) return;
                 mergeMessages([await invoke('DeleteMessage', message.id)]); renderMessages();
             }));
             bubble.append(actions);
@@ -267,7 +326,9 @@
         const anchor = [...list.children].find(n => n.getBoundingClientRect().bottom > list.getBoundingClientRect().top);
         const anchorId = anchor?.dataset.messageId, anchorTop = anchor?.getBoundingClientRect().top;
         const wasLatest = atLatest && cutoff == null;
-        const values = [...messages.values()].filter(m => cutoff == null || m.id <= cutoff).sort((a, b) => a.id - b.id);
+        const values = msgSearchResults != null
+            ? [...msgSearchResults].sort((a, b) => a.id - b.id)
+            : [...messages.values()].filter(m => cutoff == null || m.id <= cutoff).sort((a, b) => a.id - b.id);
         const existing = new Map([...list.children].map(n => [Number(n.dataset.messageId), n]));
         let position = list.firstElementChild;
         values.forEach(m => {
@@ -291,8 +352,8 @@
             const target = list.querySelector('[data-message-id="' + anchorId + '"]');
             if (target) list.scrollTop += target.getBoundingClientRect().top - anchorTop;
         }
-        $('chat-older').hidden = !older; $('chat-older').disabled = loadingOlder;
-        $('chat-latest').hidden = cutoff == null && atLatest;
+        $('chat-older').hidden = msgSearchResults != null || !older; $('chat-older').disabled = loadingOlder;
+        $('chat-latest').hidden = msgSearchResults != null || (cutoff == null && atLatest);
         const version = ++layoutVersion, rendered = shownMax();
         requestAnimationFrame(() => requestAnimationFrame(() => {
             if (version !== layoutVersion) return;
@@ -474,12 +535,12 @@
             item.append(link);
             if (owner && member.userId !== userId) {
                 item.append(action('Remove', async () => {
-                    if (!confirm('Remove ' + member.name + ' from this group?')) return;
+                    if (!await openConfirmModal('Remove member', 'Remove ' + member.name + ' from this group?', 'Remove')) return;
                     await invoke('RemoveMember', roomId, member.userId);
                     await loadSummary(roomId); renderMembers();
                 }));
                 if (!member.isDeleted) item.append(action('Make owner', async () => {
-                    if (!confirm('Transfer group ownership to ' + member.name + '?')) return;
+                    if (!await openConfirmModal('Transfer ownership', 'Transfer group ownership to ' + member.name + '?', 'Transfer')) return;
                     await mutateSummary('TransferOwnership', roomId, member.userId); renderMembers();
                 }));
             }
@@ -556,6 +617,25 @@
             new MutationObserver(callVisibilityChanged).observe(callDialog, { attributes: true, attributeFilter: ['open'] });
         }
     }
+    $('chat-modal-cancel').addEventListener('click', () => finishModal(null));
+    $('chat-modal').addEventListener('close', () => {
+        if (modalResolve) { const r = modalResolve; modalResolve = null; r(null); }
+    });
+    $('chat-modal-form').addEventListener('submit', event => {
+        event.preventDefault();
+        const isPrompt = $('chat-modal').dataset.mode === 'prompt';
+        if (isPrompt) {
+            const val = $('chat-modal-input').value;
+            if (!val.trim()) {
+                $('chat-modal-error').textContent = 'Please enter a value.';
+                $('chat-modal-error').hidden = false;
+                return;
+            }
+            finishModal(val);
+        } else {
+            finishModal(true);
+        }
+    });
     $('chat-mode').addEventListener('change', () => { $('chat-group-title-label').hidden = $('chat-mode').value !== 'group'; $('chat-friends').replaceChildren(); renderFriends(); });
     $('chat-friend-search').addEventListener('input', renderFriends);
     $('chat-picker-form').addEventListener('submit', async event => {
@@ -603,11 +683,29 @@
         $('chat-members')?.addEventListener('click', () => { renderMembers(); openDialog($('chat-member-dialog')); });
         $('chat-add').addEventListener('click', () => { $('chat-member-dialog').close(); openPicker('add'); });
         $('chat-rename').addEventListener('click', async () => {
-            const value = prompt('Group title', room.title || ''); if (value == null) return;
+            const value = await openPromptModal('Rename group', 'Group title', room.title || '', 100, 'Save');
+            if (value == null) return;
             if (!value.trim() || value.trim().length > 100) { error('Group title must contain 1 to 100 characters.'); return; }
             try { await mutateSummary('RenameGroup', roomId, value.trim()); renderSidebar(); } catch (e) { error(e.message); }
         });
-        $('chat-leave').addEventListener('submit', e => { if (!confirm('Leave this conversation?')) e.preventDefault(); });
+        $('chat-leave').addEventListener('submit', async e => {
+            if ($('chat-leave').dataset.confirmed === 'true') return;
+            e.preventDefault();
+            if (await openConfirmModal('Leave conversation', 'Leave this conversation?', 'Leave')) {
+                $('chat-leave').dataset.confirmed = 'true';
+                $('chat-leave').submit();
+            }
+        });
+        $('chat-msg-search')?.addEventListener('input', () => {
+            clearTimeout(msgSearchTimer);
+            msgSearchTimer = setTimeout(() => runMessageSearch($('chat-msg-search').value), 300);
+        });
+        $('chat-msg-search')?.addEventListener('keydown', e => {
+            if (e.key === 'Enter') { e.preventDefault(); clearTimeout(msgSearchTimer); runMessageSearch($('chat-msg-search').value); }
+            if (e.key === 'Escape') { $('chat-msg-search').value = ''; runMessageSearch(''); }
+        });
+        $('chat-msg-search-clear')?.addEventListener('click', () => { $('chat-msg-search').value = ''; runMessageSearch(''); });
+        $('chat-search-exit')?.addEventListener('click', () => { if ($('chat-msg-search')) $('chat-msg-search').value = ''; runMessageSearch(''); });
         renderHeader(); renderMessages(); updateSend();
     }
     renderSidebar();
@@ -633,7 +731,7 @@
             const previous = summaryCache.get(value.id) || (room?.id === value.id ? room : null);
             const stale = (value.lastReadMessageId || 0) < (previous?.lastReadMessageId || 0) ||
                 (value.lastMessage?.id || 0) < (previous?.lastMessage?.id || 0);
-            upsertSummary(value); if (!stale) $('chat-total').textContent = value.totalUnreadCount;
+            upsertSummary(value); if (!stale) setUnreadTotal(value.totalUnreadCount);
             renderSidebar(); if (room && !removed) renderMessages();
         });
         connection.on('MessagesRead', receipt);
@@ -642,7 +740,7 @@
             removalVersions.set(value.conversationId, (removalVersions.get(value.conversationId) || 0) + 1);
             summaryCache.delete(value.conversationId); fieldVersions.delete(value.conversationId);
             messageCache.forEach((m, id) => { if (m.conversationId === value.conversationId) messageCache.delete(id); });
-            $('chat-total').textContent = value.totalUnreadCount; renderSidebar();
+            setUnreadTotal(value.totalUnreadCount); renderSidebar();
             if (value.conversationId === roomId) { removed = true; updateSend(); error('You are no longer a member of this conversation. Return to Messages.'); }
         });
         connection.on('UserPresenceChanged', value => {

@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using MiNet.Data.Helpers.Enums;
 using MiNet.Data.Models;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace MiNet.Data.Services
 {
@@ -16,23 +18,29 @@ namespace MiNet.Data.Services
         private readonly IChatConnectionTracker _connectionTracker;
         private readonly IChatService _chat;
         private readonly IAccountConnectionRegistry _connectionRegistry;
+        private readonly IFilesService _filesService;
+        private readonly ILogger<AdminService> _logger;
 
         public AdminService(
             AppDbContext context,
             UserManager<User> userManager,
             IChatConnectionTracker connectionTracker,
             IChatService chat,
-            IAccountConnectionRegistry connectionRegistry)
+            IAccountConnectionRegistry connectionRegistry,
+            IFilesService filesService,
+            ILogger<AdminService> logger)
         {
             _context = context;
             _userManager = userManager;
             _connectionTracker = connectionTracker;
             _chat = chat;
             _connectionRegistry = connectionRegistry;
+            _filesService = filesService;
+            _logger = logger;
         }
 
         // ==================== Dashboard ====================
-        public async Task<AdminDashboardViewModel> GetDashboardStatsAsync()
+        public async Task<AdminDashboardViewModel> GetDashboardStatsAsync(int topPostsCount = 5)
         {
             var now = DateTime.Now;
             var monthStart = new DateTime(now.Year, now.Month, 1);
@@ -43,8 +51,9 @@ namespace MiNet.Data.Services
                 TotalPosts = await _context.Posts.Where(p => !p.IsDeleted && !p.User.IsDeleted).CountAsync(),
                 TotalReports = await GetTotalReportsCountAsync(),
                 OnlineUsers = await GetOnlineUsersCountAsync(),
-                ReportedPosts = await GetReportedPostsAsync(),
-                TopPosts = await GetTopPostsAsync(5),
+                ReportedPostsCount = await _context.Posts
+                    .CountAsync(n => n.Reports.Any() && !n.IsDeleted && !n.User.IsDeleted),
+                TopPosts = await GetTopPostsAsync(topPostsCount),
                 NewUsersThisMonth = await _context.Users
                     .Where(u => !u.IsDeleted && u.DateCreated.HasValue && u.DateCreated.Value >= monthStart && u.DateCreated.Value <= now)
                     .CountAsync(),
@@ -126,6 +135,7 @@ namespace MiNet.Data.Services
         public async Task<List<User>> GetAllUsersAsync()
         {
             return await _context.Users
+                .AsNoTracking()
                 .OrderByDescending(u => u.Id)
                 .ToListAsync();
         }
@@ -175,10 +185,15 @@ namespace MiNet.Data.Services
 
         public async Task DeleteUserAsync(int userId)
         {
+            var mediaAssets = new List<(string Path, ImageFileType? ImageType, string? SubFolder)>();
+
             await using (var scope = await AccountSecurityTransaction.BeginOrJoinAccountLockAsync(_context, userId))
             {
                 var user = await AccountSecurityTransaction.ReloadLockedUserAsync(_context, userId);
                 if (user == null) return;
+
+                if (!string.IsNullOrWhiteSpace(user.ProfilePictureUrl))
+                    mediaAssets.Add((user.ProfilePictureUrl, ImageFileType.ProfilePicture, null));
 
                 // 1. Delete notifications belonging to this user
                 var notifications = await _context.Notifications
@@ -222,6 +237,11 @@ namespace MiNet.Data.Services
                     var posts = await _context.Posts
                         .Where(p => p.UserId == userId)
                         .ToListAsync();
+                    foreach (var post in posts)
+                    {
+                        if (!string.IsNullOrWhiteSpace(post.ImageUrl))
+                            mediaAssets.Add((post.ImageUrl, ImageFileType.PostImage, null));
+                    }
                     _context.Posts.RemoveRange(posts);
                 }
 
@@ -253,7 +273,25 @@ namespace MiNet.Data.Services
                 var userStories = await _context.Stories
                     .Where(s => s.UserId == userId)
                     .ToListAsync();
+                foreach (var story in userStories)
+                {
+                    if (!string.IsNullOrWhiteSpace(story.ImageUrl))
+                        mediaAssets.Add((story.ImageUrl, ImageFileType.StoryImage, null));
+                }
                 _context.Stories.RemoveRange(userStories);
+
+                // 12b. Soft-delete user's non-call chat messages and collect attachments
+                var userMessages = await _context.Messages
+                    .Where(m => m.SenderId == userId && m.Type != MessageType.CallLog)
+                    .ToListAsync();
+                foreach (var msg in userMessages)
+                {
+                    if (!string.IsNullOrWhiteSpace(msg.FileUrl))
+                        mediaAssets.Add((msg.FileUrl, null, "attachments/chat"));
+                    msg.IsDeleted = true;
+                    msg.Content = string.Empty;
+                    msg.FileUrl = null;
+                }
 
                 // 13. Delete user's GitHub languages
                 var userLanguages = await _context.UserLanguages
@@ -279,6 +317,26 @@ namespace MiNet.Data.Services
 
             _connectionRegistry.AbortUserConnections(userId);
             await _chat.RefreshAccountChatStateAsync(userId);
+            await DeleteOwnedMediaBestEffortAsync(mediaAssets);
+        }
+
+        private async Task DeleteOwnedMediaBestEffortAsync(
+            List<(string Path, ImageFileType? ImageType, string? SubFolder)> mediaAssets)
+        {
+            foreach (var asset in mediaAssets)
+            {
+                try
+                {
+                    if (asset.ImageType.HasValue)
+                        await _filesService.DeleteUploadedImageAsync(asset.Path, asset.ImageType.Value);
+                    else if (!string.IsNullOrEmpty(asset.SubFolder))
+                        await _filesService.DeleteUploadedFileAsync(asset.Path, asset.SubFolder);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Skipped or failed physical cleanup for deleted user media asset.");
+                }
+            }
         }
 
         private async Task RevokeUserSessionsAndDevicesAsync(User user)
@@ -374,11 +432,6 @@ namespace MiNet.Data.Services
                 result.Items = await users.Include(u => u.Posts.Where(p => !p.IsDeleted)).AsSplitQuery()
                     .OrderByDescending(u => u.Id).Skip(skip).Take(take).ToListAsync();
             return result;
-        }
-
-        public Task ApprovePostAsync(int id)
-        {
-            throw new NotImplementedException();
         }
     }
 }

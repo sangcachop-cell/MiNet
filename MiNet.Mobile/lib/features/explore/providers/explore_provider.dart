@@ -29,6 +29,8 @@ class ExploreProvider extends ChangeNotifier {
   List<RepoBookmark> _bookmarks = [];
   String _sort = sortStars;
   int _rangeDays = 7;
+  DateTime? _customFrom;
+  DateTime? _customTo;
   String? _selectedLanguage;
   bool _isLoadingExplore = false;
   bool _isLoadingBookmarks = false;
@@ -49,6 +51,9 @@ class ExploreProvider extends ChangeNotifier {
   List<RepoBookmark> get bookmarks => List.unmodifiable(_bookmarks);
   String get sort => _sort;
   int get rangeDays => _rangeDays;
+  DateTime? get customFrom => _customFrom;
+  DateTime? get customTo => _customTo;
+  bool get hasCustomRange => _customFrom != null && _customTo != null;
   String? get selectedLanguage => _selectedLanguage;
   bool get isLoadingExplore => _isLoadingExplore;
   bool get isLoadingBookmarks => _isLoadingBookmarks;
@@ -69,8 +74,8 @@ class ExploreProvider extends ChangeNotifier {
     _notify();
 
     try {
-      final to = DateTime.now();
-      final from = to.subtract(Duration(days: _rangeDays - 1));
+      final to = _customTo ?? DateTime.now();
+      final from = _customFrom ?? to.subtract(Duration(days: _rangeDays - 1));
       final response = await _repository.getExplore(
         from: from,
         to: to,
@@ -127,8 +132,19 @@ class ExploreProvider extends ChangeNotifier {
   }
 
   Future<void> setRangeDays(int days) async {
-    if (days <= 0 || _rangeDays == days) return;
+    if (days <= 0) return;
+    if (_rangeDays == days && !hasCustomRange) return;
     _rangeDays = days;
+    _customFrom = null;
+    _customTo = null;
+    await loadExplore();
+  }
+
+  Future<void> setCustomDateRange(DateTime from, DateTime to) async {
+    final start = from.isAfter(to) ? to : from;
+    final end = from.isAfter(to) ? from : to;
+    _customFrom = DateTime(start.year, start.month, start.day);
+    _customTo = DateTime(end.year, end.month, end.day);
     await loadExplore();
   }
 
@@ -229,6 +245,8 @@ class ExploreProvider extends ChangeNotifier {
     _hasLoadedBookmarks = false;
     _sort = sortStars;
     _rangeDays = 7;
+    _customFrom = null;
+    _customTo = null;
     _selectedLanguage = null;
     _isLoadingExplore = false;
     _isLoadingBookmarks = false;

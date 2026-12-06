@@ -297,6 +297,32 @@ namespace MiNet.Data
                 .WithOne()
                 .HasForeignKey<Message>(message => message.CallSessionId)
                 .OnDelete(DeleteBehavior.NoAction);
+
+            // Performance indexes
+            modelBuilder.Entity<Notification>()
+                .HasIndex(n => new { n.UserId, n.IsRead });
+
+            modelBuilder.Entity<Notification>()
+                .HasIndex(n => new { n.UserId, n.DateCreated, n.Id });
+
+            modelBuilder.Entity<Post>()
+                .HasIndex(p => new { p.IsDeleted, p.IsPrivate, p.DateCreated, p.Id });
+
+            modelBuilder.Entity<Post>()
+                .HasIndex(p => new { p.Language, p.IsDeleted, p.IsPrivate });
+
+            modelBuilder.Entity<Story>()
+                .HasIndex(s => new { s.IsDeleted, s.DateCreated });
+
+            modelBuilder.Entity<FriendRequest>()
+                .HasIndex(fr => new { fr.ReceiverId, fr.Status });
+
+            modelBuilder.Entity<FriendRequest>()
+                .HasIndex(fr => new { fr.SenderId, fr.Status });
+
+            modelBuilder.Entity<User>()
+                .HasIndex(u => u.GitHubLogin)
+                .HasFilter("[GitHubLogin] IS NOT NULL");
         }
     }
 }

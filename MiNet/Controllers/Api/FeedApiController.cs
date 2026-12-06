@@ -39,7 +39,7 @@ namespace MiNet.Controllers.Api
 
             var response = new PagedResponseDto<PostApiDto>
             {
-                Items = page.Items.Select(p => PostApiMapper.ToDto(p, userId.Value)).ToList(),
+                Items = page.Items.Select(p => PostApiMapper.ToDto(p, userId.Value, includeComments: false)).ToList(),
                 Skip = skip,
                 Take = take,
                 TotalCount = page.TotalCount

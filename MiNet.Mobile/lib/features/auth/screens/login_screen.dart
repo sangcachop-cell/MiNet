@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/config/app_config.dart';
+import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_controller.dart';
 import '../providers/auth_provider.dart';
@@ -102,6 +103,35 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         );
       }
+    }
+  }
+
+  Future<void> _openForgotPasswordDialog() async {
+    final auth = context.read<AuthProvider>();
+    final resetDone = await showDialog<bool>(
+      context: context,
+      builder: (_) => _ForgotPasswordDialog(
+        initialEmail: _emailController.text.trim(),
+        onRequestReset: auth.forgotPassword,
+        onConfirmReset: ({
+          required email,
+          required token,
+          required newPassword,
+          required confirmPassword,
+        }) => auth.resetPassword(
+          email: email,
+          token: token,
+          newPassword: newPassword,
+          confirmPassword: confirmPassword,
+        ),
+      ),
+    );
+    if (resetDone == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Password reset. Sign in with your new password.'),
+        ),
+      );
     }
   }
 
@@ -392,7 +422,21 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ),
                                   validator: _validatePassword,
                                 ),
-                                const SizedBox(height: AppSpacing.xl),
+                                if (!isRegister)
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: TextButton(
+                                      onPressed: auth.isBusy
+                                          ? null
+                                          : _openForgotPasswordDialog,
+                                      child: const Text('Forgot password?'),
+                                    ),
+                                  ),
+                                SizedBox(
+                                  height: isRegister
+                                      ? AppSpacing.xl
+                                      : AppSpacing.sm,
+                                ),
                                 FilledButton(
                                   onPressed: auth.isBusy ? null : _submit,
                                   child: auth.isBusy
@@ -695,6 +739,213 @@ class _ServerUrlDialogState extends State<_ServerUrlDialog> {
         FilledButton(
           onPressed: _saving ? null : _save,
           child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ForgotPasswordDialog extends StatefulWidget {
+  final String initialEmail;
+  final Future<String> Function(String email) onRequestReset;
+  final Future<void> Function({
+    required String email,
+    required String token,
+    required String newPassword,
+    required String confirmPassword,
+  }) onConfirmReset;
+
+  const _ForgotPasswordDialog({
+    required this.initialEmail,
+    required this.onRequestReset,
+    required this.onConfirmReset,
+  });
+
+  @override
+  State<_ForgotPasswordDialog> createState() => _ForgotPasswordDialogState();
+}
+
+class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
+  late final TextEditingController _emailController;
+  final _tokenController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _confirmController = TextEditingController();
+  bool _hasToken = false;
+  bool _submitting = false;
+  String? _info;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _emailController = TextEditingController(text: widget.initialEmail);
+  }
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _tokenController.dispose();
+    _passwordController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _sendResetRequest() async {
+    final email = _emailController.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      setState(() => _error = 'Enter a valid email address.');
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _error = null;
+      _info = null;
+    });
+    try {
+      final msg = await widget.onRequestReset(email);
+      if (!mounted) return;
+      setState(() {
+        _info = msg;
+        _hasToken = true;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(
+        () => _error = e is ApiException
+            ? e.message
+            : 'Unable to request password reset right now.',
+      );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _submitReset() async {
+    final email = _emailController.text.trim();
+    final token = _tokenController.text.trim();
+    final newPassword = _passwordController.text;
+    final confirmPassword = _confirmController.text;
+    if (email.isEmpty || token.isEmpty || newPassword.isEmpty) {
+      setState(() => _error = 'Fill in email, reset token, and new password.');
+      return;
+    }
+    if (newPassword != confirmPassword) {
+      setState(() => _error = 'Passwords do not match.');
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      await widget.onConfirmReset(
+        email: email,
+        token: token,
+        newPassword: newPassword,
+        confirmPassword: confirmPassword,
+      );
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(
+        () => _error = e is ApiException
+            ? e.message
+            : 'Unable to reset password right now.',
+      );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: Text(_hasToken ? 'Reset password' : 'Forgot password'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 400),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                _hasToken
+                    ? 'Enter the reset token from your email and choose a new password.'
+                    : 'Enter your account email to receive password reset instructions.',
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: _emailController,
+                enabled: !_submitting,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(labelText: 'Email'),
+              ),
+              if (_hasToken) ...[
+                const SizedBox(height: AppSpacing.sm),
+                TextField(
+                  controller: _tokenController,
+                  enabled: !_submitting,
+                  decoration: const InputDecoration(labelText: 'Reset token'),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                TextField(
+                  controller: _passwordController,
+                  enabled: !_submitting,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'New password'),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                TextField(
+                  controller: _confirmController,
+                  enabled: !_submitting,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Confirm new password',
+                  ),
+                ),
+              ],
+              if (_info != null) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Text(_info!, style: theme.textTheme.bodySmall),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  _error!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ],
+              if (!_hasToken)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: _submitting
+                        ? null
+                        : () => setState(() {
+                              _hasToken = true;
+                              _error = null;
+                            }),
+                    child: const Text('Already have a reset token?'),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _submitting
+              ? null
+              : (_hasToken ? _submitReset : _sendResetRequest),
+          child: Text(_hasToken ? 'Reset password' : 'Send instructions'),
         ),
       ],
     );

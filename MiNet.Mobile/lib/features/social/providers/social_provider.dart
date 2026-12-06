@@ -14,6 +14,7 @@ class SocialProvider extends ChangeNotifier {
   final SignalRService _signalR;
 
   StreamSubscription<int>? _unreadSub;
+  StreamSubscription<Map<String, dynamic>>? _notifEventSub;
   bool _disposed = false;
   int _sessionGeneration = 0;
 
@@ -52,6 +53,7 @@ class SocialProvider extends ChangeNotifier {
     _unreadSub = _signalR.onUnreadNotificationCount.listen(
       _onUnreadCountUpdate,
     );
+    _notifEventSub = _signalR.onNotificationEvent.listen(_onNotificationEvent);
   }
 
   List<FriendItem> get friends => List<FriendItem>.unmodifiable(_friends);
@@ -88,11 +90,36 @@ class SocialProvider extends ChangeNotifier {
 
   void _onUnreadCountUpdate(int count) {
     if (_disposed) return;
+    final nextCount = count < 0 ? 0 : count;
+    final increased = nextCount > _unreadCount;
     _unreadVersion++;
-    _unreadCount = count < 0 ? 0 : count;
+    _unreadCount = nextCount;
     _notificationsGeneration++;
     _safeNotify();
     unawaited(loadNotifications(silent: true));
+    if (increased && !_isLoadingFriends) {
+      unawaited(loadFriendsOverview());
+    }
+  }
+
+  void _onNotificationEvent(Map<String, dynamic> event) {
+    if (_disposed) return;
+    final rawUnread = event['unreadCount'];
+    final nextCount = rawUnread is num
+        ? rawUnread.toInt()
+        : int.tryParse(rawUnread?.toString() ?? '');
+    final increased = nextCount != null && nextCount > _unreadCount;
+    if (nextCount != null) {
+      _unreadVersion++;
+      _unreadCount = nextCount < 0 ? 0 : nextCount;
+      _notificationsGeneration++;
+      _safeNotify();
+    }
+    unawaited(loadNotifications(silent: true));
+    final type = (event['type'] ?? '').toString().toLowerCase();
+    if ((type.contains('friend') || increased) && !_isLoadingFriends) {
+      unawaited(loadFriendsOverview());
+    }
   }
 
   void _drainNotificationsRefresh() {
@@ -550,6 +577,7 @@ class SocialProvider extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _unreadSub?.cancel();
+    _notifEventSub?.cancel();
     super.dispose();
   }
 }

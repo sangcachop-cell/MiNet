@@ -1,5 +1,8 @@
+using MiNet.Data.Dtos.Api;
+using MiNet.Data.Helpers;
 using MiNet.Data.Helpers.Constants;
 using MiNet.Data.Models;
+using MiNet.Data.Services;
 using MiNet.ViewModels.Authentication;
 using MiNet.ViewModels.Settings;
 using Microsoft.AspNetCore.Authentication;
@@ -14,21 +17,33 @@ namespace MiNet.Controllers
     {
         private readonly UserManager<User> _userManager;
         private readonly SignInManager<User> _signInManager;
+        private readonly IAccountSecurityService _accountSecurityService;
+        private readonly IProfileService _profileService;
+        private readonly IUsableExternalSchemesProvider _usableExternalSchemesProvider;
 
-        public AuthenticationController(UserManager<User> userManager, 
-            SignInManager<User> signInManager)
+        public AuthenticationController(
+            UserManager<User> userManager,
+            SignInManager<User> signInManager,
+            IAccountSecurityService accountSecurityService,
+            IProfileService profileService,
+            IUsableExternalSchemesProvider usableExternalSchemesProvider)
         {
             _userManager = userManager;
             _signInManager = signInManager;
+            _accountSecurityService = accountSecurityService;
+            _profileService = profileService;
+            _usableExternalSchemesProvider = usableExternalSchemesProvider;
         }
 
         public async Task<IActionResult> Login()
         {
+            ViewBag.UsableExternalProviders = await _usableExternalSchemesProvider.GetUsableSchemesAsync();
             return View();
         }
 
         public async Task<IActionResult> Register()
         {
+            ViewBag.UsableExternalProviders = await _usableExternalSchemesProvider.GetUsableSchemesAsync();
             return View();
         }
 
@@ -36,6 +51,7 @@ namespace MiNet.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Login(LoginVM loginVM)
         {
+            ViewBag.UsableExternalProviders = await _usableExternalSchemesProvider.GetUsableSchemesAsync();
             if (!ModelState.IsValid)
                 return View(loginVM);
 
@@ -62,7 +78,7 @@ namespace MiNet.Controllers
             }
 
             var userName = existingUser.UserName ?? existingUser.Email ?? string.Empty;
-            var result = await _signInManager.PasswordSignInAsync(userName, loginVM.Password, false, true);
+            var result = await _signInManager.PasswordSignInAsync(userName, loginVM.Password, loginVM.RememberMe, true);
 
             if (result.Succeeded)
             {
@@ -108,6 +124,7 @@ namespace MiNet.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Register(RegisterVM registerVM)
         {
+            ViewBag.UsableExternalProviders = await _usableExternalSchemesProvider.GetUsableSchemesAsync();
             if (!ModelState.IsValid)
                 return View(registerVM);
 
@@ -192,37 +209,305 @@ namespace MiNet.Controllers
             if (loggedInUser == null)
                 return RedirectToAction("Login");
 
-            if (string.IsNullOrWhiteSpace(profileVM?.FullName) || string.IsNullOrWhiteSpace(profileVM?.UserName))
+            TempData["ActiveTab"] = "Profile";
+            try
             {
-                TempData["UserProfileError"] = "Full name and username are required.";
-                TempData["ActiveTab"] = "Profile";
-                return RedirectToAction("Index", "Settings");
-            }
+                await _profileService.UpdateProfileAsync(loggedInUser.Id, new UpdateProfileRequestDto
+                {
+                    Name = profileVM?.FullName ?? string.Empty,
+                    UserName = profileVM?.UserName ?? string.Empty,
+                    Bio = profileVM?.Bio
+                });
 
-            loggedInUser.Name = profileVM.FullName.Trim();
-            loggedInUser.UserName = profileVM.UserName.Trim();
-            loggedInUser.Bio = profileVM.Bio?.Trim();
+                var refreshedUser = await _userManager.FindByIdAsync(loggedInUser.Id.ToString());
+                if (refreshedUser != null)
+                {
+                    await SyncFullNameClaimAsync(refreshedUser);
+                    await _signInManager.RefreshSignInAsync(refreshedUser);
+                }
 
-            var result = await _userManager.UpdateAsync(loggedInUser);
-            if (!result.Succeeded)
-            {
-                TempData["UserProfileError"] = "User profile could not be updated";
-                TempData["ActiveTab"] = "Profile";
+                TempData["UserProfileSuccess"] = "Profile updated successfully.";
             }
-            else
+            catch (ProfileServiceException error)
             {
-                await SyncFullNameClaimAsync(loggedInUser);
-                await _signInManager.RefreshSignInAsync(loggedInUser);
+                TempData["UserProfileError"] = error.Message;
             }
 
             return RedirectToAction("Index", "Settings");
         }
 
-        public IActionResult ExternalLogin(string provider)
+        [HttpGet]
+        [AllowAnonymous]
+        public IActionResult ForgotPassword()
+        {
+            return View(new ForgotPasswordVM());
+        }
+
+        [HttpPost]
+        [AllowAnonymous]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ForgotPassword(ForgotPasswordVM model)
+        {
+            if (!ModelState.IsValid)
+                return View(model);
+
+            try
+            {
+                await _accountSecurityService.RequestPasswordResetAsync(new ForgotPasswordRequestDto
+                {
+                    Email = model.Email
+                });
+                TempData["ForgotPasswordSuccess"] = "If an eligible account exists for that email, recovery instructions have been sent.";
+                return View(new ForgotPasswordVM());
+            }
+            catch (AccountSecurityException ex)
+            {
+                TempData["ForgotPasswordError"] = ex.Message;
+                return View(model);
+            }
+        }
+
+        [HttpGet]
+        [AllowAnonymous]
+        public IActionResult ResetPassword(string? email = null, string? token = null)
+        {
+            return View(new ResetPasswordVM
+            {
+                Email = email ?? string.Empty,
+                Token = token ?? string.Empty
+            });
+        }
+
+        [HttpPost]
+        [AllowAnonymous]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ResetPassword(ResetPasswordVM model)
+        {
+            if (!ModelState.IsValid)
+                return View(model);
+
+            try
+            {
+                await _accountSecurityService.ResetPasswordAsync(new ResetPasswordRequestDto
+                {
+                    Email = model.Email,
+                    Token = model.Token,
+                    NewPassword = model.NewPassword,
+                    ConfirmPassword = model.ConfirmPassword
+                });
+                TempData["LoginSuccess"] = "Your password has been reset. You can now sign in.";
+                return RedirectToAction(nameof(Login));
+            }
+            catch (AccountSecurityException ex)
+            {
+                TempData["ResetPasswordError"] = ex.Message;
+                return View(model);
+            }
+        }
+
+        [HttpGet]
+        [AllowAnonymous]
+        public async Task<IActionResult> ConfirmEmail(int userId, string token)
+        {
+            try
+            {
+                await _accountSecurityService.ConfirmEmailAsync(new ConfirmEmailRequestDto
+                {
+                    UserId = userId,
+                    Token = token ?? string.Empty
+                });
+
+                if (User.Identity?.IsAuthenticated == true)
+                {
+                    TempData["ActiveTab"] = "Security";
+                    TempData["SecuritySuccess"] = "Your email address has been confirmed.";
+                    return RedirectToAction("Index", "Settings");
+                }
+
+                TempData["LoginSuccess"] = "Your email address has been confirmed. You can now sign in.";
+                return RedirectToAction(nameof(Login));
+            }
+            catch (AccountSecurityException ex)
+            {
+                if (User.Identity?.IsAuthenticated == true)
+                {
+                    TempData["ActiveTab"] = "Security";
+                    TempData["SecurityError"] = ex.Message;
+                    return RedirectToAction("Index", "Settings");
+                }
+
+                TempData["LoginError"] = ex.Message;
+                return RedirectToAction(nameof(Login));
+            }
+        }
+
+        [HttpPost]
+        [Authorize]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ResendEmailConfirmation()
+        {
+            var loggedInUser = await _userManager.GetUserAsync(User);
+            if (loggedInUser == null)
+                return RedirectToAction(nameof(Login));
+
+            TempData["ActiveTab"] = "Security";
+            if (loggedInUser.EmailConfirmed)
+            {
+                TempData["SecuritySuccess"] = "Your email address is already confirmed.";
+                return RedirectToAction("Index", "Settings");
+            }
+
+            try
+            {
+                await _accountSecurityService.RequestEmailConfirmationAsync(new RequestEmailConfirmationRequestDto
+                {
+                    Email = loggedInUser.Email ?? string.Empty
+                });
+                TempData["SecuritySuccess"] = "Confirmation instructions have been sent to your email.";
+            }
+            catch (AccountSecurityException ex)
+            {
+                TempData["SecurityError"] = ex.Message;
+            }
+
+            return RedirectToAction("Index", "Settings");
+        }
+
+        [HttpPost]
+        [Authorize]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> RequestSetPassword()
+        {
+            var loggedInUser = await _userManager.GetUserAsync(User);
+            var stampHash = GetCookieSecurityStampHash(loggedInUser);
+            if (loggedInUser == null || string.IsNullOrWhiteSpace(stampHash))
+                return RedirectToAction(nameof(Login));
+
+            TempData["ActiveTab"] = "Security";
+            try
+            {
+                await _accountSecurityService.RequestSetPasswordAsync(loggedInUser.Id, stampHash);
+                TempData["SecuritySuccess"] = "A password setup token has been sent to your email.";
+            }
+            catch (AccountSecurityException ex)
+            {
+                TempData["SecurityError"] = ex.Message;
+            }
+
+            return RedirectToAction("Index", "Settings");
+        }
+
+        [HttpPost]
+        [Authorize]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> SetPassword(string token, string newPassword, string confirmPassword)
+        {
+            var loggedInUser = await _userManager.GetUserAsync(User);
+            var stampHash = GetCookieSecurityStampHash(loggedInUser);
+            if (loggedInUser == null || string.IsNullOrWhiteSpace(stampHash))
+                return RedirectToAction(nameof(Login));
+
+            TempData["ActiveTab"] = "Security";
+            try
+            {
+                await _accountSecurityService.SetPasswordAsync(loggedInUser.Id, stampHash, new SetPasswordRequestDto
+                {
+                    Token = token ?? string.Empty,
+                    NewPassword = newPassword ?? string.Empty,
+                    ConfirmPassword = confirmPassword ?? string.Empty
+                });
+
+                var refreshedUser = await _userManager.FindByIdAsync(loggedInUser.Id.ToString());
+                if (refreshedUser != null)
+                    await _signInManager.RefreshSignInAsync(refreshedUser);
+
+                TempData["SecuritySuccess"] = "Password set successfully.";
+            }
+            catch (AccountSecurityException ex)
+            {
+                TempData["SecurityError"] = ex.Message;
+            }
+
+            return RedirectToAction("Index", "Settings");
+        }
+
+        [HttpPost]
+        [Authorize]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> LogoutAllDevices()
+        {
+            var loggedInUser = await _userManager.GetUserAsync(User);
+            var stampHash = GetCookieSecurityStampHash(loggedInUser);
+            if (loggedInUser == null || string.IsNullOrWhiteSpace(stampHash))
+                return RedirectToAction(nameof(Login));
+
+            try
+            {
+                await _accountSecurityService.LogoutAllAsync(loggedInUser.Id, stampHash);
+                await _signInManager.SignOutAsync();
+                TempData["LoginSuccess"] = "You have been signed out of all devices.";
+                return RedirectToAction(nameof(Login));
+            }
+            catch (AccountSecurityException ex)
+            {
+                TempData["ActiveTab"] = "Security";
+                TempData["SecurityError"] = ex.Message;
+                return RedirectToAction("Index", "Settings");
+            }
+        }
+
+        [HttpPost]
+        [Authorize]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeleteAccount(string? currentPassword = null)
+        {
+            var loggedInUser = await _userManager.GetUserAsync(User);
+            var stampHash = GetCookieSecurityStampHash(loggedInUser);
+            if (loggedInUser == null || string.IsNullOrWhiteSpace(stampHash))
+                return RedirectToAction(nameof(Login));
+
+            var hasPassword = await _userManager.HasPasswordAsync(loggedInUser);
+            if (hasPassword && string.IsNullOrWhiteSpace(currentPassword))
+            {
+                TempData["ActiveTab"] = "Security";
+                TempData["SecurityError"] = "Please enter your current password to confirm account deletion.";
+                return RedirectToAction("Index", "Settings");
+            }
+
+            try
+            {
+                await _accountSecurityService.DeleteAccountAsync(loggedInUser.Id, stampHash, new DeleteAccountRequestDto
+                {
+                    Reauthentication = new ReauthenticationRequestDto
+                    {
+                        CurrentPassword = currentPassword
+                    }
+                });
+
+                await _signInManager.SignOutAsync();
+                TempData["LoginSuccess"] = "Your account has been permanently deleted.";
+                return RedirectToAction(nameof(Login));
+            }
+            catch (AccountSecurityException ex)
+            {
+                TempData["ActiveTab"] = "Security";
+                TempData["SecurityError"] = ex.Message;
+                return RedirectToAction("Index", "Settings");
+            }
+        }
+
+        public async Task<IActionResult> ExternalLogin(string provider)
         {
             var normalizedProvider = NormalizeExternalProvider(provider);
             if (normalizedProvider == null)
                 return RedirectToAction("Login");
+
+            var usableSchemes = await _usableExternalSchemesProvider.GetUsableSchemesAsync();
+            if (!usableSchemes.Contains(normalizedProvider))
+            {
+                TempData["LoginError"] = $"{normalizedProvider} sign-in is not configured on this server.";
+                return RedirectToAction("Login");
+            }
 
             var redirectUrl = Url.Action("ExternalLoginCallback", "Authentication");
             var properties = _signInManager.ConfigureExternalAuthenticationProperties(normalizedProvider, redirectUrl);
@@ -390,6 +675,17 @@ namespace MiNet.Controllers
         {
             Response.StatusCode = StatusCodes.Status403Forbidden;
             return View();
+        }
+
+        private string? GetCookieSecurityStampHash(User? user)
+        {
+            if (user == null)
+                return null;
+            var stampClaimType = _userManager.Options.ClaimsIdentity.SecurityStampClaimType;
+            var cookieStamp = User.FindFirstValue(stampClaimType);
+            if (string.IsNullOrWhiteSpace(cookieStamp))
+                return null;
+            return SecurityStampFingerprint.Create(user.Id, cookieStamp);
         }
 
         private async Task<bool> SyncFullNameClaimAsync(User user)

@@ -4345,10 +4345,6 @@ h1, h2, h3, h4, h5, h6 {
   --tw-bg-opacity: 0.6;
 }
 
-.bg-\[url\(\'\.\.\/images\/ad_pattern\.png\'\)\] {
-  background-image: url('../images/ad_pattern.png');
-}
-
 .bg-\[url\(\.\.\/images\/demos\/grid\.svg\)\] {
   background-image: url(../images/demos/grid.svg);
 }

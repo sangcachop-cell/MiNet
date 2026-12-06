@@ -6,7 +6,7 @@ namespace MiNet.Controllers.Api
 {
     internal static class PostApiMapper
     {
-        public static PostApiDto ToDto(Post post, int currentUserId)
+        public static PostApiDto ToDto(Post post, int currentUserId, bool includeComments = true)
         {
             return new PostApiDto
             {
@@ -45,10 +45,12 @@ namespace MiNet.Controllers.Api
                         Forks = post.RepoShare.Forks,
                         DateCreated = post.RepoShare.DateCreated
                     },
-                Comments = post.Comments
-                    .OrderBy(c => c.DateCreated)
-                    .Select(ToCommentDto)
-                    .ToList()
+                Comments = includeComments
+                    ? post.Comments
+                        .OrderBy(c => c.DateCreated)
+                        .Select(ToCommentDto)
+                        .ToList()
+                    : new List<PostCommentApiDto>()
             };
         }
 

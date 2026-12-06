@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:http_parser/http_parser.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/network/api_exception.dart';
 import '../../../core/storage/token_storage.dart';
 import '../../auth/models/auth_models.dart';
 import '../../feed/models/post_models.dart';
@@ -228,6 +229,85 @@ class SocialRepository {
       data: payload,
     );
     return DeviceTokenItem.fromJson(data);
+  }
+
+  Future<List<TrendingHashtag>> getTrendingHashtags({int take = 10}) async {
+    try {
+      final data = await _apiClient.get<List<dynamic>>(
+        '/api/hashtags/trending',
+        queryParameters: {'take': take},
+      );
+      return data
+          .whereType<Map>()
+          .map((e) => TrendingHashtag.fromJson(Map<String, dynamic>.from(e)))
+          .where((tag) => tag.name.trim().isNotEmpty)
+          .toList();
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) return const [];
+      rethrow;
+    }
+  }
+
+  Future<LoginMethodsInfo> getLoginMethods() async {
+    final data = await _apiClient.get<Map<String, dynamic>>(
+      '/api/me/login-methods',
+    );
+    return LoginMethodsInfo.fromJson(data);
+  }
+
+  Future<String> requestSetPassword() async {
+    final data = await _apiClient.post<Map<String, dynamic>>(
+      '/api/me/password/set/request',
+    );
+    return data['message']?.toString() ??
+        'Verification instructions to set a password have been sent.';
+  }
+
+  Future<void> setPassword({
+    required String token,
+    required String newPassword,
+    required String confirmPassword,
+  }) async {
+    await _apiClient.postVoid(
+      '/api/me/password/set',
+      data: {
+        'token': token.trim(),
+        'newPassword': newPassword,
+        'confirmPassword': confirmPassword,
+      },
+    );
+  }
+
+  Future<void> unlinkGitHubLogin({
+    String? currentPassword,
+    String? reauthenticationCode,
+  }) async {
+    await _apiClient.delete(
+      '/api/me/login-methods/github',
+      data: {
+        if (currentPassword != null && currentPassword.isNotEmpty)
+          'currentPassword': currentPassword,
+        if (reauthenticationCode != null && reauthenticationCode.isNotEmpty)
+          'reauthenticationCode': reauthenticationCode,
+      },
+    );
+  }
+
+  Future<void> deleteAccount({
+    String? currentPassword,
+    String? reauthenticationCode,
+  }) async {
+    await _apiClient.delete(
+      '/api/me',
+      data: {
+        'reauthentication': {
+          if (currentPassword != null && currentPassword.isNotEmpty)
+            'currentPassword': currentPassword,
+          if (reauthenticationCode != null && reauthenticationCode.isNotEmpty)
+            'reauthenticationCode': reauthenticationCode,
+        },
+      },
+    );
   }
 
   Future<void> unregisterDeviceToken(

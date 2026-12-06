@@ -1,5 +1,10 @@
 @model RegisterVM;
-@{ ViewData["Title"] = "Create account"; }
+@{
+    ViewData["Title"] = "Create account";
+    var externalProviders = ViewBag.UsableExternalProviders as IReadOnlySet<string>;
+    bool hasGoogle = externalProviders?.Contains("Google") == true;
+    bool hasGitHub = externalProviders?.Contains("GitHub") == true;
+}
 
 <div class="sm:flex">
     @*form section*@
@@ -60,16 +65,25 @@
 
                 </div>
 
-                <div class="text-center flex items-center gap-6">
-                    <hr class="flex-1 border-slate-200">
-                    Or continue with
-                    <hr class="flex-1 border-slate-200">
-                </div>
+                @if (hasGoogle || hasGitHub)
+                {
+                    <div class="text-center flex items-center gap-6">
+                        <hr class="flex-1 border-slate-200">
+                        Or continue with
+                        <hr class="flex-1 border-slate-200">
+                    </div>
 
-                <div class="flex gap-2">
-                    <a asp-controller="Authentication" asp-action="ExternalLogin" asp-route-provider="Google" class="button flex-1 flex items-center gap-2 bg-primary text-white text-sm"> <ion-icon name="logo-google" class="text-lg"></ion-icon> google </a>
-                    <a asp-controller="Authentication" asp-action="ExternalLogin" asp-route-provider="GitHub" class="button flex-1 flex items-center gap-2 bg-black text-white text-sm"><ion-icon name="logo-github" class="text-lg"></ion-icon> github </a>
-                </div>
+                    <div class="flex gap-2">
+                        @if (hasGoogle)
+                        {
+                            <a asp-controller="Authentication" asp-action="ExternalLogin" asp-route-provider="Google" class="button flex-1 flex items-center gap-2 bg-primary text-white text-sm"> <ion-icon name="logo-google" class="text-lg"></ion-icon> Google </a>
+                        }
+                        @if (hasGitHub)
+                        {
+                            <a asp-controller="Authentication" asp-action="ExternalLogin" asp-route-provider="GitHub" class="button flex-1 flex items-center gap-2 bg-black text-white text-sm"><ion-icon name="logo-github" class="text-lg"></ion-icon> GitHub </a>
+                        }
+                    </div>
+                }
             </form>
         </div>
     </div>

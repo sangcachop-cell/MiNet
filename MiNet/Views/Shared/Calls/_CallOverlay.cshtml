@@ -8,11 +8,18 @@
                 <h2 id="minet-call-title">Call</h2>
                 <p id="minet-call-status" role="status">Connecting…</p>
             </header>
-            <div class="minet-call-media">
+            <div id="minet-call-audio-card" class="minet-call-audio-card" hidden>
+                <div class="minet-call-audio-avatar" id="minet-call-audio-avatar" aria-hidden="true">
+                    <ion-icon name="person-outline"></ion-icon>
+                </div>
+                <strong id="minet-call-audio-name">MiNet user</strong>
+                <span id="minet-call-audio-state">Audio call</span>
+            </div>
+            <div id="minet-call-media" class="minet-call-media">
                 <video id="minet-call-remote-video" autoplay playsinline hidden></video>
                 <video id="minet-call-local-video" autoplay playsinline muted hidden></video>
-                <audio id="minet-call-remote-audio" autoplay></audio>
             </div>
+            <audio id="minet-call-remote-audio" autoplay></audio>
             <div class="minet-call-actions">
                 <button type="button" id="minet-call-accept" hidden>Accept</button>
                 <button type="button" id="minet-call-decline" hidden>Decline</button>

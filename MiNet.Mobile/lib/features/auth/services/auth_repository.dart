@@ -47,6 +47,55 @@ class AuthRepository {
     );
   }
 
+  Future<void> logoutAll() async {
+    await _apiClient.postVoid('/api/auth/logout-all');
+  }
+
+  Future<String> forgotPassword({required String email}) async {
+    final data = await _apiClient.post<Map<String, dynamic>>(
+      '/api/auth/forgot-password',
+      data: {'email': email.trim()},
+    );
+    return data['message']?.toString() ??
+        'If the account is eligible, recovery instructions will be sent.';
+  }
+
+  Future<void> resetPassword({
+    required String email,
+    required String token,
+    required String newPassword,
+    required String confirmPassword,
+  }) async {
+    await _apiClient.postVoid(
+      '/api/auth/reset-password',
+      data: {
+        'email': email.trim(),
+        'token': token.trim(),
+        'newPassword': newPassword,
+        'confirmPassword': confirmPassword,
+      },
+    );
+  }
+
+  Future<String> requestEmailConfirmation({required String email}) async {
+    final data = await _apiClient.post<Map<String, dynamic>>(
+      '/api/auth/email/confirmation',
+      data: {'email': email.trim()},
+    );
+    return data['message']?.toString() ??
+        'If the account is eligible, confirmation instructions will be sent.';
+  }
+
+  Future<void> confirmEmail({
+    required int userId,
+    required String token,
+  }) async {
+    await _apiClient.postVoid(
+      '/api/auth/confirm-email',
+      data: {'userId': userId, 'token': token.trim()},
+    );
+  }
+
   Future<UserProfile> getMe() async {
     final data = await _apiClient.get<Map<String, dynamic>>('/api/me');
     return UserProfile.fromJson(data);

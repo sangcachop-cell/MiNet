@@ -27,9 +27,13 @@
 
         @if (Model.Count == 0)
         {
-            <div class="bg-white rounded-lg shadow p-12 text-center">
-                <ion-icon class="text-6xl text-green-400" name="checkmark-circle-outline"></ion-icon>
-                <p class="text-gray-600 text-lg mt-4">No reported posts</p>
+            <div class="bg-white rounded-lg shadow p-8 text-center">
+                <div class="w-14 h-14 mx-auto rounded-full bg-green-100 text-green-600 flex items-center justify-center" aria-hidden="true">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-8 h-8">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                </div>
+                <p class="text-gray-600 text-lg font-medium mt-4">No reported posts</p>
             </div>
         }
         else

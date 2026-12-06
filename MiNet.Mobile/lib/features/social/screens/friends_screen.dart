@@ -142,12 +142,17 @@ class _FriendsScreenState extends State<FriendsScreen> {
                     provider.requests.totalPending == 0 &&
                     provider.suggestions.isEmpty
                 ? _buildErrorState(theme, provider.friendsError!)
-                : TabBarView(
-                    children: [
-                      _buildFriendsTab(theme, provider),
-                      _buildRequestsTab(theme, provider),
-                      _buildSuggestionsTab(theme, provider),
-                    ],
+                : Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 840),
+                      child: TabBarView(
+                        children: [
+                          _buildFriendsTab(theme, provider),
+                          _buildRequestsTab(theme, provider),
+                          _buildSuggestionsTab(theme, provider),
+                        ],
+                      ),
+                    ),
                   ),
       ),
     );

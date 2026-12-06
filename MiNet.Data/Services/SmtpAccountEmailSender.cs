@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Mail;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MiNet.Data.Helpers.Options;
@@ -9,26 +10,45 @@ namespace MiNet.Data.Services;
 public sealed class SmtpAccountEmailSender : IAccountEmailSender
 {
     private readonly AccountEmailOptions _options;
+    private readonly IHostEnvironment _environment;
     private readonly ILogger<SmtpAccountEmailSender> _logger;
 
     public SmtpAccountEmailSender(
         IOptions<AccountEmailOptions> options,
+        IHostEnvironment environment,
         ILogger<SmtpAccountEmailSender> logger)
     {
         _options = options.Value;
+        _environment = environment;
         _logger = logger;
     }
 
-    public bool IsConfigured =>
+    private bool IsSmtpConfigured =>
         _options.Enabled &&
         !string.IsNullOrWhiteSpace(_options.SmtpHost) &&
         _options.SmtpPort > 0 &&
         !string.IsNullOrWhiteSpace(_options.FromAddress);
 
+    public bool IsConfigured => IsSmtpConfigured || _environment.IsDevelopment();
+
     public async Task SendAsync(AccountEmailMessage message, CancellationToken cancellationToken = default)
     {
-        if (!IsConfigured)
+        if (!IsSmtpConfigured)
+        {
+            if (_environment.IsDevelopment())
+            {
+                _logger.LogInformation(
+                    "Development email fallback [{Purpose}] To={ToEmail} Subject={Subject} ActionUrl={ActionUrl} Body={Body}",
+                    message.Purpose,
+                    message.ToEmail,
+                    message.Subject,
+                    message.ActionUrl ?? "(none)",
+                    message.TextBody);
+                return;
+            }
+
             throw new InvalidOperationException("Account email delivery is not configured.");
+        }
 
         using var mail = new MailMessage
         {

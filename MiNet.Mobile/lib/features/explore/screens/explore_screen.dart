@@ -329,15 +329,28 @@ class _FilterPanel extends StatelessWidget {
             alignment: WrapAlignment.spaceBetween,
             children: [
               Wrap(
-                spacing: 6,
-                runSpacing: 6,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   for (final days in ExploreProvider.rangeOptions)
                     _RangeChip(
-                      days: days,
-                      selected: provider.rangeDays == days,
+                      label: '$days days',
+                      selected:
+                          !provider.hasCustomRange &&
+                          provider.rangeDays == days,
                       onTap: () => provider.setRangeDays(days),
                     ),
+                  _RangeChip(
+                    label: provider.hasCustomRange
+                        ? _formatCustomRange(
+                            provider.customFrom!,
+                            provider.customTo!,
+                          )
+                        : 'Custom',
+                    icon: Icons.date_range_outlined,
+                    selected: provider.hasCustomRange,
+                    onTap: () => _pickCustomRange(context, provider),
+                  ),
                 ],
               ),
               _LanguageDropdown(
@@ -349,6 +362,36 @@ class _FilterPanel extends StatelessWidget {
         ],
       ),
     );
+  }
+  static String _formatCustomRange(DateTime from, DateTime to) {
+    String fmt(DateTime d) =>
+        '${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
+    return '${fmt(from)}–${fmt(to)}';
+  }
+
+  Future<void> _pickCustomRange(
+    BuildContext context,
+    ExploreProvider provider,
+  ) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final initialStart =
+        provider.customFrom ??
+        today.subtract(Duration(days: provider.rangeDays - 1));
+    final initialEnd = provider.customTo ?? today;
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2015, 1, 1),
+      lastDate: today,
+      initialDateRange: DateTimeRange(
+        start: initialStart.isAfter(today) ? today : initialStart,
+        end: initialEnd.isAfter(today) ? today : initialEnd,
+      ),
+      helpText: 'Select repository date range',
+    );
+    if (picked != null) {
+      await provider.setCustomDateRange(picked.start, picked.end);
+    }
   }
 }
 
@@ -463,12 +506,14 @@ class _SegmentButton extends StatelessWidget {
 }
 
 class _RangeChip extends StatelessWidget {
-  final int days;
+  final String label;
+  final IconData? icon;
   final bool selected;
   final VoidCallback onTap;
 
   const _RangeChip({
-    required this.days,
+    required this.label,
+    this.icon,
     required this.selected,
     required this.onTap,
   });
@@ -477,6 +522,7 @@ class _RangeChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final accent = theme.colorScheme.primary;
+    final foreground = selected ? accent : theme.colorScheme.onSurfaceVariant;
 
     return Material(
       color: selected
@@ -489,7 +535,6 @@ class _RangeChip extends StatelessWidget {
         child: Container(
           height: 34,
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          alignment: Alignment.center,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
@@ -498,13 +543,22 @@ class _RangeChip extends StatelessWidget {
                   : theme.colorScheme.outline,
             ),
           ),
-          child: Text(
-            '$days days',
-            style: AppTheme.tabularStyle.copyWith(
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              color: selected ? accent : theme.colorScheme.onSurfaceVariant,
-            ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 14, color: foreground),
+                const SizedBox(width: 4),
+              ],
+              Text(
+                label,
+                style: AppTheme.tabularStyle.copyWith(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: foreground,
+                ),
+              ),
+            ],
           ),
         ),
       ),

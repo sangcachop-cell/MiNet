@@ -49,6 +49,23 @@ class PostCollectionController extends ChangeNotifier {
     return items;
   }
 
+  /// Reflects locally created and deleted posts immediately before a server reload.
+  int get effectiveCount {
+    final currentPosts = posts;
+    if (!loaded || !hasMore) return currentPosts.length;
+    final serverIds = _ids.toSet();
+    final added = currentPosts.where((p) => !serverIds.contains(p.id)).length;
+    final removed = _ids.where((id) {
+      final post = store.postById(id);
+      if (post == null) return true;
+      if (userId != null && post.author.id != userId) return true;
+      if (favorites && !post.isFavoritedByMe) return true;
+      return false;
+    }).length;
+    final adjusted = totalCount + added - removed;
+    return adjusted < currentPosts.length ? currentPosts.length : adjusted;
+  }
+
   void _changed() {
     if (!_disposed) notifyListeners();
   }

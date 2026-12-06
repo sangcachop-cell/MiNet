@@ -52,6 +52,13 @@ namespace MiNet.Data.Services
 
             await _hubContext.Clients.User(userId.ToString())
                 .SendAsync("ReceiveNotification", notificationNumber);
+            await _hubContext.Clients.User(userId.ToString())
+                .SendAsync("ReceiveNotificationEvent", new
+                {
+                    unreadCount = notificationNumber,
+                    type = notificationType ?? string.Empty,
+                    postId
+                });
 
             try
             {
@@ -161,6 +168,12 @@ namespace MiNet.Data.Services
         {
             var unread = await GetUnreadNotificationsCountAsync(userId);
             await _hubContext.Clients.User(userId.ToString()).SendAsync("ReceiveNotification", unread);
+            await _hubContext.Clients.User(userId.ToString()).SendAsync("ReceiveNotificationEvent", new
+            {
+                unreadCount = unread,
+                type = "ReadUpdated",
+                postId = (int?)null
+            });
             return unread;
         }
 
@@ -179,7 +192,7 @@ namespace MiNet.Data.Services
                     break;
 
                 case NotificationType.Comment:
-                    message = $"{userFullName} added a coment to your post";
+                    message = $"{userFullName} added a comment to your post";
                     break;
 
                 case NotificationType.FriendRequest:

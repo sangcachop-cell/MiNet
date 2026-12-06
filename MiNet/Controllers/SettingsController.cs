@@ -19,15 +19,18 @@ namespace MiNet.Controllers
         private readonly IGitHubService _gitHubService;
         private readonly UserManager<User> _userManager;
         private readonly SignInManager<User> _signInManager;
+        private readonly IUsableExternalSchemesProvider _usableExternalSchemesProvider;
 
         public SettingsController(IUsersService usersService, IFilesService filesService,
-            IGitHubService gitHubService, UserManager<User> userManager, SignInManager<User> signInManager)
+            IGitHubService gitHubService, UserManager<User> userManager, SignInManager<User> signInManager,
+            IUsableExternalSchemesProvider usableExternalSchemesProvider)
         {
             _usersService = usersService;
             _filesService = filesService;
             _gitHubService = gitHubService;
             _userManager = userManager;
             _signInManager = signInManager;
+            _usableExternalSchemesProvider = usableExternalSchemesProvider;
         }
 
         public async Task<IActionResult> Index()
@@ -36,6 +39,9 @@ namespace MiNet.Controllers
             if (loggedInUser == null) return RedirectToLogin();
 
             ViewBag.Languages = await _usersService.GetUserLanguagesAsync(loggedInUser.Id);
+            ViewBag.HasPassword = await _userManager.HasPasswordAsync(loggedInUser);
+            ViewBag.EmailConfirmed = loggedInUser.EmailConfirmed;
+            ViewBag.UsableExternalProviders = await _usableExternalSchemesProvider.GetUsableSchemesAsync();
             return View(loggedInUser);
         }
 
@@ -86,10 +92,17 @@ namespace MiNet.Controllers
         // ==================== GitHub OAuth ====================
 
         [HttpGet]
-        public IActionResult ConnectGitHub()
+        public async Task<IActionResult> ConnectGitHub()
         {
             var loggedInUserId = GetUserId();
             if (loggedInUserId == null) return RedirectToLogin();
+
+            var usableSchemes = await _usableExternalSchemesProvider.GetUsableSchemesAsync();
+            if (!usableSchemes.Contains("GitHub"))
+            {
+                TempData["GitHubError"] = "GitHub OAuth is not configured on this server. You can still link by username below.";
+                return RedirectToAction("Index");
+            }
 
             var redirectUrl = Url.Action(nameof(GitHubCallback), "Settings");
             var properties = _signInManager.ConfigureExternalAuthenticationProperties(

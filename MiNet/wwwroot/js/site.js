@@ -56,6 +56,10 @@ function submitPostActionForm(form) {
                 throw new Error('Unexpected response payload');
             }
             postContainer.outerHTML = html;
+            if (window.UIkit) {
+                var refreshed = document.getElementById('post-' + postId);
+                UIkit.update(refreshed || document.body);
+            }
         })
         .catch(function (error) {
             if (submitBtn) submitBtn.disabled = false;
@@ -64,28 +68,35 @@ function submitPostActionForm(form) {
         });
 }
 
-document.addEventListener('DOMContentLoaded', function () {
-    var postsContainer = document.getElementById('posts-container');
-    if (!postsContainer) return;
-
-    postsContainer.addEventListener('click', function (event) {
-        var button = event.target.closest('.like-button, .favorite-button');
-        if (!button) return;
-
-        event.preventDefault();
-        var form = button.closest('form');
-        if (form) submitPostActionForm(form);
-    });
-
-    postsContainer.addEventListener('submit', function (event) {
-        var form = event.target;
-        if (!form || !form.classList) return;
-
-        if (form.classList.contains('add-comment-form') || form.classList.contains('remove-comment-form')) {
+document.addEventListener('click', function (event) {
+    var trigger = event.target.closest('.post-options-trigger');
+    if (trigger && window.UIkit) {
+        var dropdownEl = trigger.nextElementSibling;
+        if (dropdownEl && dropdownEl.classList.contains('post-options-dropdown') && !UIkit.getComponent(dropdownEl, 'dropdown')) {
             event.preventDefault();
-            submitPostActionForm(form);
+            UIkit.dropdown(dropdownEl).toggle();
+            return;
         }
-    });
+    }
+
+    var button = event.target.closest('.like-button, .favorite-button');
+    if (!button) return;
+
+    var form = button.closest('form');
+    if (form && form.querySelector('input[name="postId"]')) {
+        event.preventDefault();
+        submitPostActionForm(form);
+    }
+});
+
+document.addEventListener('submit', function (event) {
+    var form = event.target;
+    if (!form || !form.classList) return;
+
+    if (form.classList.contains('add-comment-form') || form.classList.contains('remove-comment-form')) {
+        event.preventDefault();
+        submitPostActionForm(form);
+    }
 });
 
 // Delegation keeps copy controls working after a post is replaced by AJAX.

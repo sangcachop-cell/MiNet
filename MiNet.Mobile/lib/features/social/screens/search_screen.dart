@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -5,6 +7,7 @@ import '../../../core/widgets/admin_portal_notice.dart';
 import '../../../core/widgets/user_avatar.dart';
 import '../../feed/providers/feed_provider.dart';
 import '../../feed/widgets/connected_post_card.dart';
+import '../models/parity_models.dart';
 import '../providers/search_controller.dart';
 import '../services/social_repository.dart';
 import 'user_profile_screen.dart';
@@ -12,6 +15,12 @@ import 'user_profile_screen.dart';
 class SearchScreen extends StatefulWidget {
   final String? hashtag;
   const SearchScreen({super.key, this.hashtag});
+
+  static String normalizeHashtagQuery(String raw) {
+    final cleaned = raw.trim().replaceFirst(RegExp(r'^#+'), '');
+    return cleaned.isEmpty ? '' : '#$cleaned';
+  }
+
   @override
   State<SearchScreen> createState() => _SearchScreenState();
 }
@@ -20,21 +29,50 @@ class _SearchScreenState extends State<SearchScreen> {
   final _query = TextEditingController();
   MiNetSearchController? _search;
   String _type = 'all';
+  List<TrendingHashtag> _trending = const [];
+  bool _loadingTrending = false;
+
   @override
   void initState() {
     super.initState();
+    _query.addListener(_changed);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || isAdminSession(context)) return;
+      final repository = context.read<SocialRepository>();
       _search = MiNetSearchController(
-        repository: context.read<SocialRepository>(),
+        repository: repository,
         store: context.read<FeedProvider>(),
       )..addListener(_changed);
+      unawaited(_loadTrending(repository));
       if (widget.hashtag != null) {
-        _query.text = '#${widget.hashtag}';
-        _submit();
+        final normalized = SearchScreen.normalizeHashtagQuery(widget.hashtag!);
+        if (normalized.isNotEmpty) {
+          _query.text = normalized;
+          _submit();
+        }
       }
       _changed();
     });
+  }
+
+  Future<void> _loadTrending(SocialRepository repository) async {
+    if (!mounted) return;
+    setState(() => _loadingTrending = true);
+    try {
+      final tags = await repository.getTrendingHashtags(take: 10);
+      if (mounted) setState(() => _trending = tags);
+    } catch (_) {
+      // Trending hashtags are optional; fail silently when unavailable.
+    } finally {
+      if (mounted) setState(() => _loadingTrending = false);
+    }
+  }
+
+  void _selectHashtag(String tag) {
+    final normalized = SearchScreen.normalizeHashtagQuery(tag);
+    if (normalized.isEmpty) return;
+    _query.text = normalized;
+    _submit();
   }
 
   void _changed() {
@@ -98,7 +136,37 @@ class _SearchScreenState extends State<SearchScreen> {
                   child: ListView(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     children: [
-                      if (search == null ||
+                      if (_query.text.trim().isEmpty) ...[
+                        const Text(
+                          'Enter a name, keyword or an exact #hashtag to search.',
+                        ),
+                        if (_loadingTrending)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 12),
+                            child: LinearProgressIndicator(),
+                          )
+                        else if (_trending.isNotEmpty) ...[
+                          const SizedBox(height: 16),
+                          Text(
+                            'Trending hashtags',
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final tag in _trending)
+                                ActionChip(
+                                  label: Text(
+                                    '${SearchScreen.normalizeHashtagQuery(tag.name)} (${tag.count})',
+                                  ),
+                                  onPressed: () => _selectHashtag(tag.name),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ] else if (search == null ||
                           (!search.loaded &&
                               !search.loading &&
                               search.error == null))
@@ -125,7 +193,11 @@ class _SearchScreenState extends State<SearchScreen> {
                               imageUrl: user.profilePictureUrl,
                             ),
                             title: Text(user.name),
-                            subtitle: Text('@${user.userName ?? ''}'),
+                            subtitle: Text(
+                              (user.userName ?? '').contains('@')
+                                  ? user.userName!
+                                  : '@${user.userName ?? ''}',
+                            ),
                             onTap: () => Navigator.of(context).push(
                               MaterialPageRoute<void>(
                                 builder: (_) =>

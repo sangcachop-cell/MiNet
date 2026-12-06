@@ -1,5 +1,8 @@
 @using System.Security.Claims;
 @model FriendshipVM;
+@{
+    int currentUserId = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsedUserId) ? parsedUserId : 0;
+}
 
 <main id="site__main" class="2xl:ml-[--w-side]  xl:ml-[--w-side-sm] p-2.5 h-[calc(100vh-var(--m-top))] mt-[--m-top]">
 
@@ -16,7 +19,7 @@
             <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
                 @foreach (var _friendship in Model.Friends)
                 {
-                    var friend = _friendship.SenderId == int.Parse(User.FindFirstValue(System.Security.Claims.ClaimTypes.NameIdentifier)) ?
+                    var friend = _friendship.SenderId == currentUserId ?
                             _friendship.Receiver :
                             _friendship.Sender;
                     <div class="flex flex-wrap md:items-center gap-4 p-4 rounded-md box">
@@ -31,21 +34,12 @@
                         </div>
 
                         <div class="flex items-center gap-2">
-                            @{
-                                var adminIds = (List<int>)(ViewBag.AdminIds ?? new List<int>());
-                                var isFriendAdmin = adminIds.Contains(friend.Id);
-                                var isCurrentAdmin = User.IsInRole(AppRoles.Admin);
-                            }
-
-                            @if (!isFriendAdmin || isCurrentAdmin)
-                            {
-                                <form asp-controller="Chat" asp-action="StartPrivateChat" method="post">
-                                    <input type="hidden" name="targetUserId" value="@friend.Id" />
-                                    <button type="submit" class="button bg-primary-soft text-primary gap-1">
-                                        <ion-icon name="chatbubble-ellipses-outline" class="text-xl -ml-1"></ion-icon> Message
-                                    </button>
-                                </form>
-                            }
+                            <form asp-controller="Chat" asp-action="StartPrivateChat" method="post">
+                                <input type="hidden" name="targetUserId" value="@friend.Id" />
+                                <button type="submit" class="button bg-primary-soft text-primary gap-1">
+                                    <ion-icon name="chatbubble-ellipses-outline" class="text-xl -ml-1"></ion-icon> Message
+                                </button>
+                            </form>
 
                             <form asp-controller="Friends" asp-action="RemoveFriend" method="post">
                                 <input type="hidden" name="friendshipId" value="@_friendship.Id" />

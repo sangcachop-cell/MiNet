@@ -1,47 +1,45 @@
-// Keep light surface theme consistent across views and prevent OS/localStorage dark-mode text collisions
-document.documentElement.classList.remove('dark');
+// Theme toggle persisted in localStorage ('minet-theme': 'light' | 'dark')
+(function () {
+    var STORAGE_KEY = 'minet-theme';
 
-// add post upload image
-var addPostUrlEl = document.getElementById('addPostUrl');
-if (addPostUrlEl) {
-    addPostUrlEl.addEventListener('change', function () {
-        if (this.files[0]) {
-            var picture = new FileReader();
-            picture.readAsDataURL(this.files[0]);
-            picture.addEventListener('load', function (event) {
-                document.getElementById('addPostImage').setAttribute('src', event.target.result);
-                document.getElementById('addPostImage').style.display = 'block';
-            });
-        }
-    });
-}
+    function applyTheme(theme) {
+        var isDark = theme === 'dark';
+        document.documentElement.classList.toggle('dark', isDark);
 
-// Create Status upload image
-var createStatusUrlEl = document.getElementById('createStatusUrl');
-if (createStatusUrlEl) {
-    createStatusUrlEl.addEventListener('change', function () {
-        if (this.files[0]) {
-            var picture = new FileReader();
-            picture.readAsDataURL(this.files[0]);
-            picture.addEventListener('load', function (event) {
-                document.getElementById('createStatusImage').setAttribute('src', event.target.result);
-                document.getElementById('createStatusImage').style.display = 'block';
-            });
+        var btn = document.getElementById('themeToggleBtn');
+        if (btn) {
+            btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+            btn.setAttribute('title', isDark ? 'Switch to light mode' : 'Switch to dark mode');
+            var sun = btn.querySelector('[data-theme-icon="sun"]');
+            var moon = btn.querySelector('[data-theme-icon="moon"]');
+            if (sun) sun.classList.toggle('hidden', !isDark);
+            if (moon) moon.classList.toggle('hidden', isDark);
         }
-    });
-}
+    }
 
-// create product upload image
-var createProductUrlEl = document.getElementById('createProductUrl');
-if (createProductUrlEl) {
-    createProductUrlEl.addEventListener('change', function () {
-        if (this.files[0]) {
-            var picture = new FileReader();
-            picture.readAsDataURL(this.files[0]);
-            picture.addEventListener('load', function (event) {
-                document.getElementById('createProductImage').setAttribute('src', event.target.result);
-                document.getElementById('createProductImage').style.display = 'block';
-            });
+    function getSavedTheme() {
+        try {
+            return localStorage.getItem(STORAGE_KEY) === 'dark' ? 'dark' : 'light';
+        } catch (_) {
+            return 'light';
         }
+    }
+
+    function initTheme() {
+        applyTheme(getSavedTheme());
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initTheme);
+    } else {
+        initTheme();
+    }
+
+    document.addEventListener('click', function (event) {
+        var btn = event.target && event.target.closest ? event.target.closest('#themeToggleBtn') : null;
+        if (!btn) return;
+        var next = document.documentElement.classList.contains('dark') ? 'light' : 'dark';
+        try { localStorage.setItem(STORAGE_KEY, next); } catch (_) { }
+        applyTheme(next);
     });
-}
+})();

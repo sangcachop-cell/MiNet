@@ -3,7 +3,7 @@ using MiNet.Data.Services;
 using MiNet.ViewModels.Friends;
 using System.Security.Claims;
 
-namespace CircleApp.ViewComponents
+namespace MiNet.ViewComponents
 {
     public class SuggestedFriendsViewComponent : ViewComponent
     {
@@ -16,7 +16,8 @@ namespace CircleApp.ViewComponents
         public async Task<IViewComponentResult> InvokeAsync()
         {
             var loggedInUserId = ((ClaimsPrincipal)User).FindFirstValue(ClaimTypes.NameIdentifier);
-            var userId = int.Parse(loggedInUserId);
+            if (!int.TryParse(loggedInUserId, out var userId))
+                return View(new List<UserWithFriendsCountVM>());
 
             var suggestedFriends = await _friendsService.GetSuggestedFriendsAsync(userId);
             var suggestedFriendsVM = suggestedFriends.Select(n => new UserWithFriendsCountVM()

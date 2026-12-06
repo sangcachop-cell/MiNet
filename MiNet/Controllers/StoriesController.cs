@@ -64,5 +64,29 @@ namespace MiNet.Controllers
 
             return RedirectToAction("Index", "Home");
         }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeleteStory(int storyId)
+        {
+            var loggedInUserId = GetUserId();
+            if (loggedInUserId == null) return RedirectToLogin();
+
+            var result = await _storiesService.DeleteStoryAsync(storyId, loggedInUserId.Value);
+            switch (result)
+            {
+                case DeleteStoryResult.Deleted:
+                    TempData["FeedSuccess"] = "Story deleted.";
+                    break;
+                case DeleteStoryResult.Forbidden:
+                    TempData["FeedError"] = "You do not have permission to delete this story.";
+                    break;
+                default:
+                    TempData["FeedError"] = "Story was not found.";
+                    break;
+            }
+
+            return RedirectToAction("Index", "Home");
+        }
     }
 }

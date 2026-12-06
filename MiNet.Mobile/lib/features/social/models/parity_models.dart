@@ -83,3 +83,65 @@ class SearchResponse {
     ),
   );
 }
+
+class TrendingHashtag {
+  final String name;
+  final int count;
+
+  const TrendingHashtag({required this.name, required this.count});
+
+  factory TrendingHashtag.fromJson(Map<String, dynamic> json) =>
+      TrendingHashtag(
+        name: json['name']?.toString() ?? '',
+        count: (json['count'] as num?)?.toInt() ?? 0,
+      );
+}
+
+class LoginMethodProvider {
+  final String provider;
+  final String displayName;
+
+  const LoginMethodProvider({
+    required this.provider,
+    required this.displayName,
+  });
+
+  factory LoginMethodProvider.fromJson(Map<String, dynamic> json) =>
+      LoginMethodProvider(
+        provider: json['provider']?.toString() ?? '',
+        displayName: json['displayName']?.toString() ?? '',
+      );
+}
+
+class LoginMethodsInfo {
+  final bool hasPassword;
+  final bool emailConfirmed;
+  final List<LoginMethodProvider> externalProviders;
+  final bool canUnlinkGitHub;
+
+  const LoginMethodsInfo({
+    this.hasPassword = false,
+    this.emailConfirmed = false,
+    this.externalProviders = const [],
+    this.canUnlinkGitHub = false,
+  });
+
+  bool get hasGitHubLinked => externalProviders.any(
+    (p) => p.provider.toLowerCase() == 'github',
+  );
+
+  factory LoginMethodsInfo.fromJson(Map<String, dynamic> json) =>
+      LoginMethodsInfo(
+        hasPassword: json['hasPassword'] == true,
+        emailConfirmed: json['emailConfirmed'] == true,
+        externalProviders: (json['externalProviders'] as List? ?? [])
+            .whereType<Map>()
+            .map(
+              (item) => LoginMethodProvider.fromJson(
+                Map<String, dynamic>.from(item),
+              ),
+            )
+            .toList(),
+        canUnlinkGitHub: json['canUnlinkGitHub'] == true,
+      );
+}

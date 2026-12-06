@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/network/api_exception.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../social/screens/search_screen.dart';
 import '../../social/screens/user_profile_screen.dart';
 import '../models/post_models.dart';
 import '../providers/feed_provider.dart';
@@ -15,11 +16,13 @@ class ConnectedPostCard extends StatelessWidget {
   final int postId;
   final bool showDetails;
   final ValueChanged<PostAuthor>? onAuthorTap;
+  final ValueChanged<String>? onHashtagTap;
   const ConnectedPostCard({
     super.key,
     required this.postId,
     this.showDetails = true,
     this.onAuthorTap,
+    this.onHashtagTap,
   });
 
   Future<void> _run(
@@ -93,6 +96,17 @@ class ConnectedPostCard extends StatelessWidget {
           currentUserId: context.read<AuthProvider>().currentUser?.id,
           onAuthorTap: () => openAuthor(post.author),
           onCommentAuthorTap: openAuthor,
+          onHashtagTap: (tag) {
+            if (onHashtagTap != null) {
+              onHashtagTap!(tag);
+              return;
+            }
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => SearchScreen(hashtag: tag),
+              ),
+            );
+          },
           onLoadComments: () => store.loadPost(post.id),
           onLike: () => _run(context, () async {
             await store.toggleLike(post.id);

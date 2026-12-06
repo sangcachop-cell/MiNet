@@ -11,6 +11,10 @@
     const localVideo = document.getElementById('minet-call-local-video');
     const remoteVideo = document.getElementById('minet-call-remote-video');
     const remoteAudio = document.getElementById('minet-call-remote-audio');
+    const mediaBox = document.getElementById('minet-call-media');
+    const audioCard = document.getElementById('minet-call-audio-card');
+    const audioName = document.getElementById('minet-call-audio-name');
+    const audioState = document.getElementById('minet-call-audio-state');
     const acceptButton = document.getElementById('minet-call-accept');
     const declineButton = document.getElementById('minet-call-decline');
     const resumeButton = document.getElementById('minet-call-resume-media');
@@ -73,8 +77,13 @@
         cameraButton.hidden = !session.localStream || !video(call);
         resumeButton.hidden = ringing || !!session.localStream || !!session.mediaPromise;
         resumeButton.textContent = video(call) ? 'Enable microphone and camera' : 'Enable microphone';
-        localVideo.hidden = !video(call) || !session.localStream;
-        remoteVideo.hidden = !video(call) || !session.remoteStream;
+        const isVideo = video(call);
+        if (mediaBox) mediaBox.hidden = !isVideo;
+        if (audioCard) audioCard.hidden = isVideo;
+        if (audioName) audioName.textContent = name;
+        if (audioState) audioState.textContent = status.textContent;
+        localVideo.hidden = !isVideo || !session.localStream;
+        remoteVideo.hidden = !isVideo || !session.remoteStream;
         muteButton.textContent = session.localStream?.getAudioTracks()[0]?.enabled === false ? 'Unmute' : 'Mute';
         cameraButton.textContent = session.localStream?.getVideoTracks()[0]?.enabled === false ? 'Turn camera on' : 'Turn camera off';
     }

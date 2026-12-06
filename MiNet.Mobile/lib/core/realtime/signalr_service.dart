@@ -36,6 +36,8 @@ class SignalRService {
       StreamController<Map<String, dynamic>>.broadcast();
   final StreamController<int> _unreadCountController =
       StreamController<int>.broadcast();
+  final StreamController<Map<String, dynamic>> _notificationEventController =
+      StreamController<Map<String, dynamic>>.broadcast();
   final _events = StreamController<Map<String, dynamic>>.broadcast();
   final _status = StreamController<ChatConnectionStatus>.broadcast();
   final _reconnected = StreamController<void>.broadcast();
@@ -77,6 +79,8 @@ class SignalRService {
   Stream<Map<String, dynamic>> get onReceiveMessage =>
       _messageController.stream;
   Stream<int> get onUnreadNotificationCount => _unreadCountController.stream;
+  Stream<Map<String, dynamic>> get onNotificationEvent =>
+      _notificationEventController.stream;
   bool get isChatConnected =>
       _chatConnection?.state == HubConnectionState.Connected;
 
@@ -172,6 +176,16 @@ class SignalRService {
         if (count != null && !_unreadCountController.isClosed) {
           _unreadCountController.add(count);
         }
+      }
+    });
+    notif.on('ReceiveNotificationEvent', (arguments) {
+      if (gen != _connectionGeneration ||
+          !identical(_notificationConnection, notif)) {
+        return;
+      }
+      final raw = arguments?.isNotEmpty == true ? arguments!.first : null;
+      if (raw is Map && !_notificationEventController.isClosed) {
+        _notificationEventController.add(Map<String, dynamic>.from(raw));
       }
     });
     notif.onreconnected(({connectionId}) {
@@ -463,6 +477,7 @@ class SignalRService {
       chat?.off(event);
     }
     notif?.off('ReceiveNotification');
+    notif?.off('ReceiveNotificationEvent');
     await Future.wait([
       if (chat != null) chat.stop().catchError((_) {}),
       if (notif != null) notif.stop().catchError((_) {}),
@@ -487,5 +502,8 @@ class SignalRService {
     await _notificationReconnected.close();
     if (!_messageController.isClosed) await _messageController.close();
     if (!_unreadCountController.isClosed) await _unreadCountController.close();
+    if (!_notificationEventController.isClosed) {
+      await _notificationEventController.close();
+    }
   }
 }

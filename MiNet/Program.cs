@@ -135,16 +135,40 @@ builder.Services.ConfigureApplicationCookie(options =>
     };
 });
 
-builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
-    .AddGoogle(options =>
+var authBuilder = builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme);
+
+// Select strictly one scheme per SignalR hub request so same-host browser cookies never collide with JWT Bearer tokens.
+authBuilder.AddPolicyScheme("HubCookieOrBearer", "Cookie or JWT Bearer for SignalR hubs", options =>
+{
+    options.ForwardDefaultSelector = context =>
     {
-        options.ClientId = builder.Configuration["Auth:Google:ClientId"] ?? "";
-        options.ClientSecret = builder.Configuration["Auth:Google:ClientSecret"] ?? "";
+        var authHeader = context.Request.Headers.Authorization.ToString();
+        if (authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ||
+            !string.IsNullOrEmpty(context.Request.Query["access_token"]))
+        {
+            return JwtBearerDefaults.AuthenticationScheme;
+        }
+
+        return IdentityConstants.ApplicationScheme;
+    };
+});
+
+if (UsableExternalSchemesProvider.IsProviderConfigured(builder.Configuration, "Google"))
+{
+    authBuilder.AddGoogle(options =>
+    {
+        options.ClientId = builder.Configuration["Auth:Google:ClientId"]!.Trim();
+        options.ClientSecret = builder.Configuration["Auth:Google:ClientSecret"]!.Trim();
         options.CallbackPath = "/signin-google";
-    }).AddGitHub(options =>
+    });
+}
+
+if (UsableExternalSchemesProvider.IsProviderConfigured(builder.Configuration, "GitHub"))
+{
+    authBuilder.AddGitHub(options =>
     {
-        options.ClientId = builder.Configuration["Auth:GitHub:ClientId"] ?? "";
-        options.ClientSecret = builder.Configuration["Auth:GitHub:ClientSecret"] ?? "";
+        options.ClientId = builder.Configuration["Auth:GitHub:ClientId"]!.Trim();
+        options.ClientSecret = builder.Configuration["Auth:GitHub:ClientSecret"]!.Trim();
         options.CallbackPath = "/signin-github";
         options.Scope.Add("user:email");
 
@@ -255,7 +279,10 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
 
             return Task.CompletedTask;
         };
-    }).AddJwtBearer();
+    });
+}
+
+authBuilder.AddJwtBearer();
 
 builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
     .Configure<IOptions<JwtOptions>, IHostEnvironment>((options, configuredJwt, environment) =>
@@ -548,7 +575,7 @@ app.MapControllerRoute(
 
 var hubAuthPolicy = new AuthorizeAttribute
 {
-    AuthenticationSchemes = $"{IdentityConstants.ApplicationScheme},{JwtBearerDefaults.AuthenticationScheme}"
+    AuthenticationSchemes = "HubCookieOrBearer"
 };
 app.MapHub<NotificationHub>("/notificationHub", options => options.CloseOnAuthenticationExpiration = true)
     .RequireCors("MobileApi")

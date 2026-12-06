@@ -1,34 +1,58 @@
-﻿@model List<Story>
+﻿@using System.Security.Claims
+@model List<Story>
+@{
+    int loggedInUserId = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid) ? uid : 0;
+}
 
 @* stories *@
 <div class="mb-8">
-    <h3 class="font-extrabold text-2xl  text-black hidden">Stories</h3>
+    <h3 class="font-extrabold text-2xl text-black hidden">Stories</h3>
 
-    <div class="relative" tabindex="-1" uk-slider="auto play: true;finite: true" uk-lightbox="">
+    <div class="relative" tabindex="-1" uk-slider="auto play: true;finite: true">
         <div class="py-5 uk-slider-container">
             <ul class="uk-slider-items w-[calc(100%+14px)]" uk-scrollspy="target: > li; cls: uk-animation-scale-up; delay: 20;repeat:true">
 
-                <li class="md:pr-3" uk-scrollspy-class="uk-animation-fade">
-                    <div class="md:w-16 md:h-16 w-12 h-12 rounded-full relative border-2 border-dashed grid place-items-center bg-slate-200 border-slate-300 shrink-0"
-                         uk-toggle="target: #create-story">
-                        <ion-icon name="camera" class="text-2xl"></ion-icon>
+                <li class="md:pr-3 pr-2" uk-scrollspy-class="uk-animation-fade">
+                    <div class="flex flex-col items-center w-16">
+                        <button type="button"
+                                class="md:w-16 md:h-16 w-12 h-12 rounded-full relative border-2 border-dashed grid place-items-center bg-slate-200 border-slate-300 shrink-0 cursor-pointer"
+                                uk-toggle="target: #create-story"
+                                aria-label="Create story">
+                            <ion-icon name="camera" class="text-2xl"></ion-icon>
+                        </button>
+                        <span class="text-xs text-slate-600 mt-1 truncate w-full text-center">Add story</span>
                     </div>
                 </li>
 
                 @foreach (var story in Model)
                 {
-                    <li class="md:pr-3 pr-2 hover:scale-[1.15] hover:-rotate-2 duration-300">
-                        <a href="@MediaUrlHelper.Asset(story.ImageUrl)">
-                            <div class="md:w-16 md:h-16 w-12 h-12 relative md:border-4 border-2 shadow border-white rounded-full overflow-hidden">
-                                <img src="@MediaUrlHelper.Avatar(story.User?.ProfilePictureUrl)" />
+                    var authorName = story.User?.Name ?? "User";
+                    <li class="md:pr-3 pr-2">
+                        <div class="flex flex-col items-center w-16 relative">
+                            <div uk-lightbox="" class="relative">
+                                <a href="@MediaUrlHelper.Asset(story.ImageUrl)" data-caption="@authorName">
+                                    <div class="md:w-16 md:h-16 w-12 h-12 relative md:border-4 border-2 shadow border-white rounded-full overflow-hidden hover:scale-105 duration-200">
+                                        <img src="@MediaUrlHelper.Avatar(story.User?.ProfilePictureUrl)" alt="@authorName" class="w-full h-full object-cover" />
+                                    </div>
+                                </a>
                             </div>
-                        </a>
+                            @if (story.UserId == loggedInUserId)
+                            {
+                                <form asp-controller="Stories" asp-action="DeleteStory" method="post" class="absolute -top-1 -right-1 z-10 m-0"
+                                      onsubmit="return confirm('Delete this story?');">
+                                    <input type="hidden" name="storyId" value="@story.Id" />
+                                    <button type="submit"
+                                            title="Delete story"
+                                            aria-label="Delete story"
+                                            class="w-5 h-5 rounded-full bg-red-600 text-white flex items-center justify-center shadow text-xs border border-white cursor-pointer">
+                                        &times;
+                                    </button>
+                                </form>
+                            }
+                            <span class="text-xs text-slate-700 mt-1 truncate w-full text-center" title="@authorName">@authorName</span>
+                        </div>
                     </li>
                 }
-
-                <li class="md:pr-3 pr-2">
-                    <div class="md:w-16 md:h-16 w-12 h-12 bg-slate-200/60 rounded-full animate-pulse"></div>
-                </li>
             </ul>
         </div>
     </div>
