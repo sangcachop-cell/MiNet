@@ -3,6 +3,7 @@ namespace MiNet.Helpers
     public static class MediaUrlHelper
     {
         private const string DefaultAvatarUrl = "/images/avatar/user.png";
+        public const string DefaultPostImageUrl = "/images/placeholders/post-placeholder.jpg";
 
         /// <summary>
         /// Normalizes a user avatar path into an absolute-from-root path or external URL,
@@ -13,7 +14,7 @@ namespace MiNet.Helpers
             if (string.IsNullOrWhiteSpace(rawPath))
                 return DefaultAvatarUrl;
 
-            var trimmed = rawPath.Trim();
+            var trimmed = rawPath.Trim().Replace('\\', '/');
             if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
                 trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             {
@@ -33,7 +34,7 @@ namespace MiNet.Helpers
             if (string.IsNullOrWhiteSpace(rawPath))
                 return string.Empty;
 
-            var trimmed = rawPath.Trim();
+            var trimmed = rawPath.Trim().Replace('\\', '/');
             if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
                 trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             {

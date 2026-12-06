@@ -561,6 +561,48 @@ app.UseStaticFiles(new StaticFileOptions
     }
 });
 
+// Serve a graceful placeholder image when a legacy uploaded post/story/avatar file is missing on disk.
+app.Use(async (context, next) =>
+{
+    if (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
+    {
+        var reqPath = context.Request.Path;
+        string? fallbackRel = null;
+        string fallbackContentType = "image/jpeg";
+
+        if (reqPath.StartsWithSegments("/images/posts", StringComparison.OrdinalIgnoreCase) ||
+            reqPath.StartsWithSegments("/images/stories", StringComparison.OrdinalIgnoreCase))
+        {
+            fallbackRel = Path.Combine("images", "placeholders", "post-placeholder.jpg");
+            fallbackContentType = "image/jpeg";
+        }
+        else if (reqPath.StartsWithSegments("/images/profilePictures", StringComparison.OrdinalIgnoreCase))
+        {
+            fallbackRel = Path.Combine("images", "avatar", "user.png");
+            fallbackContentType = "image/png";
+        }
+
+        if (fallbackRel != null && safeInlineImageExtensions.Contains(Path.GetExtension(reqPath.Value ?? string.Empty)))
+        {
+            var fallbackPath = Path.Combine(app.Environment.WebRootPath, fallbackRel);
+            if (File.Exists(fallbackPath))
+            {
+                context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+                context.Response.Headers["Cache-Control"] = "no-cache";
+                ApplyStaticMediaCorsHeaders(context);
+                context.Response.ContentType = fallbackContentType;
+                if (HttpMethods.IsGet(context.Request.Method))
+                {
+                    await context.Response.SendFileAsync(fallbackPath);
+                }
+                return;
+            }
+        }
+    }
+
+    await next();
+});
+
 app.UseRouting();
 app.UseCors();
 

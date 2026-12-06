@@ -217,6 +217,211 @@ a:focus-visible, button:focus-visible { outline:2px solid #2563eb; outline-offse
 #posts-container { min-width:0; }
 #posts-container > [id^="post-"] { min-width:0; max-width:100%; }
 
+/* Refined Web shell, feed grid, sidebar navigation, and story cards */
+body {
+    background-color: #f8fafc;
+    color: #0f172a;
+}
+
+.minet-card {
+    background-color: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.minet-feed-layout {
+    max-width: 1000px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: minmax(0, 640px) 300px;
+    gap: 24px;
+    align-items: start;
+}
+
+.minet-feed-aside {
+    position: sticky;
+    top: calc(var(--m-top) + 24px);
+}
+
+@media (max-width: 1024px) {
+    .minet-feed-layout {
+        grid-template-columns: minmax(0, 1fr);
+        max-width: 640px;
+    }
+    .minet-feed-aside {
+        position: static;
+    }
+}
+
+.minet-nav-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.minet-nav-link {
+    display: flex !important;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 12px !important;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 500;
+    color: #334155;
+    text-decoration: none;
+    transition: background-color 140ms ease, color 140ms ease;
+}
+
+.minet-nav-link:hover {
+    background-color: #f1f5f9;
+    color: #0f172a;
+}
+
+.minet-nav-icon {
+    width: 20px;
+    height: 20px;
+    font-size: 20px;
+    flex-shrink: 0;
+    color: #64748b;
+}
+
+.minet-nav-link:hover .minet-nav-icon,
+.minet-nav-link.web-nav-active .minet-nav-icon {
+    color: #0f172a;
+}
+
+.minet-stories-rail {
+    display: flex;
+    gap: 12px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scrollbar-width: thin;
+}
+
+.minet-story-item {
+    position: relative;
+    flex: 0 0 104px;
+    height: 152px;
+}
+
+.minet-story-tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 104px;
+    height: 152px;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid #e2e8f0;
+    background-color: #f1f5f9;
+    flex-shrink: 0;
+    transition: transform 150ms ease, border-color 150ms ease;
+    cursor: pointer;
+    padding: 0;
+}
+
+.minet-story-tile:hover {
+    transform: translateY(-2px);
+    border-color: #94a3b8;
+}
+
+.minet-story-add {
+    background-color: #f8fafc;
+    border: 1.5px dashed #cbd5e1;
+    color: #334155;
+    gap: 8px;
+}
+
+.minet-story-add-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 9999px;
+    background-color: #0f172a;
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.minet-story-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #334155;
+}
+
+.minet-story-bg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.minet-story-scrim {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(15, 23, 42, 0.12) 0%, rgba(15, 23, 42, 0.05) 45%, rgba(15, 23, 42, 0.72) 100%);
+}
+
+.minet-story-avatar {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    width: 30px;
+    height: 30px;
+    border-radius: 9999px;
+    object-fit: cover;
+    border: 2px solid #ffffff;
+    background-color: #ffffff;
+}
+
+.minet-story-author {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #ffffff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: left;
+}
+
+.minet-story-delete-form {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: 10;
+    margin: 0;
+}
+
+.minet-story-delete-btn {
+    width: 22px;
+    height: 22px;
+    border-radius: 9999px;
+    background-color: rgba(15, 23, 42, 0.72);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.minet-story-delete-btn:hover {
+    background-color: #dc2626;
+}
+
 /* Dark mode theme (html.dark) */
 html.dark {
     color-scheme: dark;
@@ -227,6 +432,8 @@ html.dark body {
 }
 html.dark header,
 html.dark #site__sidebar,
+html.dark .minet-sidebar-inner,
+html.dark .minet-card,
 html.dark .bg-white,
 html.dark .box,
 html.dark .web-panel,
@@ -235,7 +442,33 @@ html.dark .admin-card {
     color: #e2e8f0 !important;
     border-color: #334155 !important;
 }
+html.dark .minet-nav-link {
+    color: #cbd5e1;
+}
+html.dark .minet-nav-link:hover {
+    background-color: #334155;
+    color: #f8fafc;
+}
+html.dark .minet-nav-icon {
+    color: #94a3b8;
+}
+html.dark .minet-nav-link:hover .minet-nav-icon,
+html.dark .minet-nav-link.web-nav-active .minet-nav-icon {
+    color: #f8fafc;
+}
+html.dark .minet-story-add {
+    background-color: #0f172a;
+    border-color: #475569;
+}
+html.dark .minet-story-add-icon {
+    background-color: #f8fafc;
+    color: #0f172a;
+}
+html.dark .minet-story-label {
+    color: #cbd5e1;
+}
 html.dark .bg-gray-50,
+html.dark .bg-slate-50,
 html.dark .bg-slate-100,
 html.dark .bg-secondery,
 html.dark .bg-secondary {
@@ -246,6 +479,7 @@ html.dark .text-black,
 html.dark .text-gray-900,
 html.dark .text-gray-800,
 html.dark .text-gray-700,
+html.dark .text-slate-900,
 html.dark .text-slate-700,
 html.dark .text-slate-800 {
     color: #f1f5f9 !important;
@@ -260,6 +494,7 @@ html.dark .web-muted {
 html.dark .border1,
 html.dark .border2,
 html.dark .border-slate-200,
+html.dark .border-slate-100,
 html.dark .border-gray-200,
 html.dark .border-gray-100,
 html.dark hr {

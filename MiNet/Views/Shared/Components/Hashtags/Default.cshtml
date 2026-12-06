@@ -1,12 +1,22 @@
 @model List<Hashtag>
-<div class="font-bold text-base text-black">Trending hashtags</div>
-<div class="space-y-3.5 text-xs font-normal mt-5 mb-2 text-gray-600">
-    @if (Model.Count == 0) { <p>No public hashtags yet. Add one to your next post.</p> }
-    @foreach (var hashtag in Model)
-    {
-        <a asp-controller="Search" asp-action="Index" asp-route-hashtag="@hashtag.Name" asp-route-type="posts" class="block">
-            <strong class="text-black">@hashtag.Name</strong>
-            <span class="block mt-0.5 mb-2">@hashtag.Count posts</span>
-        </a>
-    }
+<div class="flex items-center justify-between mb-3">
+    <h3 class="font-semibold text-sm text-slate-900">Trending hashtags</h3>
 </div>
+
+@if (Model.Count == 0)
+{
+    <p class="text-xs text-slate-500 leading-relaxed">No public hashtags yet. Add one to your next post.</p>
+}
+else
+{
+    <div class="space-y-1.5">
+        @foreach (var hashtag in Model)
+        {
+            <a asp-controller="Search" asp-action="Index" asp-route-hashtag="@hashtag.Name" asp-route-type="posts"
+               class="flex items-center justify-between px-2.5 py-2 -mx-2.5 rounded-lg hover:bg-slate-100 transition-colors">
+                <span class="text-sm font-medium text-slate-900 truncate">@hashtag.Name</span>
+                <span class="text-xs text-slate-500 shrink-0 ml-2">@hashtag.Count @(hashtag.Count == 1 ? "post" : "posts")</span>
+            </a>
+        }
+    </div>
+}

@@ -7,97 +7,92 @@
     var profilePictureUrl = loggedInUser?.ProfilePictureUrl;
 }
 
-<header class="z-[100] h-[--m-top] fixed top-0 left-0 w-full flex items-center bg-white/80 sky-50 backdrop-blur-xl border-b border-slate-200 px-3 gap-3">
-    <div class="2xl:w-[--w-side] xl:w-[--w-side-sm] shrink-0">
-        <div class="flex items-center gap-2">
-            <button uk-toggle="target: #site__sidebar ; cls :!-translate-x-0"
-                    class="flex items-center justify-center w-8 h-8 text-xl rounded-full hover:bg-gray-100 xl:hidden group">
-                <ion-icon name="menu-outline" class="text-2xl group-aria-expanded:hidden"></ion-icon>
-                <ion-icon name="close-outline" class="hidden text-2xl group-aria-expanded:block"></ion-icon>
-            </button>
+<header class="minet-topbar z-[100] h-[--m-top] fixed top-0 left-0 w-full flex items-center bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 gap-4">
+    <div class="2xl:w-60 xl:w-56 shrink-0 flex items-center gap-2">
+        <button type="button"
+                uk-toggle="target: #site__sidebar ; cls :!-translate-x-0"
+                aria-label="Toggle navigation"
+                class="flex items-center justify-center w-9 h-9 text-xl rounded-lg hover:bg-slate-100 xl:hidden group text-slate-700">
+            <ion-icon name="menu-outline" class="text-2xl group-aria-expanded:hidden"></ion-icon>
+            <ion-icon name="close-outline" class="hidden text-2xl group-aria-expanded:block"></ion-icon>
+        </button>
 
-            <div id="logo" class="flex items-center shrink-0">
-                <a asp-controller="Home" asp-action="Index" class="flex items-center whitespace-nowrap">
-                    <img src="~/images/logo.png" class="w-9 md:block hidden shrink-0" alt="MiNet" />
-                    <span class="ml-2 font-semibold text-base">MiNet</span>
-                </a>
-            </div>
-
+        <div id="logo" class="flex items-center shrink-0">
+            <a asp-controller="Home" asp-action="Index" class="flex items-center gap-2.5 whitespace-nowrap text-slate-900">
+                <img src="~/images/logo.png" class="w-8 h-8 rounded-lg object-contain shrink-0" alt="MiNet" />
+                <span class="font-semibold text-base tracking-tight">MiNet</span>
+            </a>
         </div>
     </div>
-    <div class="flex-1 flex items-center justify-between gap-4 min-w-0">
-        <div class="flex-1 max-w-[680px] min-w-0">
-            <form id="search--box" asp-controller="Search" asp-action="Index" method="get" role="search"
-                  class="w-full max-w-[540px] relative rounded-xl overflow-hidden z-20 bg-secondery max-md:hidden">
 
-                <ion-icon name="search" class="absolute left-4 top-1/2 -translate-y-1/2"></ion-icon>
-                <input type="search" name="q" maxlength="200" aria-label="Search posts, people, and hashtags" value="@Context.Request.Query["q"]" placeholder="Search posts, people, #hashtags" class="w-full !pl-10 !font-normal !bg-transparent h-11 !text-sm" />
+    <div class="flex-1 flex items-center justify-between gap-4 min-w-0 max-w-[1040px] mx-auto">
+        <div class="flex-1 max-w-[520px] min-w-0">
+            <form id="search--box" asp-controller="Search" asp-action="Index" method="get" role="search"
+                  class="minet-search-box w-full relative rounded-xl overflow-hidden z-20 bg-slate-100 border border-slate-200/80 max-md:hidden">
+                <ion-icon name="search-outline" class="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 text-lg pointer-events-none"></ion-icon>
+                <input type="search" name="q" maxlength="200"
+                       aria-label="Search posts, people, and hashtags"
+                       value="@Context.Request.Query["q"]"
+                       placeholder="Search posts, people, #hashtags"
+                       class="w-full !pl-10 !pr-4 !font-normal !bg-transparent h-10 !text-sm !border-0 focus:!ring-0" />
             </form>
         </div>
 
-        <div class="flex items-center sm:gap-3 gap-2 shrink-0 text-black">
+        <div class="flex items-center gap-2 shrink-0 text-slate-700">
             @* theme toggle *@
             <button type="button" id="themeToggleBtn"
-                    class="sm:p-2 p-1.5 rounded-full sm:bg-secondery flex items-center justify-center cursor-pointer"
+                    class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200/80 flex items-center justify-center cursor-pointer transition-colors"
                     aria-label="Toggle dark mode" aria-pressed="false" title="Switch to dark mode">
-                <ion-icon data-theme-icon="moon" name="moon-outline" class="text-xl"></ion-icon>
-                <ion-icon data-theme-icon="sun" name="sunny-outline" class="text-xl hidden"></ion-icon>
+                <ion-icon data-theme-icon="moon" name="moon-outline" class="text-lg pointer-events-none"></ion-icon>
+                <ion-icon data-theme-icon="sun" name="sunny-outline" class="text-lg hidden pointer-events-none"></ion-icon>
             </button>
 
             @* notification icon *@
-            <button type="button" class="sm:p-2 p-1 rounded-full relative sm:bg-secondery" id="notificationsBtn" aria-label="Notifications">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-6 h-6">
-                        <path d="M5.85 3.5a.75.75 0 00-1.117-1 9.719 9.719 0 00-2.348 4.876.75.75 0 001.479.248A8.219 8.219 0 015.85 3.5zM19.267 2.5a.75.75 0 10-1.118 1 8.22 8.22 0 011.987 4.124.75.75 0 001.48-.248A9.72 9.72 0 0019.266 2.5z" />
-                        <path fill-rule="evenodd" d="M12 2.25A6.75 6.75 0 005.25 9v.75a8.217 8.217 0 01-2.119 5.52.75.75 0 00.298 1.206c1.544.57 3.16.99 4.831 1.243a3.75 3.75 0 107.48 0 24.583 24.583 0 004.83-1.244.75.75 0 00.298-1.205 8.217 8.217 0 01-2.118-5.52V9A6.75 6.75 0 0012 2.25zM9.75 18c0-.034 0-.067.002-.1a25.05 25.05 0 004.496 0l.002.1a2.25 2.25 0 11-4.5 0z" clip-rule="evenodd" />
-                    </svg>
-                    <div class="absolute top-0 right-0 -m-1 bg-red-600 text-white text-xs px-1 rounded-full" id="notificationsCount">0</div>
-                </button>
+            <button type="button" class="w-9 h-9 rounded-full relative bg-slate-100 hover:bg-slate-200/80 flex items-center justify-center cursor-pointer transition-colors" id="notificationsBtn" aria-label="Notifications">
+                <ion-icon name="notifications-outline" class="text-xl"></ion-icon>
+                <div class="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] bg-red-600 text-white text-[11px] font-semibold px-1 rounded-full flex items-center justify-center leading-none" id="notificationsCount">0</div>
+            </button>
 
-                <div class="bg-white pr-1.5 rounded-lg drop-shadow-xl md:w-[365px] w-screen border2" uk-drop="offset:6;pos: bottom-right; mode: click; animate-out: true;">
-
-                    <div class="flex items-center justify-between gap-2 p-4 pb-2">
-                        <div class="font-bold text-xl text-black">Notifications</div>
-                        <a asp-controller="Notifications" asp-action="Index" class="text-blue-600 text-sm">View all</a>
-                    </div>
-
-                    <p id="notification-error" role="alert" class="px-4 text-red-600" hidden></p>
-                    <div class="text-sm h-[400px] w-full overflow-y-auto pr-2">
-                        <div class="pl-2 p-1 text-sm font-normal" id="notification-dropdown">
-                            No notifications...
-                        </div>
-                    </div>
-
+            <div class="bg-white rounded-xl shadow-lg md:w-[360px] w-screen border border-slate-200" uk-drop="offset:8;pos: bottom-right; mode: click; animate-out: true;">
+                <div class="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-100">
+                    <div class="font-semibold text-base text-slate-900">Notifications</div>
+                    <a asp-controller="Notifications" asp-action="Index" class="text-blue-600 hover:underline text-xs font-medium">View all</a>
                 </div>
 
-                <button type="button" aria-label="Account menu" class="rounded-full relative bg-secondery cursor-pointer shrink-0 border-0 p-0">
-                    <img src="@MediaUrlHelper.Avatar(profilePictureUrl)" alt="Account avatar" class="sm:w-9 sm:h-9 w-7 h-7 rounded-full shadow shrink-0" />
-                </button>
-                <div class="bg-white rounded-lg drop-shadow-xl w-64 border2" uk-drop="offset:6;pos: bottom-right; mode: click; animate-out: true;">
+                <p id="notification-error" role="alert" class="px-4 py-2 text-xs text-red-600" hidden></p>
+                <div class="text-sm max-h-[380px] w-full overflow-y-auto p-2">
+                    <div class="text-sm font-normal" id="notification-dropdown">
+                        No notifications...
+                    </div>
+                </div>
+            </div>
 
-                    <a asp-controller="Users" asp-action="Details" asp-route-userId="@loggedInUser?.Id">
-                        <div class="p-4 py-5 flex items-center gap-4">
-                            <img src="@MediaUrlHelper.Avatar(profilePictureUrl)" alt="Account avatar" class="w-10 h-10 rounded-full shadow" />
-                            <div class="flex-1">
-                                <h4 class="text-sm font-medium text-black">@fullName</h4>
-                                <div class="text-sm mt-1 text-blue-600 font-light/70">@userName</div>
-                            </div>
+            <button type="button" aria-label="Account menu" class="w-9 h-9 rounded-full relative bg-slate-100 cursor-pointer shrink-0 border border-slate-200 p-0 overflow-hidden">
+                <img src="@MediaUrlHelper.Avatar(profilePictureUrl)" alt="Account avatar" class="w-full h-full object-cover" />
+            </button>
+            <div class="bg-white rounded-xl shadow-lg w-64 border border-slate-200 overflow-hidden" uk-drop="offset:8;pos: bottom-right; mode: click; animate-out: true;">
+                <a asp-controller="Users" asp-action="Details" asp-route-userId="@loggedInUser?.Id" class="block hover:bg-slate-50 transition-colors">
+                    <div class="p-4 flex items-center gap-3">
+                        <img src="@MediaUrlHelper.Avatar(profilePictureUrl)" alt="Account avatar" class="w-10 h-10 rounded-full object-cover border border-slate-200" />
+                        <div class="flex-1 min-w-0">
+                            <h4 class="text-sm font-semibold text-slate-900 truncate">@fullName</h4>
+                            <div class="text-xs text-slate-500 truncate">@userName</div>
                         </div>
-                    </a>
-                    <hr />
-                    <nav>
-                        <a asp-controller="Settings" asp-action="Index">
-                            <div class="flex items-center gap-2.5 hover:bg-secondery p-2 px-2.5 rounded-md">
-                                <ion-icon name="settings-outline" class="text-lg"></ion-icon> My Account
-                            </div>
+                    </div>
+                </a>
+                <div class="border-t border-slate-100 p-1.5">
+                    <nav class="space-y-0.5">
+                        <a asp-controller="Settings" asp-action="Index" class="flex items-center gap-2.5 hover:bg-slate-100 px-3 py-2 rounded-lg text-sm text-slate-700">
+                            <ion-icon name="settings-outline" class="text-lg"></ion-icon> My Account
                         </a>
-                        <hr />
                         <form asp-controller="Authentication" asp-action="Logout" method="post" class="m-0">
-                            <button type="submit" class="w-full text-left flex items-center gap-2.5 hover:bg-secondery p-2 px-2.5 rounded-md cursor-pointer bg-transparent" style="border:0;">
+                            <button type="submit" class="w-full text-left flex items-center gap-2.5 hover:bg-red-50 hover:text-red-600 px-3 py-2 rounded-lg text-sm text-slate-700 cursor-pointer bg-transparent" style="border:0;">
                                 <ion-icon name="exit-outline" class="text-lg"></ion-icon> Log Out
                             </button>
                         </form>
                     </nav>
                 </div>
+            </div>
         </div>
     </div>
 </header>

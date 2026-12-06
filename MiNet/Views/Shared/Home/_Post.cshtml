@@ -29,29 +29,31 @@
     bool isEdited = (Model.DateUpdate - Model.DateCreated) > TimeSpan.FromSeconds(1);
 }
 
-<div id="post-@Model.Id" class="bg-white rounded-xl shadow-sm text-sm font-medium text-black border1" data-post-content="@Model.Content">
+<article id="post-@Model.Id" class="minet-card text-sm text-slate-900 overflow-hidden" data-post-content="@Model.Content">
     @* post heading *@
-    <div class="flex gap-3 sm:p-4 p-2.5 text-sm font-medium">
-        <a asp-controller="Users" asp-action="Details" asp-route-userId="@Model.UserId">
-            <img src="@MediaUrlHelper.Avatar(Model.User?.ProfilePictureUrl)" class="w-9 h-9 rounded-full" />
+    <div class="flex items-center gap-3 px-4 pt-4 pb-3">
+        <a asp-controller="Users" asp-action="Details" asp-route-userId="@Model.UserId" class="shrink-0">
+            <img src="@MediaUrlHelper.Avatar(Model.User?.ProfilePictureUrl)"
+                 alt="@(Model.User?.Name ?? "User")"
+                 class="w-10 h-10 rounded-full object-cover border border-slate-200" />
         </a>
-        <div class="flex-1">
-            <a asp-controller="Users" asp-action="Details" asp-route-userId="@Model.UserId">
-                <div class="text-black font-semibold">@Model.User.Name</div>
+        <div class="flex-1 min-w-0">
+            <a asp-controller="Users" asp-action="Details" asp-route-userId="@Model.UserId" class="block">
+                <div class="text-slate-900 font-semibold leading-snug truncate">@Model.User.Name</div>
                 @{
-                        TimeSpan timeSpanSincePosted = DateTime.Now - Model.DateCreated;
+                    TimeSpan timeSpanSincePosted = DateTime.Now - Model.DateCreated;
 
-                        string displayTime = timeSpanSincePosted switch
-                        {
-                            var t when t.TotalDays >= 365 => $"{(int)(t.TotalDays / 365)} year{(t.TotalDays / 365 >= 2 ? "s" : "")} ago",
-                            var t when t.TotalDays >= 30 => $"{(int)(t.TotalDays / 30)} month{(t.TotalDays / 30 >= 2 ? "s" : "")} ago",
-                            var t when t.TotalDays >= 1 => $"{(int)t.TotalDays} day{(t.TotalDays >= 2 ? "s" : "")} ago",
-                            var t when t.TotalHours >= 1 => $"{(int)t.TotalHours} hour{(t.TotalHours >= 2 ? "s" : "")} ago",
-                            var t when t.TotalMinutes >= 1 => $"{(int)t.TotalMinutes} minute{(t.TotalMinutes >= 2 ? "s" : "")} ago",
-                            _ => "Just now"
-                        };
-                    }
-                <div class="flex items-center gap-2 text-xs text-gray-500/80" title="@Model.DateCreated.ToString("dd/MM/yyyy HH:mm")">
+                    string displayTime = timeSpanSincePosted switch
+                    {
+                        var t when t.TotalDays >= 365 => $"{(int)(t.TotalDays / 365)} year{(t.TotalDays / 365 >= 2 ? "s" : "")} ago",
+                        var t when t.TotalDays >= 30 => $"{(int)(t.TotalDays / 30)} month{(t.TotalDays / 30 >= 2 ? "s" : "")} ago",
+                        var t when t.TotalDays >= 1 => $"{(int)t.TotalDays} day{(t.TotalDays >= 2 ? "s" : "")} ago",
+                        var t when t.TotalHours >= 1 => $"{(int)t.TotalHours} hour{(t.TotalHours >= 2 ? "s" : "")} ago",
+                        var t when t.TotalMinutes >= 1 => $"{(int)t.TotalMinutes} minute{(t.TotalMinutes >= 2 ? "s" : "")} ago",
+                        _ => "Just now"
+                    };
+                }
+                <div class="flex items-center gap-2 text-xs text-slate-500 mt-0.5" title="@Model.DateCreated.ToString("dd/MM/yyyy HH:mm")">
                     <span>
                         @displayTime@if (isEdited)
                         {<span title="Edited @Model.DateUpdate.ToString("dd/MM/yyyy HH:mm")"> · Edited</span>}
@@ -64,26 +66,28 @@
             </a>
         </div>
 
-        <div class="-mr-1">
-            <button type="button" class="button-icon w-8 h-8 post-options-trigger" aria-label="Post options"> <ion-icon class="text-xl" name="ellipsis-horizontal"></ion-icon> </button>
-            <div class="w-[245px] post-options-dropdown" uk-dropdown="pos: bottom-right; animation: uk-animation-scale-up uk-transform-origin-top-right; animate-out: true; mode: click">
+        <div class="shrink-0">
+            <button type="button" class="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-500 post-options-trigger cursor-pointer" aria-label="Post options">
+                <ion-icon class="text-xl" name="ellipsis-horizontal"></ion-icon>
+            </button>
+            <div class="w-[240px] post-options-dropdown" uk-dropdown="pos: bottom-right; animation: uk-animation-scale-up uk-transform-origin-top-right; animate-out: true; mode: click">
 
                 @if (Model.UserId == loggedInUserId)
                 {
                     <form asp-controller="Home" asp-action="TogglePostVisibility">
                         <input type="hidden" name="returnUrl" value="@returnUrl" />
                         <input type="hidden" name="postId" value="@Model.Id" />
-                        <button type="submit" class="hover:!bg-red-50 icon-link">
+                        <button type="submit" class="hover:!bg-slate-100 icon-link">
                             <ion-icon class="text-xl shrink-0" name="@(isPrivate ? "lock-open-outline" : "lock-closed-outline")"></ion-icon>  Set as @(isPrivate ? "public" : "private")
                         </button>
                     </form>
                     <hr>
 
-                    <button type="button" onclick="openPostEditModal('@Model.Id')" class="hover:!bg-red-50 icon-link">
+                    <button type="button" onclick="openPostEditModal('@Model.Id')" class="hover:!bg-slate-100 icon-link">
                         <ion-icon class="text-xl shrink-0" name="create-outline"></ion-icon>  Edit Post
                     </button>
 
-                    <button type="button" onclick="openPostDeleteConfirmation('@Model.Id')" class="text-red-400 hover:!bg-red-50 delete-post-btn">
+                    <button type="button" onclick="openPostDeleteConfirmation('@Model.Id')" class="text-red-500 hover:!bg-red-50 delete-post-btn">
                         <ion-icon class="text-xl shrink-0" name="trash-bin-outline"></ion-icon>  Delete Post
                     </button>
                 }
@@ -105,7 +109,7 @@
     @* post content (optional when the post is a repo share) *@
     @if (!string.IsNullOrWhiteSpace(Model.Content))
     {
-        <div class="sm:px-4 p-2.5 pt-0 w-full" id="post-content-@Model.Id">
+        <div class="px-4 pb-3 w-full text-[14.5px] leading-relaxed" id="post-content-@Model.Id">
             <partial name="Home/_PostContent" model="Model.Content" />
         </div>
     }
@@ -113,135 +117,144 @@
     @* repo card when the post was created by sharing from Explore *@
     @if (Model.RepoShare != null)
     {
-        <partial name="Home/_RepoCard" model="Model.RepoShare" />
+        <div class="px-4 pb-3">
+            <partial name="Home/_RepoCard" model="Model.RepoShare" />
+        </div>
     }
+
     @if (!string.IsNullOrEmpty(Model.ImageUrl))
     {
-        <a asp-controller="Home" asp-action="Details" asp-route-postId="@Model.Id">
-            <div class="relative w-full h-full">
-                <img src="@MediaUrlHelper.Asset(Model.ImageUrl)" class="sm:rounded-lg w-full h-full object-cover" />
-            </div>   
-        </a>
+        <div class="px-4 pb-3">
+            <a asp-controller="Home" asp-action="Details" asp-route-postId="@Model.Id" class="block rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+                <img src="@MediaUrlHelper.Asset(Model.ImageUrl)"
+                     alt="Post image"
+                     loading="lazy"
+                     onerror="this.onerror=null;this.src='@MediaUrlHelper.DefaultPostImageUrl';"
+                     class="w-full max-h-[520px] object-cover block" />
+            </a>
+        </div>
     }
 
-
-    @* icons *@
-    <div class="sm:p-4 p-2.5 flex items-center gap-4 text-xs font-semibold">
+    @* actions *@
+    <div class="px-4 py-2.5 border-t border-slate-100 flex items-center gap-3 text-xs font-medium text-slate-600">
         @* likes *@
-        <div class="flex items-center gap-2.5">
-            <form asp-controller="Home" asp-action="TogglePostLike">
+        <div class="flex items-center gap-1.5">
+            <form asp-controller="Home" asp-action="TogglePostLike" class="m-0">
                 @Html.AntiForgeryToken()
                 <input type="hidden" name="returnUrl" value="@returnUrl" />
-                <input type="hidden" name="postId" value="@Model.Id"/>
-                <button type="submit" class="button-icon like-button @(isLiked ? "text-red-500 bg-red-100" : "")">
+                <input type="hidden" name="postId" value="@Model.Id" />
+                <button type="submit" class="button-icon like-button @(isLiked ? "text-red-500 bg-red-100" : "hover:bg-slate-100")" aria-label="Like post">
                     <ion-icon class="text-lg" name="@(isLiked ? "heart" : "heart-outline")"></ion-icon>
                 </button>
             </form>
-            
-            <a href="#">@Model.Likes.Count</a>
+            <span>@Model.Likes.Count</span>
         </div>
 
         @* comment *@
-        <div class="flex items-center gap-3">
-            <a class="button-icon">
+        <a asp-controller="Home" asp-action="Details" asp-route-postId="@Model.Id" class="flex items-center gap-1.5 text-slate-600 hover:text-slate-900">
+            <span class="button-icon hover:bg-slate-100">
                 <ion-icon class="text-lg" name="chatbubble-ellipses-outline"></ion-icon>
-            </a>
-            <a href="#">@Model.Comments.Count</a>
-        </div>
+            </span>
+            <span>@Model.Comments.Count</span>
+        </a>
 
         @* favorite *@
-        <div class="ml-auto"></div>
-        <div class="flex items-center gap-2">
-            <form asp-controller="Home" asp-action="TogglePostFavorite">
+        <div class="ml-auto flex items-center gap-1.5">
+            <form asp-controller="Home" asp-action="TogglePostFavorite" class="m-0">
                 <input type="hidden" name="returnUrl" value="@returnUrl" />
-                <input type="hidden" name="postId" value="@Model.Id"/>
-                <button type="submit" class="button-icon favorite-button ml-auto @(isFavorited ? "text-orange-500 bg-orange-100" : "")">
-                    <ion-icon class="text-lg" name="@(isFavorited ? "bookmark" : "bookmark-outline" )"></ion-icon>
+                <input type="hidden" name="postId" value="@Model.Id" />
+                <button type="submit" class="button-icon favorite-button @(isFavorited ? "text-orange-500 bg-orange-100" : "hover:bg-slate-100")" aria-label="Save post">
+                    <ion-icon class="text-lg" name="@(isFavorited ? "bookmark" : "bookmark-outline")"></ion-icon>
                 </button>
             </form>
             @if (Model.Favorites.Count > 0)
             {
-                <a href="#">@Model.Favorites.Count</a>
+                <span>@Model.Favorites.Count</span>
             }
         </div>
     </div>
 
     @* comment section *@
-    @if (showDetails){
-    <div>
-        <div class="p-2.5 border-t border-gray-100 font-normal space-y-3 relative">
-            @foreach (var comment in showAllComments
-                            ? Model.Comments.OrderByDescending(n => n.DateCreated)
-                            : Model.Comments.OrderByDescending(n => n.DateCreated).Take(2))
+    @if (showDetails)
+    {
+        <div>
+            @if (Model.Comments.Count > 0)
             {
-                TimeSpan commentTimeSpanSincePosted = DateTime.Now - comment.DateCreated;
+                <div class="px-4 py-3 border-t border-slate-100 font-normal space-y-3">
+                    @foreach (var comment in showAllComments
+                                    ? Model.Comments.OrderByDescending(n => n.DateCreated)
+                                    : Model.Comments.OrderByDescending(n => n.DateCreated).Take(2))
+                    {
+                        TimeSpan commentTimeSpanSincePosted = DateTime.Now - comment.DateCreated;
 
-                string commentDisplayTime = commentTimeSpanSincePosted switch
-                {
-                    var t when t.TotalDays >= 365 => $"{(int)(t.TotalDays / 365)} year{(t.TotalDays / 365 >= 2 ? "s" : "")} ago",
-                    var t when t.TotalDays >= 30 => $"{(int)(t.TotalDays / 30)} month{(t.TotalDays / 30 >= 2 ? "s" : "")} ago",
-                    var t when t.TotalDays >= 1 => $"{(int)t.TotalDays} day{(t.TotalDays >= 2 ? "s" : "")} ago",
-                    var t when t.TotalHours >= 1 => $"{(int)t.TotalHours} hour{(t.TotalHours >= 2 ? "s" : "")} ago",
-                    var t when t.TotalMinutes >= 1 => $"{(int)t.TotalMinutes} minute{(t.TotalMinutes >= 2 ? "s" : "")} ago",
-                    _ => "Just now"
-                };
-                <div class="flex items-start gap-3 relative">
-                    <a asp-controller="Users" asp-action="Details" asp-route-userId="@comment.UserId">
-                        <img src="@MediaUrlHelper.Avatar(comment.User?.ProfilePictureUrl)" class="w-6 h-6 mt-1 rounded-full" />
-                    </a>
-                    <div class="flex-1">
-                        <div class="flex justify-content-between">
-                            <a asp-controller="Users" asp-action="Details" asp-route-userId="@comment.UserId" class="text-black font-medium inline-block flex-grow">
-                                @comment.User.Name
+                        string commentDisplayTime = commentTimeSpanSincePosted switch
+                        {
+                            var t when t.TotalDays >= 365 => $"{(int)(t.TotalDays / 365)}y",
+                            var t when t.TotalDays >= 30 => $"{(int)(t.TotalDays / 30)}mo",
+                            var t when t.TotalDays >= 1 => $"{(int)t.TotalDays}d",
+                            var t when t.TotalHours >= 1 => $"{(int)t.TotalHours}h",
+                            var t when t.TotalMinutes >= 1 => $"{(int)t.TotalMinutes}m",
+                            _ => "Just now"
+                        };
+                        <div class="flex items-start gap-2.5">
+                            <a asp-controller="Users" asp-action="Details" asp-route-userId="@comment.UserId" class="shrink-0 mt-0.5">
+                                <img src="@MediaUrlHelper.Avatar(comment.User?.ProfilePictureUrl)"
+                                     alt="@(comment.User?.Name ?? "User")"
+                                     class="w-7 h-7 rounded-full object-cover border border-slate-200" />
                             </a>
-                            <small>@commentDisplayTime</small>
+                            <div class="flex-1 min-w-0 bg-slate-50 rounded-xl px-3 py-2 border border-slate-100">
+                                <div class="flex items-center justify-between gap-2">
+                                    <a asp-controller="Users" asp-action="Details" asp-route-userId="@comment.UserId" class="text-xs font-semibold text-slate-900 truncate hover:underline">
+                                        @comment.User.Name
+                                    </a>
+                                    <div class="flex items-center gap-2 shrink-0">
+                                        <span class="text-[11px] text-slate-400" title="@comment.DateCreated.ToString("dd/MM/yyyy HH:mm")">@commentDisplayTime</span>
+                                        @if (User.IsInRole("Admin") || Model.UserId == loggedInUserId || comment.UserId == loggedInUserId)
+                                        {
+                                            <form asp-controller="Home" asp-action="RemovePostComment" class="remove-comment-form m-0">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="returnUrl" value="@returnUrl" />
+                                                <input type="hidden" name="commentId" value="@comment.Id" />
+                                                <input type="hidden" name="postId" value="@comment.PostId" />
+                                                <button type="submit" class="text-slate-400 hover:text-red-500 text-xs cursor-pointer" title="Remove post comment" aria-label="Remove comment">
+                                                    <ion-icon name="trash-outline"></ion-icon>
+                                                </button>
+                                            </form>
+                                        }
+                                    </div>
+                                </div>
+                                <p class="mt-1 text-xs text-slate-700 leading-relaxed break-words">@comment.Content</p>
+                            </div>
                         </div>
-                        <div class="flex items-center justify-between">
-                            <p class="mt-0.5">
-                                @comment.Content
-                            </p>
-                            @if (User.IsInRole("Admin") || Model.UserId == loggedInUserId || comment.UserId == loggedInUserId)
-                            {
-                                <form asp-controller="Home" asp-action="RemovePostComment" class="remove-comment-form" >
-                                    @Html.AntiForgeryToken()
-                                    <input type="hidden" name="returnUrl" value="@returnUrl" />
-                                    <input type="hidden" name="commentId" value="@comment.Id" />
-                                    <input type="hidden" name="postId" value="@comment.PostId" />
-                                    <button type="submit" class="text-red-500 text-xs ml-2" title="Remove post comment">
-                                        <ion-icon name="trash-outline"></ion-icon>
-                                    </button>
-                                </form>
-                            }
+                    }
+
+                    @if (Model.Comments.Count >= 3 && !showAllComments)
+                    {
+                        <div>
+                            <a asp-controller="Home" asp-action="Details" asp-route-postId="@Model.Id" class="text-xs font-medium text-blue-600 hover:underline">
+                                View all @Model.Comments.Count comments
+                            </a>
                         </div>
-                    </div>
+                    }
                 </div>
             }
 
-            @if(Model.Comments.Count >= 3 && !showAllComments)
-            {
-                <div class="p-1.5">
-                    <a asp-controller="Home" asp-action="Details" asp-route-postId="@Model.Id">
-                        Show all comments
-                    </a>
-                </div>
-            }
-        </div>
-            <form asp-controller="Home" asp-action="AddPostComment" class="add-comment-form">
+            <form asp-controller="Home" asp-action="AddPostComment" class="add-comment-form m-0">
                 @Html.AntiForgeryToken()
-                <div class="sm:px-4 sm:py-3 p-2.5 border-t border-gray-100 flex items-center gap-1">
-                    <a asp-controller="Users" asp-action="Details" asp-route-userId="@loggedInUserId">
-                        <img src="@loggedInUserAvatar" class="w-6 h-6 rounded-full" />
+                <div class="px-4 py-3 border-t border-slate-100 flex items-center gap-2.5">
+                    <a asp-controller="Users" asp-action="Details" asp-route-userId="@loggedInUserId" class="shrink-0">
+                        <img src="@loggedInUserAvatar" alt="Your avatar" class="w-7 h-7 rounded-full object-cover border border-slate-200" />
                     </a>
                     <input type="hidden" name="returnUrl" value="@returnUrl" />
                     <input type="hidden" name="postId" value="@Model.Id" />
-                    <div class="flex-1 relative overflow-hidden h-10">
-                        <textarea name="content" placeholder="Add Comment...." 
-                                    rows="1" 
-                                    class="w-full resize-none !bg-transparent px-4 py-2 focus:!border-transparent focus:!ring-transparent"></textarea>
+                    <div class="flex-1 min-w-0">
+                        <textarea name="content" placeholder="Write a comment..."
+                                  rows="1"
+                                  class="w-full resize-none rounded-xl bg-slate-100 px-3.5 py-2 text-xs text-slate-800 border border-transparent focus:border-slate-300 focus:bg-white focus:ring-0"></textarea>
                     </div>
-                    <button type = "submit" class="text-sm rounded-full py-1.5 px-3.5 bg-secondery">Comment</button>
+                    <button type="submit" class="px-3.5 py-2 rounded-xl text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white transition-colors shrink-0 cursor-pointer">Comment</button>
                 </div>
             </form>
         </div>
     }
-</div>
+</article>
