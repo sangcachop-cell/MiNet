@@ -502,6 +502,11 @@ using(var scope = app.Services.CreateScope())
     var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<int>>>();
     await DbInitializer.SeedUsersAndRolesAsync(userManager, roleManager,
         includeDemoUsers: app.Environment.IsDevelopment());
+
+    if (app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("SeedDemoDataset"))
+    {
+        await DbInitializer.SeedDemoDatasetAsync(dbContext, userManager, roleManager);
+    }
 }
 // Configure the HTTP request pipeline.
 app.UseApplicationSecurity();

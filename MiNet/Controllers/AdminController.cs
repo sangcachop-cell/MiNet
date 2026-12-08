@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using MiNet.ViewModels;
+using System;
 using System.Security.Claims;
 using MiNet.Data.Helpers.Constants;
 using MiNet.Data.Services;
@@ -14,13 +16,16 @@ namespace MiNet.Controllers
         private readonly IAdminService _adminService;
         private readonly IGitHubService _gitHubService;
         private readonly IDigestService _digestService;
+        private readonly ILogger<AdminController> _logger;
 
         public AdminController(IAdminService adminService,
-            IGitHubService gitHubService, IDigestService digestService)
+            IGitHubService gitHubService, IDigestService digestService,
+            ILogger<AdminController> logger)
         {
             _adminService = adminService;
             _gitHubService = gitHubService;
             _digestService = digestService;
+            _logger = logger;
         }
 
         // ==================== Dashboard ====================
@@ -31,10 +36,16 @@ namespace MiNet.Controllers
         }
 
         // ==================== Reported Posts ====================
-        public async Task<IActionResult> ReportedPosts()
+        public async Task<IActionResult> ReportedPosts(string? q = null, int page = 1)
         {
-            var reportedPosts = await _adminService.GetReportedPostsAsync();
-            return View(reportedPosts);
+            q = q?.Trim();
+            if (q?.Length > 200) q = q[..200];
+            var pagination = PaginationVM.Create(page, "Admin", new() { ["q"] = q ?? string.Empty }, "ReportedPosts");
+            var result = await _adminService.GetReportedPostsPageAsync(q, pagination.Skip, pagination.PageSize);
+            pagination.TotalCount = result.TotalCount;
+            ViewBag.Pagination = pagination;
+            ViewBag.Query = q;
+            return View(result.Items);
         }
 
         public async Task<IActionResult> PostDetails(int postId)
@@ -54,6 +65,7 @@ namespace MiNet.Controllers
         public async Task<IActionResult> ApproveReport(int postId)
         {
             await _adminService.ApproveReportAsync(postId);
+            LogAdminAction("ApproveReport", "Post", postId, "Succeeded");
             TempData["SuccessMessage"] = "✓ Post deleted successfully.";
             return RedirectToAction("ReportedPosts");
         }
@@ -63,6 +75,7 @@ namespace MiNet.Controllers
         public async Task<IActionResult> RejectReport(int postId)
         {
             await _adminService.RejectReportAsync(postId);
+            LogAdminAction("RejectReport", "Post", postId, "Succeeded");
             TempData["SuccessMessage"] = "✓ Report dismissed.";
             return RedirectToAction("ReportedPosts");
         }
@@ -98,10 +111,11 @@ namespace MiNet.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> LockUser(int userId, string? returnUrl = null)
         {
-            var blockedResult = await ValidateUserMutationTargetAsync(userId);
+            var blockedResult = await ValidateUserMutationTargetAsync(userId, "LockUser");
             if (blockedResult != null) return blockedResult;
 
             await _adminService.LockUserAsync(userId);
+            LogAdminAction("LockUser", "User", userId, "Succeeded");
             return RedirectAfterUserMutation(returnUrl, userId);
         }
 
@@ -110,6 +124,7 @@ namespace MiNet.Controllers
         public async Task<IActionResult> UnlockUser(int userId, string? returnUrl = null)
         {
             await _adminService.UnlockUserAsync(userId);
+            LogAdminAction("UnlockUser", "User", userId, "Succeeded");
             return RedirectAfterUserMutation(returnUrl, userId);
         }
 
@@ -117,10 +132,11 @@ namespace MiNet.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteUser(int userId, string? returnUrl = null)
         {
-            var blockedResult = await ValidateUserMutationTargetAsync(userId);
+            var blockedResult = await ValidateUserMutationTargetAsync(userId, "DeleteUser");
             if (blockedResult != null) return blockedResult;
 
             await _adminService.DeleteUserAsync(userId);
+            LogAdminAction("DeleteUser", "User", userId, "Succeeded");
             TempData["SuccessMessage"] = "✓ User account deleted.";
             return RedirectAfterUserMutation(returnUrl);
         }
@@ -134,22 +150,42 @@ namespace MiNet.Controllers
                 : RedirectToAction(nameof(Users));
         }
 
-        private async Task<IActionResult?> ValidateUserMutationTargetAsync(int targetUserId)
+        private async Task<IActionResult?> ValidateUserMutationTargetAsync(int targetUserId, string actionName)
         {
             if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var currentAdminId))
+            {
+                LogAdminAction(actionName, "User", targetUserId, "Forbidden_MissingActor");
                 return Forbid();
+            }
 
             if (currentAdminId == targetUserId)
+            {
+                LogAdminAction(actionName, "User", targetUserId, "Forbidden_SelfTarget");
                 return Forbid();
+            }
 
             var targetUser = await _adminService.GetUserByIdAsync(targetUserId);
             if (targetUser == null)
+            {
+                LogAdminAction(actionName, "User", targetUserId, "NotFound");
                 return NotFound();
+            }
 
             if (await _adminService.IsAdministratorAsync(targetUserId))
+            {
+                LogAdminAction(actionName, "User", targetUserId, "Forbidden_AdminTarget");
                 return Forbid();
+            }
 
             return null;
+        }
+
+        private void LogAdminAction(string action, string targetType, int targetId, string result)
+        {
+            var actorId = User?.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
+            _logger.LogInformation(
+                "AdminAudit ActorId={ActorId} Action={Action} TargetType={TargetType} TargetId={TargetId} Timestamp={Timestamp} Result={Result}",
+                actorId, action, targetType, targetId, DateTime.Now, result);
         }
 
         // ==================== Analytics ====================
@@ -169,6 +205,7 @@ namespace MiNet.Controllers
         public async Task<IActionResult> SendWeeklyDigest()
         {
             var sent = await _digestService.SendWeeklyDigestsAsync(DateTime.Now);
+            LogAdminAction("SendWeeklyDigest", "Digest", sent, "Succeeded");
 
             TempData["SuccessMessage"] = sent == 0
                 ? "Weekly digest: nobody is due right now (everyone already received one this week)."

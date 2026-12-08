@@ -14,6 +14,7 @@ namespace MiNet.Data.Services
 
         // Reported Posts Management
         Task<List<Post>> GetReportedPostsAsync();
+        Task<AdminReportedPostsPage> GetReportedPostsPageAsync(string? query, int skip = 0, int take = 10);
         Task<List<Report>> GetReportsForPostAsync(int postId);
         Task ApproveReportAsync(int postId);
         Task RejectReportAsync(int postId);
@@ -39,6 +40,12 @@ namespace MiNet.Data.Services
     public class AdminUsersPage
     {
         public List<User> Items { get; set; } = new();
+        public int TotalCount { get; set; }
+    }
+
+    public class AdminReportedPostsPage
+    {
+        public List<Post> Items { get; set; } = new();
         public int TotalCount { get; set; }
     }
 

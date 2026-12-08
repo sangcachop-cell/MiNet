@@ -94,6 +94,52 @@ namespace MiNet.Data.Services
             return posts;
         }
 
+        public async Task<AdminReportedPostsPage> GetReportedPostsPageAsync(string? query, int skip = 0, int take = 10)
+        {
+            skip = Math.Max(0, skip);
+            take = Math.Clamp(take, 1, 50);
+
+            var posts = _context.Posts
+                .AsNoTracking()
+                .Where(n => n.Reports.Any() && !n.IsDeleted && !n.User.IsDeleted);
+
+            if (!string.IsNullOrWhiteSpace(query))
+            {
+                var term = query.Trim();
+                if (int.TryParse(term, out var postId))
+                {
+                    posts = posts.Where(p =>
+                        p.Id == postId ||
+                        p.Content.Contains(term) ||
+                        p.User.Name.Contains(term) ||
+                        (p.User.UserName != null && p.User.UserName.Contains(term)));
+                }
+                else
+                {
+                    posts = posts.Where(p =>
+                        p.Content.Contains(term) ||
+                        p.User.Name.Contains(term) ||
+                        (p.User.UserName != null && p.User.UserName.Contains(term)));
+                }
+            }
+
+            var result = new AdminReportedPostsPage { TotalCount = await posts.CountAsync() };
+            if (skip < result.TotalCount)
+            {
+                result.Items = await posts
+                    .Include(n => n.User)
+                    .Include(n => n.Reports)
+                    .Include(n => n.Likes).Include(n => n.Comments).Include(n => n.Favorites)
+                    .AsSplitQuery()
+                    .OrderByDescending(p => p.Reports.Count).ThenByDescending(p => p.Id)
+                    .Skip(skip)
+                    .Take(take)
+                    .ToListAsync();
+            }
+
+            return result;
+        }
+
         public async Task<List<Report>> GetReportsForPostAsync(int postId)
         {
             return await _context.Reports
