@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MiNet.Data.Dtos.Api;
@@ -8,7 +9,7 @@ using MiNet.Data.Services;
 namespace MiNet.Controllers.Api
 {
     [Route("api/stories")]
-    [Authorize(Roles = AppRoles.User)]
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme, Roles = AppRoles.User)]
     public class StoriesApiController(IStoriesService stories, IFilesService files,
         ILogger<StoriesApiController> logger) : BaseApiController
     {

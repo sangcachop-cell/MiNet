@@ -547,3 +547,26 @@ html.dark .chat-shell button:not(#chat-send):not(#chat-picker-submit) {
     color: #e2e8f0 !important;
     border-color: #334155 !important;
 }
+
+
+/* Dark mode overrides for Admin and utility controls */
+html.dark .admin-stat {
+    background-color: #1e293b;
+    border-color: #334155;
+    color: #f1f5f9;
+}
+html.dark .admin-table tbody tr:hover {
+    background-color: #1e293b;
+}
+html.dark .web-pagination a,
+html.dark .web-chips span,
+html.dark .admin-navigation a {
+    background-color: #1e293b;
+    border-color: #334155;
+    color: #e2e8f0;
+}
+html.dark .admin-navigation a:hover,
+html.dark .web-pagination a:hover {
+    background-color: #334155;
+    color: #ffffff;
+}

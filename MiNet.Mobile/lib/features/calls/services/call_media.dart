@@ -89,8 +89,9 @@ class WebRtcCallMedia implements CallMedia {
   }) async {
     _check();
     final local = _local;
-    if (local == null)
+    if (local == null) {
       throw StateError('Media permission has not been granted.');
+    }
     final peer = await createPeerConnection({
       'iceServers': iceServers,
       'sdpSemantics': 'unified-plan',
@@ -206,8 +207,9 @@ class WebRtcCallMedia implements CallMedia {
 
   @override
   Widget buildView({required bool local}) {
-    if (_disposed || !(local ? _localInitialized : _remoteInitialized))
+    if (_disposed || !(local ? _localInitialized : _remoteInitialized)) {
       return const SizedBox.shrink();
+    }
     return RTCVideoView(
       local ? _localRenderer : _remoteRenderer,
       mirror: local,

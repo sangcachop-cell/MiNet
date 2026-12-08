@@ -2,6 +2,6 @@
 {
     public class UpdateProfilePictureVM
     {
-        public IFormFile ProfilePictureImage {  get; set; }
+        public IFormFile? ProfilePictureImage { get; set; }
     }
 }

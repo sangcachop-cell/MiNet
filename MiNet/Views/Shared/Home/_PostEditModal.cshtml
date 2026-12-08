@@ -11,8 +11,7 @@
             <input type="hidden" name="returnUrl" value="@(Context.Request.PathBase + Context.Request.Path + Context.Request.QueryString)" />
             <input type="hidden" name="PostId" id="editPostId" value="" />
             <textarea name="Content" id="editPostContent" rows="5" aria-label="Post content" aria-describedby="editPostError"
-                      class="w-full resize-none border1 rounded-lg px-3 py-2 text-sm"
-                      style="color:#000 !important;background-color:#f1f5f9 !important"
+                      class="w-full resize-none border1 rounded-lg px-3 py-2 text-sm bg-slate-100 text-black"
                       placeholder="What do you want to say?"></textarea>
             <p id="editPostError" role="alert" aria-live="polite" class="text-sm mt-2" style="color:#b91c1c" hidden></p>
 

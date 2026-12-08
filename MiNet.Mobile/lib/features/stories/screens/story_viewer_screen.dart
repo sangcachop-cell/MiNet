@@ -64,8 +64,9 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
     if (!mounted ||
         confirmed != true ||
         widget.provider.sessionGeneration != _generation ||
-        !widget.provider.canDelete(story))
+        !widget.provider.canDelete(story)) {
       return;
+    }
     setState(() {
       _error = null;
     });
@@ -73,8 +74,9 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
       final removed = await widget.provider.delete(story);
       if (mounted &&
           removed &&
-          widget.provider.sessionGeneration == _generation)
+          widget.provider.sessionGeneration == _generation) {
         Navigator.pop(context);
+      }
     } catch (error) {
       if (mounted && widget.provider.sessionGeneration == _generation) {
         setState(() {
@@ -160,10 +162,11 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
                             await NetworkImage(
                               AppConfig.resolveMediaUrl(story.imageUrl)!,
                             ).evict();
-                            if (mounted)
+                            if (mounted) {
                               setState(() {
                                 _imageAttempt++;
                               });
+                            }
                           },
                           child: const Text('Retry image'),
                         ),

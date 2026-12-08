@@ -26,13 +26,15 @@
         _ => "notifications-outline"
     };
 
-    string redirectUrl = notification.Type switch
+    string redirectUrl = (notification.Type switch
     {
         NotificationType.FriendRequest => Url.Action("Index", "Friends"),
         NotificationType.FriendRequestApproved => Url.Action("Index", "Friends"),
         NotificationType.WeeklyDigest => Url.Action("Index", "Explore"),
-        _ => Url.Action("Details", "Home", new { postId = notification.PostId })
-    };
+        _ => notification.PostId.HasValue
+            ? Url.Action("Details", "Home", new { postId = notification.PostId })
+            : Url.Action("Index", "Notifications")
+    }) ?? "/Notifications";
 
     <div class="relative flex items-center gap-3 p-2 duration-200 rounded-xl pr-10 hover:bg-secondery @(notification.IsRead ? "" : "bg-teal-500/5")">
         <div class="flex items-center gap-2 flex-1">

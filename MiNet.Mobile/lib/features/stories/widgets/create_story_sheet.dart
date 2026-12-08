@@ -81,17 +81,19 @@ class _CreateStorySheetState extends State<CreateStorySheet> {
         _fileName = name;
       });
     } catch (error) {
-      if (_current)
+      if (_current) {
         setState(() {
           _error = error is ApiException
               ? error.message
               : 'Unable to pick an image. Please try again.';
         });
+      }
     } finally {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _picking = false;
         });
+      }
     }
   }
 
@@ -106,19 +108,23 @@ class _CreateStorySheetState extends State<CreateStorySheet> {
         bytes: _bytes!,
         fileName: _fileName!,
       );
-      if (created && _current) Navigator.of(context).pop(true);
+      if (created && mounted && _current) {
+        Navigator.of(context).pop(true);
+      }
     } catch (error) {
-      if (_current)
+      if (mounted && _current) {
         setState(() {
           _error = error is ApiException
               ? error.message
               : 'Unable to publish story. Please try again.';
         });
+      }
     } finally {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _submitting = false;
         });
+      }
     }
   }
 

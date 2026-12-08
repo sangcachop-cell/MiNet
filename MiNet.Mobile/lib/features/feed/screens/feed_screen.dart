@@ -142,7 +142,9 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   Widget _buildBody(BuildContext context, FeedProvider provider) {
-    if (provider.isLoading && provider.posts.isEmpty) {
+    if ((provider.isLoading || !provider.hasLoaded) &&
+        provider.posts.isEmpty &&
+        provider.errorMessage == null) {
       return const Center(child: CircularProgressIndicator(strokeWidth: 2.2));
     }
 

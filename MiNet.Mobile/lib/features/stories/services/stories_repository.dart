@@ -9,7 +9,7 @@ import '../models/story_models.dart';
 class StoriesRepository {
   final ApiClient _apiClient;
 
-  StoriesRepository({required ApiClient apiClient}) : _apiClient = apiClient;
+  StoriesRepository({required this._apiClient});
 
   int get sessionEpoch => _apiClient.sessionEpoch;
 

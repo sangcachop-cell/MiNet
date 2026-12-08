@@ -1,8 +1,8 @@
-﻿namespace MiNet.ViewModels.Home
+namespace MiNet.ViewModels.Home
 {
     public class PostVM
     {
-        public string Content { get; set; }
-        public IFormFile Image { get; set; }
+        public string Content { get; set; } = string.Empty;
+        public IFormFile? Image { get; set; }
     }
 }

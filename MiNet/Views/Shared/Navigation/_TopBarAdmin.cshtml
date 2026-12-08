@@ -25,6 +25,12 @@
 
         <div class="max-w-[1220px] mx-auto flex items-center">
             <div class="flex items-center sm:gap-4 gap-2 absolute right-5 top-1/2 -translate-y-1/2 text-black">
+                <button type="button" id="themeToggleBtn"
+                        class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200/80 flex items-center justify-center cursor-pointer transition-colors"
+                        aria-label="Toggle dark mode" aria-pressed="false" title="Switch to dark mode">
+                    <ion-icon data-theme-icon="moon" name="moon-outline" class="text-lg pointer-events-none"></ion-icon>
+                    <ion-icon data-theme-icon="sun" name="sunny-outline" class="text-lg hidden pointer-events-none"></ion-icon>
+                </button>
 
                 <button type="button" aria-label="Account menu" class="rounded-full relative bg-secondery cursor-pointer shrink-0 border-0 p-0">
                     <img src="@MediaUrlHelper.Avatar(profilePictureUrl)" alt="Account avatar" class="sm:w-9 sm:h-9 w-7 h-7 rounded-full shadow shrink-0" />

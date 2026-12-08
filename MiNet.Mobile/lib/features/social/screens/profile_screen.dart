@@ -305,7 +305,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               onPressed: widget.onOpenFavorites,
               icon: const Icon(Icons.bookmark_border),
             ),
-          if (!isAdmin && widget.onEditProfile != null)
+          if (widget.onEditProfile != null)
             IconButton(
               tooltip: 'Edit profile',
               onPressed: widget.onEditProfile,

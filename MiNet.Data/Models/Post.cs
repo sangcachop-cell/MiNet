@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 
 namespace MiNet.Data.Models
 {
@@ -6,7 +6,7 @@ namespace MiNet.Data.Models
     {
         [Key]
         public int Id { get; set; }
-        public String Content { get; set; }
+        public String Content { get; set; } = string.Empty;
         public String? ImageUrl { get; set; }
 
         // Canonical language tag ("csharp", "python"...): from the code fence the post holds
@@ -23,7 +23,7 @@ namespace MiNet.Data.Models
         public int UserId { get; set; }
 
         //Navigation properties
-        public User User { get; set; }
+        public User User { get; set; } = null!;
         public ICollection<Like> Likes { get; set; } = new List<Like>();
         public ICollection<Comment> Comments { get; set; } = new List<Comment>();
         public ICollection<Favorite> Favorites { get; set; } = new List<Favorite>();

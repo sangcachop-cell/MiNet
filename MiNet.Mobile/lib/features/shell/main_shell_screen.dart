@@ -50,6 +50,17 @@ class _MainShellScreenState extends State<MainShellScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final user = context.watch<AuthProvider>().currentUser;
+    if (user != null && user.id > 0 && _bootstrappedUserId != user.id) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _bootstrapUserDataIfNeeded();
+      });
+    }
+  }
+
+  @override
   void dispose() {
     unawaited(_pushOpenSub?.cancel());
     super.dispose();
@@ -235,7 +246,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
   }
 
   Future<void> _openEditProfileScreen() async {
-    if (context.read<AuthProvider>().currentUser?.isAdmin ?? false) return;
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(builder: (_) => const EditProfileScreen()),
     );

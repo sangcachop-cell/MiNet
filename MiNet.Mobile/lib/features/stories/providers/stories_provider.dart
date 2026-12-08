@@ -22,10 +22,9 @@ class StoriesProvider extends ChangeNotifier {
   String? errorMessage;
 
   StoriesProvider({
-    required StoriesRepository repository,
+    required this._repository,
     DateTime Function()? now,
-  }) : _repository = repository,
-       _now = now ?? DateTime.now;
+  }) : _now = now ?? DateTime.now;
 
   int get sessionGeneration => _generation;
   bool get hasSession => _userId > 0 && _repository.sessionEpoch == _epoch;
@@ -77,8 +76,9 @@ class StoriesProvider extends ChangeNotifier {
       if (!_current(generation)) return;
       final merged = {for (final story in result) story.id: story};
       for (final story in _items) {
-        if ((_createdVersions[story.id] ?? 0) > version)
+        if ((_createdVersions[story.id] ?? 0) > version) {
           merged[story.id] = story;
+        }
       }
       _items = merged.values
           .where((story) => !_deleted.contains(story.id))
@@ -129,8 +129,9 @@ class StoriesProvider extends ChangeNotifier {
   }
 
   Future<bool> delete(StoryItem story) async {
-    if (!canDelete(story) || _deleting.contains(story.id) || _disposed)
+    if (!canDelete(story) || _deleting.contains(story.id) || _disposed) {
       return false;
+    }
     final generation = _generation;
     _deleting.add(story.id);
     _notify();

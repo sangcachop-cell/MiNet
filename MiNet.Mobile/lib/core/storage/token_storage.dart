@@ -38,7 +38,7 @@ class SecureTokenStorage implements TokenStorage {
 
   Future<T> _enqueueWrite<T>(Future<T> Function() operation) {
     final result = _writeQueue.then((_) => operation());
-    _writeQueue = result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    _writeQueue = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return result;
   }
 

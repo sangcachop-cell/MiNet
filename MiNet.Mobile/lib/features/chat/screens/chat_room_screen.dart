@@ -1419,7 +1419,11 @@ class _MessageBubble extends StatelessWidget {
               ),
             Text(
               '${DateFormatter.formatTimeOnly(message.dateSent)}${message.dateEdited == null ? '' : ' · Edited'}${seen == null ? '' : ' · $seen'}',
-              style: theme.textTheme.labelSmall,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: mine
+                    ? theme.colorScheme.onPrimary.withValues(alpha: 0.85)
+                    : theme.colorScheme.onSurfaceVariant,
+              ),
             ),
             if (onEdit != null || onDelete != null)
               Row(

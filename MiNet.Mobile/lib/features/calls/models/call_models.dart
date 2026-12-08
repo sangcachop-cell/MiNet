@@ -107,8 +107,9 @@ class CallSignal {
   });
   factory CallSignal.fromJson(Map<String, dynamic> json) {
     final raw = json['payload'];
-    if (raw is String && raw.length > 65536)
+    if (raw is String && raw.length > 65536) {
       throw const FormatException('Signal too large.');
+    }
     final decoded = raw is String ? jsonDecode(raw) : raw;
     final type = json['signalType'];
     if (decoded is! Map || !['offer', 'answer', 'ice'].contains(type)) {

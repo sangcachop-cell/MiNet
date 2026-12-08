@@ -215,11 +215,12 @@ class CallController extends ChangeNotifier {
       }
       _state(value);
     } catch (_) {
-      if (_live(a))
+      if (_live(a)) {
         await _fail(
           a,
           'Could not start the call. Check microphone/camera access and try again.',
         );
+      }
     }
   }
 
@@ -258,11 +259,12 @@ class CallController extends ChangeNotifier {
       _state(value);
       await _prepare(a);
     } catch (_) {
-      if (_live(a))
+      if (_live(a)) {
         await _fail(
           a,
           'Could not accept the call. Check microphone/camera access and try again.',
         );
+      }
     } finally {
       a.accepting = false;
       if (_live(a)) _notify();
@@ -278,10 +280,11 @@ class CallController extends ChangeNotifier {
         ? (a.outgoing ? 'CancelCall' : 'DeclineCall')
         : 'EndCall';
     _finish(a);
-    if (value != null)
+    if (value != null) {
       await _quiet(() async {
         await a.signaling.invoke(method, [value.id]);
       });
+    }
   }
 
   CallSession _parse(Object? value) {
@@ -317,19 +320,22 @@ class CallController extends ChangeNotifier {
       if (!_foreground ||
           value.initiatedByUserId == _userId ||
           value.status != CallStatus.ringing ||
-          !value.expiresAt.isAfter(now()))
+          !value.expiresAt.isAfter(now())) {
         return;
+      }
       a = _Attempt(_signaling!, value.conversationId, value.kind, false);
       _begin(a);
       mediaStatus = CallMediaStatus.idle;
     }
     if (a.session == null &&
         (a.conversationId != value.conversationId ||
-            (a.outgoing && value.initiatedByUserId != _userId)))
+            (a.outgoing && value.initiatedByUserId != _userId))) {
       return;
+    }
     if (a.session != null && a.session!.id != value.id) return;
-    if (a.session != null && value.status.index < a.session!.status.index)
+    if (a.session != null && value.status.index < a.session!.status.index) {
       return;
+    }
     a.session = value;
     if (value.status == CallStatus.ringing) {
       a.deadline?.cancel();
@@ -344,12 +350,13 @@ class CallController extends ChangeNotifier {
         _finish(a, message: 'This call was answered on another device.');
         return;
       }
-      if (a.acquired)
+      if (a.acquired) {
         unawaited(
           _prepare(a).catchError((Object _) async {
             if (_live(a!)) await _fail(a, 'Could not connect call media.');
           }),
         );
+      }
     }
     _notify();
   }
@@ -362,8 +369,9 @@ class CallController extends ChangeNotifier {
     if (!_live(a) ||
         !a.acquired ||
         a.session == null ||
-        a.session!.status == CallStatus.ringing)
+        a.session!.status == CallStatus.ringing) {
       return;
+    }
     final servers = await loadIceServers();
     if (!_live(a)) return;
     final media = a.media!;
@@ -413,11 +421,13 @@ class CallController extends ChangeNotifier {
         a.session?.id != signal.callId ||
         signal.senderId == _userId ||
         !a.session!.contains(signal.senderId) ||
-        a.session!.status == CallStatus.ringing)
+        a.session!.status == CallStatus.ringing) {
       return;
+    }
     if ((signal.signalType == 'offer' && a.outgoing) ||
-        (signal.signalType == 'answer' && !a.outgoing))
+        (signal.signalType == 'answer' && !a.outgoing)) {
       return;
+    }
     if (!_reserve(a)) return;
     a.signals.add(signal);
     if (a.peerReady) unawaited(_drain(a));
@@ -439,8 +449,9 @@ class CallController extends ChangeNotifier {
         }
         if (signal.payload['type'] != signal.signalType ||
             signal.payload['sdp'] is! String ||
-            (signal.payload['sdp'] as String).length > 65536)
+            (signal.payload['sdp'] as String).length > 65536) {
           throw const FormatException('Invalid description.');
+        }
         await a.media!.setRemoteDescription(signal.payload);
         if (!_live(a)) return;
         a.remoteDescription = true;

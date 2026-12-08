@@ -90,8 +90,8 @@
                 </span>
             </div>
 
-            <div class="overflow-x-auto">
-                <table class="w-full">
+            <div class="overflow-x-auto w-full">
+                <table class="w-full min-w-[720px]">
                     <thead class="bg-gray-50 border-b border-gray-200">
                         <tr>
                             <th class="px-6 py-3 text-left text-sm font-semibold text-gray-900">Rank</th>
@@ -104,11 +104,11 @@
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-200">
-                        @if (topPosts.Count == 0)
+                        @if (topPosts == null || topPosts.Count == 0)
                         {
                             <tr><td colspan="7" class="p-6 text-gray-500">No posts are available yet.</td></tr>
                         }
-                        @if (topPosts != null)
+                        else
                         {
                             @for (int i = 0; i < topPosts.Count; i++)
                             {

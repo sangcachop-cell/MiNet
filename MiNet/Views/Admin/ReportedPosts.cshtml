@@ -28,7 +28,7 @@
 
         <div class="mb-6">
             <h1 class="text-3xl font-bold text-gray-900">Reported Posts</h1>
-            <p class="text-gray-600 mt-2">@totalCount posts awaiting review</p>
+            <p class="text-gray-600 mt-2">@totalCount @(totalCount == 1 ? "post" : "posts") awaiting review</p>
         </div>
 
         <form asp-action="ReportedPosts" method="get" class="web-filters mb-6">
@@ -75,7 +75,7 @@
                         <div class="text-right">
                             <div class="inline-block bg-red-100 px-4 py-2 rounded-lg">
                                 <p class="text-red-800 font-bold text-lg">⚠️ @post.Reports.Count</p>
-                                <p class="text-red-600 text-xs font-medium">reports</p>
+                                <p class="text-red-600 text-xs font-medium">@(post.Reports.Count == 1 ? "report" : "reports")</p>
                             </div>
                         </div>
                     </div>

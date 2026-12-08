@@ -11,7 +11,7 @@ namespace MiNet.Data.Models
 {
     public class User : IdentityUser<int>
     {
-        public String Name { get; set; }
+        public String Name { get; set; } = string.Empty;
         public String? ProfilePictureUrl { get; set; }
         public string? Bio { get; set; }
         public bool IsDeleted { get; set; }

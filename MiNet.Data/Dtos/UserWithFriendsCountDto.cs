@@ -1,4 +1,4 @@
-﻿using MiNet.Data.Models;
+using MiNet.Data.Models;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -9,7 +9,7 @@ namespace MiNet.Data.Dtos
 {
     public class UserWithFriendsCountDto
     {
-        public User User { get; set; }
+        public User User { get; set; } = null!;
         public int FriendsCount { get; set; }
 
         // How many of the viewer's GitHub languages this user also has (0 when no stack data)

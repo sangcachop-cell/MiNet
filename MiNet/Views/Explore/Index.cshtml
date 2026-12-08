@@ -92,8 +92,7 @@
                     </label>
                     <label class="flex flex-col gap-1 text-xs font-medium text-slate-700">
                         Language
-                        <select name="language" class="border1 rounded-lg px-2 py-1.5 text-sm bg-slate-100 text-black"
-                                style="color:#000 !important;background-color:#f1f5f9 !important">
+                        <select name="language" class="border1 rounded-lg px-2 py-1.5 text-sm bg-slate-100 text-black">
                             <option value="">All languages</option>
                             @foreach (var lang in ExploreVM.Languages)
                             {
@@ -343,8 +342,7 @@
 
             <label class="text-xs font-medium text-slate-700">Your comment (optional)</label>
             <textarea name="Comment" id="shareRepoComment" rows="4"
-                      class="w-full resize-none border1 rounded-lg px-3 py-2 text-sm mt-1"
-                      style="color:#000 !important;background-color:#f1f5f9 !important"
+                      class="w-full resize-none border1 rounded-lg px-3 py-2 text-sm mt-1 bg-slate-100 text-black"
                       placeholder="Why is this repo worth a look?"></textarea>
 
             <div class="flex justify-end gap-2 py-4 text-sm font-medium">

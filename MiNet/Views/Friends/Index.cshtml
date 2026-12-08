@@ -41,7 +41,8 @@
                                 </button>
                             </form>
 
-                            <form asp-controller="Friends" asp-action="RemoveFriend" method="post">
+                            <form asp-controller="Friends" asp-action="RemoveFriend" method="post"
+                                  onsubmit="return confirm('Remove this friend?');">
                                 <input type="hidden" name="friendshipId" value="@_friendship.Id" />
                                 <button type="submit" class="button bg-red-soft text-red gap-1">
                                     <ion-icon name="remove-circle-outline" class="text-xl -ml-1"></ion-icon> Remove

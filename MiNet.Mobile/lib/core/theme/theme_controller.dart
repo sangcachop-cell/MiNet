@@ -8,7 +8,7 @@ class ThemeModeController extends ChangeNotifier {
   final TokenStorage _storage;
   ThemeMode _themeMode = ThemeMode.system;
 
-  ThemeModeController({required TokenStorage storage}) : _storage = storage;
+  ThemeModeController({required this._storage});
 
   ThemeMode get themeMode => _themeMode;
 
