@@ -52,6 +52,7 @@ class _MiNetAppState extends State<MiNetApp> with WidgetsBindingObserver {
   late final ApiClient _apiClient;
   late final SignalRService _signalRService;
   late final SocialRepository _socialRepository;
+  late final CallRepository _callRepository;
   late final PushNotificationService _pushNotificationService;
 
   late final AuthProvider _authProvider;
@@ -150,6 +151,7 @@ class _MiNetAppState extends State<MiNetApp> with WidgetsBindingObserver {
       }
     });
 
+    _callRepository = CallRepository(apiClient: _apiClient);
     _callController = CallController(
       createSignaling: () {
         final epoch = _apiClient.sessionEpoch;
@@ -161,7 +163,7 @@ class _MiNetAppState extends State<MiNetApp> with WidgetsBindingObserver {
         );
       },
       createMedia: WebRtcCallMedia.new,
-      loadIceServers: CallRepository(apiClient: _apiClient).iceServers,
+      loadIceServers: _callRepository.iceServers,
     );
     _authProvider.addListener(_onAuthStateChanged);
     unawaited(_authProvider.initialize());
@@ -292,6 +294,7 @@ class _MiNetAppState extends State<MiNetApp> with WidgetsBindingObserver {
     return MultiProvider(
       providers: [
         Provider<SocialRepository>.value(value: _socialRepository),
+        Provider<CallRepository>.value(value: _callRepository),
         Provider<PushNotificationService>.value(
           value: _pushNotificationService,
         ),

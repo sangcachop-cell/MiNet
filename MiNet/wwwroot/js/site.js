@@ -137,3 +137,54 @@ document.addEventListener('DOMContentLoaded', function () {
         if (active) { link.setAttribute('aria-current', 'page'); link.classList.add('web-nav-active'); }
     });
 });
+
+
+// Shared accessible confirmation modal for forms/buttons using data-confirm="..."
+(function () {
+    document.addEventListener('submit', function (event) {
+        var form = event.target;
+        if (!form || form.dataset.confirmBypass === '1') return;
+
+        var submitter = event.submitter;
+        var message = (submitter && submitter.getAttribute('data-confirm')) || form.getAttribute('data-confirm');
+        if (!message) return;
+
+        var dialog = document.getElementById('minet-confirm-dialog');
+        if (!dialog || typeof dialog.showModal !== 'function') {
+            if (!window.confirm(message)) event.preventDefault();
+            return;
+        }
+
+        event.preventDefault();
+        var msgEl = document.getElementById('minet-confirm-message');
+        var okBtn = document.getElementById('minet-confirm-ok');
+        var cancelBtn = document.getElementById('minet-confirm-cancel');
+        if (msgEl) msgEl.textContent = message;
+
+        function cleanup() {
+            okBtn.removeEventListener('click', onConfirm);
+            cancelBtn.removeEventListener('click', onCancel);
+            dialog.removeEventListener('cancel', onCancel);
+        }
+        function onConfirm() {
+            cleanup();
+            dialog.close();
+            form.dataset.confirmBypass = '1';
+            if (typeof form.requestSubmit === 'function') {
+                submitter ? form.requestSubmit(submitter) : form.requestSubmit();
+            } else {
+                form.submit();
+            }
+            delete form.dataset.confirmBypass;
+        }
+        function onCancel() {
+            cleanup();
+            if (dialog.open) dialog.close();
+        }
+
+        okBtn.addEventListener('click', onConfirm);
+        cancelBtn.addEventListener('click', onCancel);
+        dialog.addEventListener('cancel', onCancel);
+        dialog.showModal();
+    });
+})();

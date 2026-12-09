@@ -13,6 +13,8 @@ import '../../../core/utils/date_formatter.dart';
 import '../../../core/widgets/user_avatar.dart';
 import '../../calls/call_controller.dart';
 import '../../calls/models/call_models.dart';
+import '../../calls/services/call_signaling.dart';
+import '../../calls/widgets/call_history_sheet.dart';
 import '../models/chat_models.dart';
 import '../providers/chat_provider.dart';
 import 'conversations_screen.dart';
@@ -804,6 +806,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     );
   }
 
+  Future<void> _openCallHistory(ConversationSummary conversation) async {
+    final repo = context.read<CallRepository?>();
+    if (repo == null) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => CallHistorySheet(
+        currentUserId: widget.currentUserId,
+        title: conversation.displayTitle(widget.currentUserId),
+        loadPage: ({required skip, required take}) =>
+            repo.getHistory(_id, skip: skip, take: take),
+      ),
+    );
+  }
+
   String _dayLabel(DateTime day) =>
       '${day.day.toString().padLeft(2, '0')}/${day.month.toString().padLeft(2, '0')}/${day.year}';
 
@@ -935,6 +953,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
                   unawaited(_rename(conversation));
                 case 'add':
                   unawaited(_addMembers(conversation));
+                case 'call_history':
+                  unawaited(_openCallHistory(conversation));
                 case 'leave':
                   unawaited(_leave());
               }
@@ -948,6 +968,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
                       : 'Mute conversation',
                 ),
               ),
+              if (!conversation.isGroup &&
+                  context.read<CallRepository?>() != null)
+                const PopupMenuItem(
+                  value: 'call_history',
+                  child: Text('Call history'),
+                ),
               if (conversation.isGroup)
                 const PopupMenuItem(
                   value: 'members',

@@ -287,7 +287,7 @@
                             <h4 class="font-semibold text-black">Active sessions</h4>
                             <p class="text-xs text-slate-500 mt-0.5">Sign out of MiNet on all browsers and mobile devices.</p>
                         </div>
-                        <form asp-controller="Authentication" asp-action="LogoutAllDevices" method="post" onsubmit="return confirm('Sign out of all devices? You will need to sign in again.');">
+                        <form asp-controller="Authentication" asp-action="LogoutAllDevices" method="post" data-confirm="Sign out of all devices? You will need to sign in again.">
                             <button type="submit" class="button bg-secondary text-gray-800 text-xs px-4 py-2">Sign out all devices</button>
                         </form>
                     </div>
@@ -298,7 +298,7 @@
                             <h4 class="font-semibold text-red-700">Delete account</h4>
                             <p class="text-xs text-red-600 mt-0.5">This permanently suspends your account and signs you out everywhere.</p>
                         </div>
-                        <form asp-controller="Authentication" asp-action="DeleteAccount" method="post" class="space-y-3" onsubmit="return confirm('Are you sure you want to permanently delete your account? This action cannot be undone.');">
+                        <form asp-controller="Authentication" asp-action="DeleteAccount" method="post" class="space-y-3" data-confirm="Are you sure you want to permanently delete your account? This action cannot be undone.">
                             @if (hasPassword)
                             {
                                 <div>

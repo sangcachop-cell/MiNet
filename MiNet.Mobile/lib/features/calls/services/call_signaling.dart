@@ -178,4 +178,20 @@ class CallRepository {
       };
     }).toList();
   }
+
+  Future<CallHistoryPage> getHistory(
+    int conversationId, {
+    int skip = 0,
+    int take = 20,
+  }) async {
+    final raw = await apiClient.get<Map<String, dynamic>>(
+      '/api/calls/history',
+      queryParameters: {
+        'conversationId': conversationId,
+        'skip': skip,
+        'take': take,
+      },
+    );
+    return CallHistoryPage.fromJson(raw);
+  }
 }

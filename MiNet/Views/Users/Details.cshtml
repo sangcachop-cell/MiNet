@@ -36,7 +36,7 @@
                     @if (profile.RelationshipStatus == "friends" && profile.FriendshipId.HasValue)
                     {
                         <span>Friends</span>
-                        <form asp-controller="Friends" asp-action="RemoveFriend" method="post" onsubmit="return confirm('Remove this friend?');">
+                        <form asp-controller="Friends" asp-action="RemoveFriend" method="post" data-confirm="Remove this friend?">
                             <input type="hidden" name="friendshipId" value="@profile.FriendshipId" /><input type="hidden" name="returnUrl" value="@returnUrl" />
                             <button type="submit" class="button">Remove friend</button>
                         </form>

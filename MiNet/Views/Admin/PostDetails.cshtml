@@ -97,7 +97,7 @@
                             <form asp-controller="Admin" asp-action="ApproveReport" method="post" class="flex-1">
                                 <input type="hidden" name="postId" value="@Model.Id" />
                                 <button type="submit"
-                                        onclick="return confirm('Delete this post? This cannot be undone!');"
+                                        data-confirm="Delete this post? This cannot be undone!"
                                         class="w-full bg-red-600 text-white px-4 py-3 rounded-lg hover:bg-red-700 font-semibold transition">
                                     <ion-icon name="trash-outline" class="mr-2"></ion-icon>Delete Post
                                 </button>
