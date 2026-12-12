@@ -1,4 +1,5 @@
-﻿@model RegisterVM;
+@model RegisterVM;
+@{ ViewData["Title"] = "Create account"; }
 
 <div class="sm:flex">
     @*form section*@
@@ -17,38 +18,38 @@
                     <div class="col-span-2 text-red-500" asp-validation-summary="ModelOnly"></div>
 
                     <div>
-                        <label asp-for="FirstName">First name</label>
+                        <label for="firstName">First name</label>
                         <div class="mt-2.5">
-                            <input id="firstName" asp-for="FirstName" name="firstName" type="text" placeholder="First name" required="" class="!w-full" />
+                            <input id="firstName" autocomplete="given-name" asp-for="FirstName" name="firstName" type="text" placeholder="First name" required="" class="!w-full" />
                             <span asp-validation-for="FirstName" class="text-red-500 text-xs mt-1"></span>
                         </div>
                     </div>
                     <div>
-                        <label asp-for="LastName">Last name</label>
+                        <label for="lastName">Last name</label>
                         <div class="mt-2.5">
-                            <input id="lastName" asp-for="LastName" name="lastName" type="text" placeholder="Last name" required="" class="!w-full" />
+                            <input id="lastName" autocomplete="family-name" asp-for="LastName" name="lastName" type="text" placeholder="Last name" required="" class="!w-full" />
                             <span asp-validation-for="LastName" class="text-red-500 text-xs mt-1"></span>
                         </div>
                     </div>
                     <div class="col-span-2">
-                        <label asp-for="Email">Email address</label>
+                        <label for="email">Email address</label>
                         <div class="mt-2.5">
-                            <input asp-for="Email" id="email" name="email" type="email" placeholder="Email" required="" class="!w-full" />
+                            <input asp-for="Email" id="email" autocomplete="email" name="email" type="email" placeholder="Email" required="" class="!w-full" />
                             <span asp-validation-for="Email" class="text-red-500 text-xs mt-1"></span>
                         </div>
                     </div>
                     <div>
-                        <label asp-for="Password">Password</label>
+                        <label for="password">Password</label>
                         <div class="mt-2.5">
-                            <input asp-for="Password" id="password" name="password" type="password" placeholder="***" required="" class="!w-full" />
+                            <input asp-for="Password" id="password" autocomplete="new-password" name="password" type="password" placeholder="***" required="" class="!w-full" />
                             <span asp-validation-for="Password" class="text-red-500 text-xs mt-1"></span>
                         </div>
                     </div>
 
                     <div>
-                        <label asp-for="ConfirmPassword">Confirm password</label>
+                        <label for="confirmPassword">Confirm password</label>
                         <div class="mt-2.5">
-                            <input asp-for="ConfirmPassword" id="confirmPassword" name="confirmPassword" type="password" placeholder="***" required="" class="!w-full" />
+                            <input asp-for="ConfirmPassword" id="confirmPassword" autocomplete="new-password" name="confirmPassword" type="password" placeholder="***" required="" class="!w-full" />
                             <span asp-validation-for="ConfirmPassword" class="text-red-500 text-xs mt-1"></span>
                         </div>
                     </div>

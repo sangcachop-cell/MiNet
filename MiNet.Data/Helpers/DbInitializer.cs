@@ -13,22 +13,22 @@ namespace MiNet.Data.Helpers
     public static class DbInitializer
     {
 
-        public static async Task SeedUsersAndRolesAsync(UserManager<User> userManager, RoleManager<IdentityRole<int>> roleManager)
+        public static async Task SeedUsersAndRolesAsync(UserManager<User> userManager, RoleManager<IdentityRole<int>> roleManager,
+            bool includeDemoUsers = false)
         {
-            //Roles
-            if (!roleManager.Roles.Any())
+            // Ensure every required role exists, including partially provisioned databases.
+            foreach (var roleName in AppRoles.All)
             {
-                foreach (var roleName in AppRoles.All)
+                if (!await roleManager.RoleExistsAsync(roleName))
                 {
-                    if (!await roleManager.RoleExistsAsync(roleName))
-                    {
-                        await roleManager.CreateAsync(new IdentityRole<int>(roleName));
-                    }
+                    var createdRole = await roleManager.CreateAsync(new IdentityRole<int>(roleName));
+                    if (!createdRole.Succeeded)
+                        throw new InvalidOperationException("Unable to initialize application roles.");
                 }
             }
 
-            //Users with Roles
-            if (!userManager.Users.Any(n => !string.IsNullOrEmpty(n.Email)))
+            // Known demo accounts are only allowed when the Development host explicitly opts in.
+            if (includeDemoUsers && !userManager.Users.Any(n => !string.IsNullOrEmpty(n.Email)))
             {
                 var userPassword = "Coding@1234?";
                 var newUser = new User()

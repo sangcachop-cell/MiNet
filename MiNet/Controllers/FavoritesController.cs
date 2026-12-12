@@ -1,8 +1,9 @@
-﻿using MiNet.Data.Services;
+using MiNet.Data.Services;
 using MiNet.Data.Helpers.Constants;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
+using MiNet.ViewModels;
 
 namespace MiNet.Controllers
 {
@@ -16,12 +17,16 @@ namespace MiNet.Controllers
             _postsService = postService;
         }
 
-        public async Task<IActionResult> Index()
+        public async Task<IActionResult> Index(int page = 1)
         {
             var loggedInUserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            var myFavoritePosts = await _postsService.GetAllFavoritedPostsAsync(int.Parse(loggedInUserId));
+            if (!int.TryParse(loggedInUserId, out var userId)) return Challenge();
+            var pagination = PaginationVM.Create(page, "Favorites");
+            var posts = await _postsService.GetFavoritedPostsPageAsync(userId, pagination.Skip, pagination.PageSize);
+            pagination.TotalCount = posts.TotalCount;
+            ViewBag.Pagination = pagination;
 
-            return View(myFavoritePosts);
+            return View(posts.Items);
         }
     }
 }

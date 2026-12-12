@@ -1,0 +1,26 @@
+@using System.Security.Claims
+<link rel="stylesheet" href="~/css/call.css" asp-append-version="true" />
+<div id="minet-call-root" data-current-user-id="@User.FindFirstValue(ClaimTypes.NameIdentifier)">
+    <p id="minet-call-error" role="alert" hidden></p>
+    <dialog id="minet-call-dialog" aria-labelledby="minet-call-title">
+        <section class="minet-call-panel">
+            <header class="minet-call-header">
+                <h2 id="minet-call-title">Call</h2>
+                <p id="minet-call-status" role="status">Connecting…</p>
+            </header>
+            <div class="minet-call-media">
+                <video id="minet-call-remote-video" autoplay playsinline hidden></video>
+                <video id="minet-call-local-video" autoplay playsinline muted hidden></video>
+                <audio id="minet-call-remote-audio" autoplay></audio>
+            </div>
+            <div class="minet-call-actions">
+                <button type="button" id="minet-call-accept" hidden>Accept</button>
+                <button type="button" id="minet-call-decline" hidden>Decline</button>
+                <button type="button" id="minet-call-resume-media" hidden>Enable microphone and camera</button>
+                <button type="button" id="minet-call-mute" hidden>Mute</button>
+                <button type="button" id="minet-call-camera" hidden>Turn camera off</button>
+                <button type="button" id="minet-call-end" hidden>End call</button>
+            </div>
+        </section>
+    </dialog>
+</div>

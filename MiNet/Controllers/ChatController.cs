@@ -1,14 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Identity;
 using MiNet.Controllers.Base;
-using MiNet.Data.Models;
 using MiNet.Data.Services;
+using MiNet.Data.Helpers;
 using MiNet.ViewModels.Chat;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 
 namespace MiNet.Controllers
 {
@@ -17,130 +13,182 @@ namespace MiNet.Controllers
     {
         private readonly IChatService _chatService;
         private readonly IFilesService _filesService;
-        private readonly IUsersService _usersService;
-        private readonly UserManager<User> _userManager;
+        private readonly IFriendsService _friendsService;
+        private readonly ILogger<ChatController> _logger;
 
-        public ChatController(IChatService chatService, IFilesService filesService, IUsersService usersService, UserManager<User> userManager)
+        public ChatController(IChatService chatService, IFilesService filesService,
+            IFriendsService friendsService, ILogger<ChatController> logger)
         {
             _chatService = chatService;
             _filesService = filesService;
-            _usersService = usersService;
-            _userManager = userManager;
+            _friendsService = friendsService;
+            _logger = logger;
         }
 
+        [HttpGet]
         public async Task<IActionResult> Index()
         {
             var userId = GetUserId();
             if (!userId.HasValue) return RedirectToLogin();
-
-            var conversations = await _chatService.GetUserConversationsAsync(userId.Value);
-            var viewModel = new ChatListVM
+            try
             {
-                Conversations = conversations,
-                CurrentUserId = userId.Value
-            };
-
-            return View(viewModel);
+                return View(new ChatListVM
+                {
+                    CurrentUserId = userId.Value,
+                    Page = await _chatService.GetConversationPageAsync(userId.Value)
+                });
+            }
+            catch (ChatOperationException ex) { return ChatError(ex); }
         }
 
+        [HttpGet]
         public async Task<IActionResult> Message(int id)
         {
             var userId = GetUserId();
             if (!userId.HasValue) return RedirectToLogin();
-
-            var conversation = await _chatService.GetConversationByIdAsync(id, userId.Value);
-            if (conversation == null) return NotFound();
-
-            var messages = await _chatService.GetMessageHistoryAsync(id);
-            var viewModel = new ConversationDetailsVM
+            try
             {
-                Conversation = conversation,
-                Messages = messages,
-                CurrentUserId = userId.Value
-            };
-
-            return View(viewModel);
-        }
-
-        [HttpPost]
-        public async Task<IActionResult> StartPrivateChat(int targetUserId)
-        {
-            var userId = GetUserId();
-            if (!userId.HasValue) return RedirectToLogin();
-
-            // Protection: Users cannot message Admins
-            var targetUser = await _userManager.FindByIdAsync(targetUserId.ToString());
-            if (targetUser == null) return NotFound();
-
-            var isTargetAdmin = await _userManager.IsInRoleAsync(targetUser, "Admin");
-            var isCurrentAdmin = User.IsInRole("Admin");
-
-            if (isTargetAdmin && !isCurrentAdmin)
-            {
-                return Forbid(); // Regular users can't message admins
+                var conversation = await _chatService.GetConversationSummaryAsync(id, userId.Value);
+                if (conversation == null) return NotFound();
+                return View(new ConversationDetailsVM
+                {
+                    CurrentUserId = userId.Value,
+                    Page = await _chatService.GetConversationPageAsync(userId.Value),
+                    Conversation = conversation,
+                    MessagePage = await _chatService.GetMessagesPageAsync(id, userId.Value)
+                });
             }
-
-            // Check if existing
-            var existing = await _chatService.GetPrivateConversationAsync(userId.Value, targetUserId);
-            if (existing != null)
-                return RedirectToAction("Message", new { id = existing.Id });
-
-            // Create new
-            var memberIds = new List<int> { userId.Value, targetUserId };
-            var conversation = await _chatService.CreateConversationAsync(memberIds);
-
-            return RedirectToAction("Message", new { id = conversation.Id });
+            catch (ChatOperationException ex) { return ChatError(ex); }
         }
 
-        [HttpPost]
-        public async Task<IActionResult> CreateGroup(string title, int[] memberIds)
+        [HttpGet]
+        public async Task<IActionResult> Conversations(int skip = 0, string? q = null)
         {
             var userId = GetUserId();
-            if (!userId.HasValue) return RedirectToLogin();
-
-            var allMemberIds = memberIds.ToList();
-            if (!allMemberIds.Contains(userId.Value))
-                allMemberIds.Add(userId.Value);
-
-            var conversation = await _chatService.CreateConversationAsync(allMemberIds, title);
-
-            return RedirectToAction("Message", new { id = conversation.Id });
+            if (!userId.HasValue) return Unauthorized();
+            try { return Json(await _chatService.GetConversationPageAsync(userId.Value, skip, 30, q)); }
+            catch (ChatOperationException ex) { return ChatError(ex); }
         }
 
-        [HttpPost]
-        public async Task<IActionResult> Leave(int id)
+        [HttpGet]
+        public async Task<IActionResult> Summary(int id)
         {
             var userId = GetUserId();
-            if (!userId.HasValue) return RedirectToLogin();
+            if (!userId.HasValue) return Unauthorized();
+            try
+            {
+                var value = await _chatService.GetConversationSummaryAsync(id, userId.Value);
+                return value == null ? NotFound() : Json(value);
+            }
+            catch (ChatOperationException ex) { return ChatError(ex); }
+        }
 
-            await _chatService.LeaveConversationAsync(userId.Value, id);
-            return RedirectToAction("Index");
+        [HttpGet]
+        public async Task<IActionResult> History(int id, int? beforeId = null, int? afterId = null, int? throughId = null)
+        {
+            var userId = GetUserId();
+            if (!userId.HasValue) return Unauthorized();
+            try
+            {
+                return Json(await _chatService.GetMessagesPageAsync(id, userId.Value,
+                    beforeId: beforeId, afterId: afterId, throughId: throughId));
+            }
+            catch (ChatOperationException ex) { return ChatError(ex); }
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> Friends()
+        {
+            var userId = GetUserId();
+            if (!userId.HasValue) return Unauthorized();
+            if (!await _chatService.IsActiveUserAsync(userId.Value)) return StatusCode(403, "Your account is unavailable.");
+            var friendships = await _friendsService.GetFriendsAsync(userId.Value);
+            return Json(friendships.Select(f => f.SenderId == userId.Value ? f.Receiver : f.Sender)
+                .DistinctBy(u => u.Id).Select(u => new
+                {
+                    userId = u.Id, name = u.Name, userName = PublicIdentity.UserName(u.UserName, u.Email), profilePictureUrl = u.ProfilePictureUrl
+                }));
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        public async Task<IActionResult> StartPrivateChat(int targetUserId)
+        {
+            var userId = GetUserId();
+            if (!userId.HasValue) return RedirectToLogin();
+            try
+            {
+                var (conversation, _) = await _chatService.GetOrCreatePrivateConversationAsync(userId.Value, targetUserId);
+                return await CreatedConversation(conversation.Id, userId.Value);
+            }
+            catch (ChatOperationException ex) { return ChatError(ex); }
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> CreateGroup(string? title, int[]? memberIds)
+        {
+            var userId = GetUserId();
+            if (!userId.HasValue) return RedirectToLogin();
+            if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > 100)
+                return BadRequest("Group title must contain 1 to 100 characters.");
+            if (memberIds == null || memberIds.Length == 0 || memberIds.Any(id => id <= 0))
+                return BadRequest("Valid group members are required.");
+            try
+            {
+                var ids = memberIds.Append(userId.Value).Distinct().ToList();
+                var conversation = await _chatService.CreateConversationAsync(ids, title.Trim(), userId.Value);
+                return await CreatedConversation(conversation.Id, userId.Value);
+            }
+            catch (ChatOperationException ex) { return ChatError(ex); }
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Leave(int id)
+        {
+            var userId = GetUserId();
+            if (!userId.HasValue) return RedirectToLogin();
+            try
+            {
+                // The service publishes removal and evicts connections exactly once.
+                await _chatService.LeaveConversationAsync(userId.Value, id);
+                return RedirectToAction(nameof(Index));
+            }
+            catch (ChatOperationException ex) { return ChatError(ex); }
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [RequestSizeLimit(12 * 1024 * 1024)]
         public async Task<IActionResult> UploadAttachment(IFormFile file)
         {
-            if (file == null || file.Length == 0)
-                return BadRequest("No file uploaded.");
-
-            if (file.Length > 10 * 1024 * 1024)
-                return BadRequest("File size exceeds 10MB limit.");
-
+            var userId = GetUserId();
+            if (!userId.HasValue) return Unauthorized();
+            if (!await _chatService.IsActiveUserAsync(userId.Value)) return StatusCode(403, "Your account is unavailable.");
+            if (file == null || file.Length == 0) return BadRequest("No file uploaded.");
+            if (file.Length > 10 * 1024 * 1024) return BadRequest("File size exceeds 10MB limit.");
             try
             {
                 var fileUrl = await _filesService.UploadFileAsync(file, "attachments/chat");
                 return Ok(new { url = fileUrl });
             }
-            catch (ArgumentException ex)
+            catch (ChatOperationException ex) { return ChatError(ex); }
+            catch (ArgumentException ex) { return BadRequest(ex.Message); }
+            catch (Exception ex)
             {
-                // Invalid extension / size — the client shows this message
-                return BadRequest(ex.Message);
-            }
-            catch (System.Exception ex)
-            {
-                return StatusCode(500, $"Internal server error: {ex.Message}");
+                _logger.LogError(ex, "Error uploading chat attachment.");
+                return StatusCode(500, "An internal error occurred while uploading the file.");
             }
         }
+
+        private async Task<IActionResult> CreatedConversation(int id, int userId)
+        {
+            if (Request.Headers.Accept.ToString().Contains("application/json", StringComparison.OrdinalIgnoreCase))
+                return Json(await _chatService.GetConversationSummaryAsync(id, userId));
+            return RedirectToAction(nameof(Message), new { id });
+        }
+
+        private ObjectResult ChatError(ChatOperationException ex) => StatusCode(ex.StatusCode, new { message = ex.Message });
     }
 }

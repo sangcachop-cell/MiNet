@@ -1,4 +1,4 @@
-@* Shared "Edit Post" modal — included once per page from _Layout, opened from the post options dropdown *@
+@* Shared edit modal, included once per page. *@
 <div id="postEditModal" uk-modal>
     <div class="uk-modal-dialog relative mx-auto bg-white rounded-lg shadow-xl w-[480px] text-black">
         <div class="p-5">
@@ -8,56 +8,102 @@
 
         <form id="editPostForm" asp-controller="Home" asp-action="EditPost" method="post" class="px-5 pb-2">
             @Html.AntiForgeryToken()
+            <input type="hidden" name="returnUrl" value="@(Context.Request.PathBase + Context.Request.Path + Context.Request.QueryString)" />
             <input type="hidden" name="PostId" id="editPostId" value="" />
-            <textarea name="Content" id="editPostContent" rows="5"
+            <textarea name="Content" id="editPostContent" rows="5" aria-label="Post content" aria-describedby="editPostError"
                       class="w-full resize-none border1 rounded-lg px-3 py-2 text-sm"
                       style="color:#000 !important;background-color:#f1f5f9 !important"
                       placeholder="What do you want to say?"></textarea>
+            <p id="editPostError" role="alert" aria-live="polite" class="text-sm mt-2" style="color:#b91c1c" hidden></p>
 
             <div class="flex justify-end gap-2 py-4 text-sm font-medium">
                 <button type="button" class="px-4 py-1.5 rounded-md border1 uk-modal-close">Cancel</button>
-                <button type="submit" class="px-5 py-1.5 rounded-md bg-slate-900 text-white">Save</button>
+                <button id="editPostSave" type="submit" class="px-5 py-1.5 rounded-md bg-slate-900 text-white">Save</button>
             </div>
         </form>
     </div>
 </div>
 
 <script>
-    function openPostEditModal(postId) {
-        if (window.UIkit) {
-            var openDropdown = document.querySelector('.post-options-dropdown.uk-open');
-            if (openDropdown) UIkit.dropdown(openDropdown).hide();
+    (function () {
+        var modal = document.getElementById('postEditModal');
+        var form = document.getElementById('editPostForm');
+        var idInput = document.getElementById('editPostId');
+        var content = document.getElementById('editPostContent');
+        var save = document.getElementById('editPostSave');
+        var error = document.getElementById('editPostError');
+        var drafts = new Map();
+        var pending = new Map();
+        var viewVersion = 0;
+
+        function setBusy(busy) {
+            form.setAttribute('aria-busy', String(busy));
+            content.disabled = busy;
+            save.disabled = busy;
+            save.textContent = busy ? 'Saving…' : 'Save';
+        }
+        function showError(message) {
+            error.textContent = message || '';
+            error.hidden = !message;
         }
 
-        // Edit works on the raw text (fences included), not on the rendered markup
-        var postEl = document.getElementById('post-' + postId);
-        document.getElementById('editPostId').value = postId;
-        document.getElementById('editPostContent').value = postEl ? (postEl.dataset.postContent || '') : '';
-
-        UIkit.modal('#postEditModal').show();
-    }
-
-    document.addEventListener('DOMContentLoaded', function () {
-        var form = document.getElementById('editPostForm');
-        if (!form) return;
-
-        form.addEventListener('submit', function (event) {
-            event.preventDefault();
-
-            var postId = document.getElementById('editPostId').value;
-            var container = document.getElementById('post-' + postId);
-
-            fetch(form.action, { method: 'POST', body: new FormData(form) })
-                .then(function (response) {
-                    if (!response.ok) throw new Error('HTTP ' + response.status);
-                    return response.text();
-                })
-                .then(function (html) {
-                    // Replace the whole card (not innerHTML) so the post id is not duplicated
-                    if (container) container.outerHTML = html;
-                    UIkit.modal('#postEditModal').hide();
-                })
-                .catch(function (error) { console.error('Edit post failed:', error); });
+        window.openPostEditModal = function (postId) {
+            var openDropdown = document.querySelector('.post-options-dropdown.uk-open');
+            if (openDropdown && window.UIkit) UIkit.dropdown(openDropdown).hide();
+            viewVersion++;
+            var id = String(postId);
+            var post = document.getElementById('post-' + id);
+            idInput.value = id;
+            content.value = drafts.has(id) ? drafts.get(id) : (post ? post.dataset.postContent || '' : '');
+            showError('');
+            setBusy(pending.has(id));
+            UIkit.modal(modal).show();
+        };
+        content.addEventListener('input', function () { drafts.set(idInput.value, content.value); });
+        modal.addEventListener('hidden', function (event) {
+            if (event.target === modal) viewVersion++;
         });
-    });
+
+        form.addEventListener('submit', async function (event) {
+            event.preventDefault();
+            var id = idInput.value;
+            if (!id || pending.has(id)) return;
+            var version = viewVersion;
+            var request = {};
+            var body = new FormData(form);
+            drafts.set(id, content.value);
+            pending.set(id, request);
+            showError('');
+            setBusy(true);
+            try {
+                var response = await fetch(form.action, { method: 'POST', body: body });
+                if (!response.ok || response.redirected) {
+                    var message = 'Could not save your post. Please try again.';
+                    if (response.status === 400 && !response.redirected) {
+                        var detail = (await response.text()).trim();
+                        if (detail && detail.length <= 300 && detail.indexOf('<') === -1) message = detail;
+                    }
+                    throw new Error(message);
+                }
+                var type = response.headers.get('content-type') || '';
+                if (type.toLowerCase().indexOf('text/html') === -1) throw new Error('Could not save your post. Please try again.');
+                var html = await response.text();
+                if (!html || html.indexOf('id="post-' + id + '"') === -1) throw new Error('Could not save your post. Please try again.');
+                if (pending.get(id) !== request) return;
+                var container = document.getElementById('post-' + id);
+                if (container) container.outerHTML = html;
+                drafts.delete(id);
+                if (version === viewVersion && idInput.value === id) UIkit.modal(modal).hide();
+            } catch (failure) {
+                if (version === viewVersion && idInput.value === id && pending.get(id) === request) {
+                    showError(failure.message || 'Could not save your post. Please try again.');
+                }
+            } finally {
+                if (pending.get(id) === request) {
+                    pending.delete(id);
+                    if (idInput.value === id) setBusy(false);
+                }
+            }
+        });
+    })();
 </script>

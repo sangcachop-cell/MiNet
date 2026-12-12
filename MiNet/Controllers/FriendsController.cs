@@ -5,7 +5,6 @@ using MiNet.Data.Helpers.Constants;
 using MiNet.Data.Services;
 using MiNet.ViewModels.Friends;
 using MiNet.Data.Models;
-using Microsoft.AspNetCore.Identity;
 
 namespace MiNet.Controllers
 {
@@ -14,30 +13,28 @@ namespace MiNet.Controllers
     {
         public readonly IFriendsService _friendsService;
         private readonly INotificationsService _notificationsService;
-        private readonly UserManager<User> _userManager;
+        private readonly IUsersService _usersService;
 
-        public FriendsController(IFriendsService friendsService, INotificationsService notificationsService, UserManager<User> userManager)
+        public FriendsController(IFriendsService friendsService, INotificationsService notificationsService, IUsersService usersService)
         {
             _friendsService = friendsService;
             _notificationsService = notificationsService;
-            _userManager = userManager;
+            _usersService = usersService;
         }
 
         public async Task<IActionResult> Index()
         {
             var userId = GetUserId();
-            if (!userId.HasValue) RedirectToLogin();
+            if (!userId.HasValue) return RedirectToLogin();
 
             var friendsData = new FriendshipVM()
             {
                 Friends = await _friendsService.GetFriendsAsync(userId.Value),
-                FriendRequestsSent = await _sentFriendRequestsAsync(userId.Value), // This seems like it was a local call before? No, GetSentFriendRequestAsync
+                FriendRequestsSent = await _sentFriendRequestsAsync(userId.Value),
                 FriendRequestsReceived = await _friendsService.GetReceivedFriendRequestAsync(userId.Value)
             };
             
-            // Get Admin IDs to hide interaction buttons in view
-            var admins = await _userManager.GetUsersInRoleAsync(AppRoles.Admin);
-            ViewBag.AdminIds = admins.Select(a => a.Id).ToList();
+
 
             return View(friendsData);
         }
@@ -48,44 +45,93 @@ namespace MiNet.Controllers
         }
 
         [HttpPost]
-        public async Task<IActionResult> SendFriendRequest(int receiverId)
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> SendFriendRequest(int receiverId, string? returnUrl = null)
         {
             var userId = GetUserId();
-            var userName = GetUserFullName();
-            if (!userId.HasValue) RedirectToLogin();
+            var userName = await GetUserFullNameAsync(_usersService);
+            if (!userId.HasValue) return RedirectToLogin();
 
-            // Protection: Users cannot send requests to Admins
-            var receiver = await _userManager.FindByIdAsync(receiverId.ToString());
-            if (receiver != null && await _userManager.IsInRoleAsync(receiver, AppRoles.Admin))
+            if (receiverId <= 0 || receiverId == userId.Value)
+                return BadRequest();
+
+            var targetStatus = await _friendsService.GetTargetStatusAsync(receiverId);
+            if (targetStatus == FriendTargetStatus.Unavailable) return NotFound();
+            if (targetStatus == FriendTargetStatus.Administrator) return Forbid();
+            if (await _friendsService.TrySendRequestAsync(userId.Value, receiverId))
+                await _notificationsService.AddNewNotificationAsync(receiverId, NotificationType.FriendRequest, userName, null);
+            return RedirectAfterAction(returnUrl);
+
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> UpdateFriendRequest(int requestId, string status, string? returnUrl = null)
+        {
+            var userId = GetUserId();
+            var userName = await GetUserFullNameAsync(_usersService);
+            if (!userId.HasValue) return RedirectToLogin();
+
+            var normalizedStatus = status?.Trim();
+            if (normalizedStatus != FriendshipStatus.Accepted &&
+                normalizedStatus != FriendshipStatus.Rejected &&
+                normalizedStatus != FriendshipStatus.Canceled)
             {
-                return Forbid();
+                return BadRequest();
             }
 
-            await _friendsService.SendRequestAsync(userId.Value, receiverId);
-            await _notificationsService.AddNewNotificationAsync(receiverId, NotificationType.FriendRequest, userName, null);
+            var existing = await _friendsService.GetFriendRequestByIdAsync(requestId);
+            if (existing == null)
+                return NotFound();
 
-            return RedirectToAction("Index", "Home");
+            if (normalizedStatus == FriendshipStatus.Canceled)
+            {
+                if (existing.SenderId != userId.Value)
+                    return Forbid();
+            }
+            else
+            {
+                if (existing.ReceiverId != userId.Value)
+                    return Forbid();
+            }
+
+            if (existing.Status != FriendshipStatus.Pending)
+                return RedirectAfterAction(returnUrl);
+
+            if (normalizedStatus == FriendshipStatus.Accepted &&
+                (existing.Sender == null || existing.Sender.IsDeleted || existing.Receiver == null || existing.Receiver.IsDeleted))
+            {
+                return RedirectAfterAction(returnUrl);
+            }
+
+            var transitioned = await _friendsService.TryTransitionPendingRequestAsync(requestId, normalizedStatus);
+            if (transitioned && normalizedStatus == FriendshipStatus.Accepted)
+                await _notificationsService.AddNewNotificationAsync(existing.SenderId, NotificationType.FriendRequestApproved, userName, null);
+
+            return RedirectAfterAction(returnUrl);
         }
 
         [HttpPost]
-        public async Task<IActionResult> UpdateFriendRequest(int requestId, string status)
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> RemoveFriend(int friendshipId, string? returnUrl = null)
         {
             var userId = GetUserId();
-            var userName = GetUserFullName();
-            if (!userId.HasValue) RedirectToLogin();
+            if (!userId.HasValue) return RedirectToLogin();
 
-            var request = await _friendsService.UpdateRequestAsync(requestId, status);
+            var friendship = await _friendsService.GetFriendshipByIdAsync(friendshipId);
+            if (friendship == null)
+                return NotFound();
 
-            if (status == FriendshipStatus.Accepted)
-                await _notificationsService.AddNewNotificationAsync(request.SenderId, NotificationType.FriendRequestApproved, userName, null);
+            if (friendship.SenderId != userId.Value && friendship.ReceiverId != userId.Value)
+                return Forbid();
 
-            return RedirectToAction("Index");
-        }
-
-        [HttpPost]
-        public async Task<IActionResult> RemoveFriend(int friendshipId)
-        {
             await _friendsService.RemoveFriendAsync(friendshipId);
+            return RedirectAfterAction(returnUrl);
+        }
+        private IActionResult RedirectAfterAction(string? returnUrl = null)
+        {
+            if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+                return LocalRedirect(returnUrl);
             return RedirectToAction("Index");
         }
     }

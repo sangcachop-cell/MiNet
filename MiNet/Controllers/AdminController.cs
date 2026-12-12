@@ -1,10 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using MiNet.Data;
+using MiNet.ViewModels;
+using System.Security.Claims;
 using MiNet.Data.Helpers.Constants;
-using MiNet.Data.Models;
 using MiNet.Data.Services;
 using System.Threading.Tasks;
 
@@ -14,17 +12,13 @@ namespace MiNet.Controllers
     public class AdminController : Controller
     {
         private readonly IAdminService _adminService;
-        private readonly UserManager<User> _userManager;
-        private readonly AppDbContext _context;
         private readonly IGitHubService _gitHubService;
         private readonly IDigestService _digestService;
 
-        public AdminController(IAdminService adminService, UserManager<User> userManager, AppDbContext context,
+        public AdminController(IAdminService adminService,
             IGitHubService gitHubService, IDigestService digestService)
         {
             _adminService = adminService;
-            _userManager = userManager;
-            _context = context;
             _gitHubService = gitHubService;
             _digestService = digestService;
         }
@@ -45,12 +39,7 @@ namespace MiNet.Controllers
 
         public async Task<IActionResult> PostDetails(int postId)
         {
-            var post = await _context.Posts
-                .Include(p => p.User)
-                .Include(p => p.Likes)
-                .Include(p => p.Comments)
-                .Include(p => p.Favorites)
-                .FirstOrDefaultAsync(p => p.Id == postId);
+            var post = await _adminService.GetPostByIdAsync(postId);
 
             if (post == null)
                 return NotFound();
@@ -61,6 +50,7 @@ namespace MiNet.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> ApproveReport(int postId)
         {
             await _adminService.ApproveReportAsync(postId);
@@ -69,6 +59,7 @@ namespace MiNet.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> RejectReport(int postId)
         {
             await _adminService.RejectReportAsync(postId);
@@ -77,64 +68,97 @@ namespace MiNet.Controllers
         }
 
         // ==================== User Management ====================
-        public async Task<IActionResult> Users()
+        public async Task<IActionResult> Users(string? q, string? status, int page = 1)
         {
-            var users = await _context.Users
-                .Include(u => u.Posts) 
-                .OrderByDescending(u => u.Id)
-                .ToListAsync();
-            return View(users);
+            q = q?.Trim();
+            if (q?.Length > 200) q = q[..200];
+            status = status is "active" or "locked" or "deleted" ? status : "all";
+            var pagination = PaginationVM.Create(page, "Admin", new() { ["q"] = q ?? string.Empty, ["status"] = status }, "Users");
+            var result = await _adminService.GetUsersPageAsync(q, status, pagination.Skip, pagination.PageSize);
+            pagination.TotalCount = result.TotalCount;
+            ViewBag.Pagination = pagination;
+            ViewBag.Query = q;
+            ViewBag.Status = status;
+            return View(result.Items);
         }
 
-        public async Task<IActionResult> UserDetails(int userId)
+        public async Task<IActionResult> UserDetails(int userId, string? returnUrl = null)
         {
-            var user = await _context.Users
-                .Include(u => u.Posts)     
-                .Include(u => u.Comments)   
-                .Include(u => u.Likes)    
-                .FirstOrDefaultAsync(u => u.Id == userId);
+            var user = await _adminService.GetUserByIdAsync(userId);
 
             if (user == null)
                 return NotFound();
 
+            ViewBag.ReturnUrl = !string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)
+                ? returnUrl : Url.Action(nameof(Users));
             return View(user);
         }
 
         [HttpPost]
-        public async Task<IActionResult> LockUser(int userId)
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> LockUser(int userId, string? returnUrl = null)
         {
+            var blockedResult = await ValidateUserMutationTargetAsync(userId);
+            if (blockedResult != null) return blockedResult;
+
             await _adminService.LockUserAsync(userId);
-            return RedirectToAction("UserDetails", new { userId });
+            return RedirectAfterUserMutation(returnUrl, userId);
         }
 
         [HttpPost]
-        public async Task<IActionResult> UnlockUser(int userId)
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> UnlockUser(int userId, string? returnUrl = null)
         {
             await _adminService.UnlockUserAsync(userId);
-            return RedirectToAction("UserDetails", new { userId });
+            return RedirectAfterUserMutation(returnUrl, userId);
         }
 
         [HttpPost]
-        public async Task<IActionResult> DeleteUser(int userId)
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeleteUser(int userId, string? returnUrl = null)
         {
+            var blockedResult = await ValidateUserMutationTargetAsync(userId);
+            if (blockedResult != null) return blockedResult;
+
             await _adminService.DeleteUserAsync(userId);
-            TempData["SuccessMessage"] = "✓ User account and all associated data has been permanently deleted.";
-            return RedirectToAction("Users");
+            TempData["SuccessMessage"] = "✓ User account deleted.";
+            return RedirectAfterUserMutation(returnUrl);
+        }
+
+        private IActionResult RedirectAfterUserMutation(string? returnUrl, int? userId = null)
+        {
+            if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+                return LocalRedirect(returnUrl);
+            return userId.HasValue
+                ? RedirectToAction(nameof(UserDetails), new { userId = userId.Value })
+                : RedirectToAction(nameof(Users));
+        }
+
+        private async Task<IActionResult?> ValidateUserMutationTargetAsync(int targetUserId)
+        {
+            if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var currentAdminId))
+                return Forbid();
+
+            if (currentAdminId == targetUserId)
+                return Forbid();
+
+            var targetUser = await _adminService.GetUserByIdAsync(targetUserId);
+            if (targetUser == null)
+                return NotFound();
+
+            if (await _adminService.IsAdministratorAsync(targetUserId))
+                return Forbid();
+
+            return null;
         }
 
         // ==================== Analytics ====================
         public async Task<IActionResult> Analytics()
         {
-            var stats = new
-            {
-                TotalUsers = await _adminService.GetTotalUsersCountAsync(),
-                TotalPosts = await _adminService.GetTotalPostsCountAsync(),
-                TotalReports = await _adminService.GetTotalReportsCountAsync(),
-                TopPosts = await _adminService.GetTopPostsAsync(10)
-            };
-            ViewBag.stats = stats;
+            var stats = await _adminService.GetDashboardStatsAsync();
+            stats.TopPosts = await _adminService.GetTopPostsAsync(10);
             ViewBag.Languages = await _gitHubService.GetLanguageMomentumAsync(DateTime.Today);
-            return View();
+            return View(stats);
         }
 
         /// <summary>

@@ -9,5 +9,6 @@ namespace MiNet.Data.Helpers.Constants
     public static class CustomClaim
     {
         public static string FullName = "FullName";
+        public const string SecurityStampHash = "minet:sst";
     }
 }

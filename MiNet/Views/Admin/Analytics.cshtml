@@ -1,11 +1,13 @@
-﻿@{
+@model MiNet.Data.Services.AdminDashboardViewModel
+@{
     ViewData["Title"] = "Analytics";
-    var stats = ViewBag.stats;
-    var topPosts = stats?.TopPosts as List<MiNet.Data.Models.Post>;
+    var stats = Model;
+    var topPosts = Model.TopPosts;
 }
 
-<main id="site__main" class="flex-1 overflow-y-auto">
+<main id="site__main" class="flex-1 overflow-y-auto mt-[--m-top]">
     <div class="p-6 bg-gray-50 min-h-screen">
+        <partial name="Navigation/_AdminNavigation" />
 
         <!-- Header -->
         <div class="mb-8">
@@ -94,6 +96,10 @@
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-200">
+                        @if (topPosts.Count == 0)
+                        {
+                            <tr><td colspan="7" class="p-6 text-gray-500">No posts are available yet.</td></tr>
+                        }
                         @if (topPosts != null)
                         {
                             @for (int i = 0; i < topPosts.Count; i++)
@@ -126,12 +132,10 @@
                                     </td>
                                     <td class="px-6 py-4">
                                         <div class="flex items-center">
-                                            <img src="@(!string.IsNullOrEmpty(post.User.ProfilePictureUrl) ?
-                                                                                                       Url.Content("~/" + post.User.ProfilePictureUrl) :
-                                                                                                       Url.Content("~/images/avatar/user.png"))"
-                                         class="w-8 h-8 rounded-full mr-3" />
-                                    <span class="text-sm font-medium text-gray-900">@post.User.Name</span>
-                                </div>
+                                            <img src="@MediaUrlHelper.Avatar(post.User?.ProfilePictureUrl)"
+                                                 class="w-8 h-8 rounded-full mr-3" />
+                                            <span class="text-sm font-medium text-gray-900">@(post.User?.Name ?? "User")</span>
+                                        </div>
                             </td>
                             <td class="px-6 py-4">
                                 <p class="text-sm text-gray-700 max-w-xs truncate">@post.Content</p>
@@ -162,14 +166,24 @@
             </div>
         </div>
 
-        <!-- Charts Section (Placeholder) -->
-        <div class="mt-8 grid grid-cols-2 gap-6">
+        <!-- Registration and repository activity -->
+        <div class="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
 
             <div class="bg-white rounded-lg shadow p-6">
-                <h3 class="text-lg font-semibold text-gray-900 mb-4">📈 User Growth</h3>
-                <div class="h-64 bg-gray-100 rounded-lg flex items-center justify-center">
-                    <p class="text-gray-500">Charts will be added with Chart.js or ApexCharts</p>
-                </div>
+                <div class="text-lg font-semibold text-gray-900 mb-4">Registration and post activity</div>
+                <p class="text-sm text-gray-600">This month: @Model.NewUsersThisMonth new users · @Model.NewPostsThisMonth new posts.</p>
+                <p class="text-sm text-gray-600">@Model.OnlineUsers connected users on this server's chat tracker.</p>
+                <table class="admin-growth">
+                    <caption class="web-muted">Current accounts and posts by creation month</caption>
+                    <thead><tr><th scope="col">Month</th><th scope="col">New users</th><th scope="col">New posts</th></tr></thead>
+                    <tbody>
+                        @foreach (var month in Model.MonthlyGrowth)
+                        {
+                            <tr><th scope="row">@month.Month.ToString("MMM yyyy", System.Globalization.CultureInfo.InvariantCulture)</th><td>@month.NewUsers</td><td>@month.NewPosts</td></tr>
+                        }
+                    </tbody>
+                </table>
+                <p class="web-muted">@Model.UnknownRegistrationDates current accounts have an unknown registration date and are excluded from monthly registration counts.</p>
             </div>
 
             <div class="bg-white rounded-lg shadow p-6">

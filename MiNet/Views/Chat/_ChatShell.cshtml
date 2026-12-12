@@ -1,0 +1,77 @@
+@model MiNet.ViewModels.Chat.ChatListVM
+@using System.Text.Json
+@using MiNet.Helpers
+@{
+    var room = Model.Conversation;
+    var other = room?.Members.FirstOrDefault(m => m.UserId != Model.CurrentUserId);
+    var title = room == null ? "Your inbox" : room.IsGroup ? room.Title ?? "Group conversation" : other?.Name ?? "User unavailable";
+    var bootstrap = JsonSerializer.Serialize(new { currentUserId = Model.CurrentUserId, page = Model.Page, conversation = room, messages = Model.MessagePage }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+}
+<link rel="stylesheet" href="~/css/chat.css" asp-append-version="true" />
+<main id="site__main" class="2xl:ml-[--w-side] xl:ml-[--w-side-sm] mt-[--m-top] chat-shell @(room == null ? "chat-inbox" : "chat-open")" data-chat-root>
+    <div hidden id="chat-csrf">@Html.AntiForgeryToken()</div>
+    <aside class="chat-sidebar" aria-label="Conversations">
+        <div class="chat-heading"><strong>Messages <span id="chat-total">@Model.Page.TotalUnreadCount</span></strong><button type="button" id="chat-new">New message</button></div>
+        <label class="chat-search">Search conversations<input id="chat-search" type="search" maxlength="100" placeholder="Search by name or group" /></label>
+        <div id="chat-conversations" class="chat-conversations">
+            @foreach (var item in Model.Page.Items)
+            {
+                var member = item.Members.FirstOrDefault(m => m.UserId != Model.CurrentUserId);
+                <a class="chat-conversation @(item.Id == room?.Id ? "selected" : "")" href="@Url.Action("Message", new { id = item.Id })" data-conversation-id="@item.Id">
+                    <img src="@MediaUrlHelper.Avatar(member?.ProfilePictureUrl)" alt="" />
+                    <span><strong>@(item.IsGroup ? item.Title ?? "Group conversation" : member?.Name ?? "User unavailable")</strong><small>@(item.LastMessage?.IsDeleted == true ? "Message deleted" : item.LastMessage?.Content ?? "No messages yet")</small></span>
+                    <span class="chat-badge">@(item.UnreadCount > 0 ? item.UnreadCount.ToString() : "")</span>
+                </a>
+            }
+        </div>
+        <button type="button" id="chat-more" hidden="@(!Model.Page.HasMore)">Load more conversations</button>
+    </aside>
+    <section class="chat-room" aria-label="Conversation">
+        @if (room == null)
+        {
+            <div class="chat-empty"><strong>Your inbox</strong><p>Choose a conversation or start a message with a friend.</p><a asp-controller="Friends" asp-action="Index">Find friends</a></div>
+        }
+        else
+        {
+            <header class="chat-room-header">
+                <a asp-action="Index" class="chat-back">Back</a>
+                <div class="chat-room-title"><strong id="chat-title">@title</strong><small id="chat-presence">@(room.IsGroup ? $"{room.Members.Count} members" : other?.IsOnline == true ? "Online" : "Offline")</small></div>
+                <button type="button" id="chat-mute">@(room.IsMuted ? "Unmute" : "Mute")</button>
+                @if (!room.IsGroup && room.Members.Count == 2 && other != null && !other.IsDeleted)
+                {
+                    <button type="button" data-call-kind="audio" data-conversation-id="@room.Id">Audio call</button>
+                    <button type="button" data-call-kind="video" data-conversation-id="@room.Id">Video call</button>
+                }
+                @if (room.IsGroup) { <button type="button" id="chat-members">Members</button> }
+                <form asp-action="Leave" asp-route-id="@room.Id" method="post" id="chat-leave"><button type="submit">Leave</button></form>
+            </header>
+            <div id="chat-connection" role="status">Connecting to chat… <button type="button" id="chat-reconnect">Retry</button></div>
+            <div class="chat-history-toolbar"><button type="button" id="chat-older" hidden="@(!Model.MessagePage.HasMore)">Load earlier messages</button><button type="button" id="chat-latest" hidden>New messages · Jump to latest</button></div>
+            <div id="chat-messages" class="chat-messages" tabindex="0" aria-label="Messages">
+                @foreach (var msg in Model.MessagePage.Items)
+                {
+                    var mine = msg.SenderId == Model.CurrentUserId;
+                    <article data-message-id="@msg.Id" class="chat-message @(mine ? "mine" : "") @((msg.Type == 3 || msg.Type == 4) ? "system" : "")">
+                        @if (room.IsGroup && !mine && msg.Type != 3 && msg.Type != 4) { <a href="@Url.Action("Details", "Users", new { userId = msg.SenderId })">@msg.SenderName</a> }
+                        <div class="chat-bubble">
+                            @if (!msg.IsDeleted && msg.Type == 1 && !string.IsNullOrEmpty(msg.FileUrl)) { <button type="button" class="chat-image" data-image="@MediaUrlHelper.Asset(msg.FileUrl)"><img src="@MediaUrlHelper.Asset(msg.FileUrl)" alt="Image attachment" width="240" height="180" /></button> }
+                            @if (!msg.IsDeleted && msg.Type == 2 && !string.IsNullOrEmpty(msg.FileUrl)) { <a href="@MediaUrlHelper.Asset(msg.FileUrl)" download>Download attachment</a> }
+                            <p>@(msg.IsDeleted ? "Message deleted" : msg.Content)</p>
+                            <small>@msg.DateSent.ToString("HH:mm") @(msg.DateEdited.HasValue ? "· Edited" : "")</small>
+                        </div>
+                    </article>
+                }
+            </div>
+            <div id="chat-typing" role="status" class="chat-typing"></div>
+            <form id="chat-composer" class="chat-composer">
+                <div id="chat-attachment" hidden><span id="chat-attachment-name"></span><button type="button" id="chat-cancel-file">Remove</button></div>
+                <div class="chat-compose-row"><label class="chat-file-label">Attach<input id="chat-file" type="file" aria-label="Attach image or file (10 MB maximum)" /></label><textarea id="chat-input" rows="2" maxlength="4000" placeholder="Write a message" aria-label="Message"></textarea><button type="submit" id="chat-send" disabled>Send</button></div>
+            </form>
+        }
+        <p id="chat-error" role="alert" hidden></p>
+    </section>
+    <dialog id="chat-picker"><form id="chat-picker-form"><div class="chat-heading"><strong id="chat-picker-title">New message</strong><button type="button" data-close>Close</button></div><label id="chat-picker-mode">Conversation type<select id="chat-mode"><option value="private">Direct message</option><option value="group">Group</option></select></label><label id="chat-group-title-label" hidden>Group title<input id="chat-group-title" maxlength="100" /></label><label>Search friends<input id="chat-friend-search" type="search" /></label><div id="chat-friends"></div><p id="chat-picker-error" role="alert"></p><button type="submit" id="chat-picker-submit">Start conversation</button></form></dialog>
+    <dialog id="chat-member-dialog"><div class="chat-heading"><strong>Group members</strong><button type="button" data-close>Close</button></div><div id="chat-member-list"></div><div id="chat-owner-actions"><button type="button" id="chat-rename">Rename group</button><button type="button" id="chat-add">Add friends</button></div></dialog>
+    <dialog id="chat-lightbox"><button type="button" data-close>Close</button><img id="chat-lightbox-image" alt="Image attachment" /><a id="chat-lightbox-download" download>Download image</a></dialog>
+    <script type="application/json" id="chat-bootstrap">@Html.Raw(bootstrap)</script>
+</main>

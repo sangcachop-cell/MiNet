@@ -1,17 +1,30 @@
-﻿@model List<User>
+@model List<User>
 
 @{
     ViewData["Title"] = "User Management";
+    var returnUrl = (Context.Request.PathBase + Context.Request.Path + Context.Request.QueryString).ToString();
 }
 
-<main id="site__main" class="flex-1 overflow-y-auto">
+<main id="site__main" class="flex-1 overflow-y-auto mt-[--m-top]">
     <div class="p-6 bg-gray-50 min-h-screen">
+        <partial name="Navigation/_AdminNavigation" />
 
         <div class="mb-8">
             <h1 class="text-3xl font-bold text-gray-900">User Management</h1>
-            <p class="text-gray-600 mt-2">Total @Model.Count users</p>
+            <p class="text-gray-600 mt-2">@(((MiNet.ViewModels.PaginationVM)ViewBag.Pagination).TotalCount) matching users</p>
         </div>
 
+        <form asp-action="Users" method="get" class="web-filters">
+            <label>Search users<input type="search" name="q" value="@ViewBag.Query" maxlength="200" placeholder="Name, username, or email" /></label>
+            <label>Status<select name="status">
+                @foreach (var status in new[] { "all", "active", "locked", "deleted" })
+                {
+                    <option value="@status" selected="@(ViewBag.Status == status)">@(status == "all" ? "All current users" : char.ToUpperInvariant(status[0]) + status.Substring(1))</option>
+                }
+            </select></label>
+            <button type="submit" class="button bg-primary text-white">Apply filters</button>
+        </form>
+        @if (Model.Count == 0) { <div class="web-panel">No users match these filters.</div> }
         <div class="bg-white rounded-lg shadow overflow-hidden">
             <div class="overflow-x-auto">
                 <table class="w-full">
@@ -31,10 +44,8 @@
                             <tr class="border-b border-gray-200 hover:bg-gray-50">
                                 <td class="px-6 py-4">
                                     <div class="flex items-center">
-                                        <img src="@(!string.IsNullOrEmpty(user.ProfilePictureUrl) ?
-                                                                                               Url.Content("~/" + user.ProfilePictureUrl) :
-                                                                                               Url.Content("~/images/avatar/user.png"))"
-                                         class="w-10 h-10 rounded-full mr-3" />
+                                        <img src="@MediaUrlHelper.Avatar(user.ProfilePictureUrl)"
+                                             class="w-10 h-10 rounded-full mr-3" />
                                     <div>
                                         <p class="text-sm font-medium text-gray-900">@user.Name</p>
                                         <p class="text-xs text-gray-500">ID: @user.Id</p>
@@ -43,7 +54,11 @@
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-700">@user.Email</td>
                             <td class="px-6 py-4">
-                                @if (isLocked)
+                                @if (user.IsDeleted)
+                                    {
+                                        <span class="badge-danger admin-badge">Deleted</span>
+                                    }
+                                    else if (isLocked)
                                     {
                                         <span class="bg-red-100 text-red-800 px-3 py-1 rounded-full text-xs font-medium">Locked</span>
                                     }
@@ -58,13 +73,18 @@
                                     </span>
                                 </td>
                                 <td class="px-6 py-4">
-                                    <a href="@Url.Action("UserDetails", new { userId = user.Id })" class="text-blue-600 hover:text-blue-800 font-medium text-sm mr-4">
+                                    <a href="@Url.Action("UserDetails", new { userId = user.Id, returnUrl })" class="text-blue-600 hover:text-blue-800 font-medium text-sm mr-4">
                                         View Details
                                     </a>
 
-                                    @if (isLocked)
+                                    @if (user.IsDeleted)
+                                    {
+                                        <span class="badge-danger admin-badge">Deleted</span>
+                                    }
+                                    else if (isLocked)
                                     {
                                         <form asp-controller="Admin" asp-action="UnlockUser" method="post" class="inline">
+                                            <input type="hidden" name="returnUrl" value="@returnUrl" />
                                             <input type="hidden" name="userId" value="@user.Id" />
                                             <button type="submit" class="text-green-600 hover:text-green-800 font-medium text-sm">Unlock</button>
                                         </form>
@@ -72,6 +92,7 @@
                                     else
                                     {
                                         <form asp-controller="Admin" asp-action="LockUser" method="post" class="inline">
+                                            <input type="hidden" name="returnUrl" value="@returnUrl" />
                                             <input type="hidden" name="userId" value="@user.Id" />
                                             <button type="submit" class="text-red-600 hover:text-red-800 font-medium text-sm">Lock</button>
                                         </form>
@@ -84,5 +105,6 @@
             </div>
         </div>
 
+        <partial name="_Pagination" model="(MiNet.ViewModels.PaginationVM)ViewBag.Pagination" />
     </div>
 </main>

@@ -1,18 +1,14 @@
-using System.Collections.Generic;
-using MiNet.Data.Models;
+using MiNet.Data.Dtos.Api;
 
 namespace MiNet.ViewModels.Chat
 {
     public class ChatListVM
     {
-        public List<Conversation> Conversations { get; set; } = new List<Conversation>();
+        public ChatConversationsPageApiDto Page { get; set; } = new();
         public int CurrentUserId { get; set; }
+        public ConversationSummaryApiDto? Conversation { get; set; }
+        public ChatMessagesPageApiDto MessagePage { get; set; } = new();
     }
 
-    public class ConversationDetailsVM
-    {
-        public Conversation Conversation { get; set; } = null!;
-        public List<Message> Messages { get; set; } = new List<Message>();
-        public int CurrentUserId { get; set; }
-    }
+    public class ConversationDetailsVM : ChatListVM { }
 }

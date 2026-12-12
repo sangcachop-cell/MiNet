@@ -1,4 +1,6 @@
-﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc;
+using MiNet.Data.Helpers;
+using MiNet.Data.Services;
 using System.Security.Claims;
 
 namespace MiNet.Controllers.Base
@@ -10,13 +12,16 @@ namespace MiNet.Controllers.Base
             var loggedInUserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
             if (string.IsNullOrEmpty(loggedInUserId))
                 return null;
-            return int.Parse(loggedInUserId);
+            return int.TryParse(loggedInUserId, out var userId) && userId > 0 ? userId : null;
         }
 
-        protected string? GetUserFullName()
+        protected async Task<string> GetUserFullNameAsync(IUsersService usersService)
         {
-            var loggedInUserFullName = User.FindFirstValue(ClaimTypes.Name);
-            return loggedInUserFullName;
+            var userId = GetUserId();
+            if (!userId.HasValue) return "Someone";
+            var user = await usersService.GetUser(userId.Value);
+            if (user.Id != userId.Value || user.IsDeleted) return "Someone";
+            return PublicIdentity.UserName(user.Name?.Trim(), user.Email) ?? "Someone";
         }
 
         protected IActionResult RedirectToLogin()
