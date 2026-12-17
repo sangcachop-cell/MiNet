@@ -8,11 +8,11 @@
     <div class="web-content">
         <div class="web-panel">
             <div class="web-profile-header">
-                <img src="@MediaUrlHelper.Avatar(profile.ProfilePictureUrl)" alt="" width="96" height="96" class="rounded-full" />
+                <img src="@MediaUrlHelper.Avatar(profile.ProfilePictureUrl)" alt="" width="96" height="96" class="rounded-full object-cover shrink-0" />
                 <div class="flex-1">
                     <div class="text-xl font-bold text-black">@profile.Name</div>
                     <p class="web-muted">@profile.UserName</p>
-                    <p>@profile.PostsCount posts · @profile.FriendsCount friends</p>
+                    <p>@profile.PostsCount @(profile.PostsCount == 1 ? "post" : "posts") · @profile.FriendsCount @(profile.FriendsCount == 1 ? "friend" : "friends")</p>
                     @if (!string.IsNullOrWhiteSpace(profile.Bio)) { <p class="web-bio">@profile.Bio</p> }
                     @if (!string.IsNullOrEmpty(profile.GitHubLogin))
                     {
@@ -78,7 +78,7 @@
             <div class="web-actions">
                 @foreach (var friend in Model.Friends)
                 {
-                    <a asp-controller="Users" asp-action="Details" asp-route-userId="@friend.Id" class="web-person"><img src="@MediaUrlHelper.Avatar(friend.ProfilePictureUrl)" alt="" width="44" height="44" /><span>@friend.Name</span></a>
+                    <a asp-controller="Users" asp-action="Details" asp-route-userId="@friend.Id" class="web-person"><img src="@MediaUrlHelper.Avatar(friend.ProfilePictureUrl)" alt="" width="44" height="44" class="rounded-full object-cover shrink-0" /><span>@friend.Name</span></a>
                 }
             </div>
         </section>

@@ -73,9 +73,11 @@ class ConnectedPostCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final store = context.watch<FeedProvider>();
-    final post = store.postById(postId);
+    final post = context.select<FeedProvider, PostItem?>(
+      (s) => s.postById(postId),
+    );
     if (post == null) return const SizedBox.shrink();
+    final store = context.read<FeedProvider>();
     void openAuthor(PostAuthor author) {
       if (onAuthorTap != null) {
         onAuthorTap!(author);

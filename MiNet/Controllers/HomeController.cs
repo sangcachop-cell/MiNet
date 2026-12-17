@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
 using MiNet.Controllers.Base;
 using MiNet.Data.Helpers.Constants;
 using MiNet.Data.Helpers;
@@ -15,21 +15,19 @@ namespace MiNet.Controllers
     [Authorize(Roles = AppRoles.User)]
     public class HomeController : BaseController
     {
-        private readonly ILogger<HomeController> _logger;
         private readonly IPostsService _postsService;
         private readonly IHashtagsService _hashtagsService;
         private readonly IFilesService _filesService;
         private readonly INotificationsService _notificationsService;
         private readonly IUsersService _usersService;
 
-        public HomeController(ILogger<HomeController> logger,
+        public HomeController(
             IPostsService postsService,
             IHashtagsService hashtagsService,
             IFilesService filesService,
             INotificationsService notificationsService,
             IUsersService usersService)
         {
-            _logger = logger;
             _postsService = postsService;
             _hashtagsService = hashtagsService;
             _filesService = filesService;
@@ -75,6 +73,7 @@ namespace MiNet.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [RequestSizeLimit(12 * 1024 * 1024)]
         public async Task<IActionResult> CreatePost(PostVM post)
         {
             var loggedInUserId = GetUserId();
@@ -82,6 +81,12 @@ namespace MiNet.Controllers
 
             var trimmedContent = post.Content?.Trim() ?? string.Empty;
             var hasImage = post.Image != null && post.Image.Length > 0;
+
+            if (trimmedContent.Length > 10000)
+            {
+                TempData["FeedError"] = "Post content cannot exceed 10,000 characters.";
+                return RedirectToAction("Index");
+            }
 
             if (string.IsNullOrWhiteSpace(trimmedContent) && !hasImage)
             {
@@ -133,7 +138,6 @@ namespace MiNet.Controllers
         public async Task<IActionResult> TogglePostLike(PostLikeVM postLikeVM)
         {
             var userId = GetUserId();
-            var userName = await GetUserFullNameAsync(_usersService);
             if (userId == null) return RedirectToLogin();
 
             var existingPost = await _postsService.GetPostByIdAsync(postLikeVM.PostId);
@@ -143,7 +147,16 @@ namespace MiNet.Controllers
             if (existingPost.IsPrivate && existingPost.UserId != userId.Value)
                 return Forbid();
 
-            var result = await _postsService.TogglePostLikeAsync(postLikeVM.PostId, userId.Value);
+            var sendNotification = false;
+            try
+            {
+                var result = await _postsService.TogglePostLikeAsync(postLikeVM.PostId, userId.Value);
+                sendNotification = result.SendNotification;
+            }
+            catch (DbUpdateException)
+            {
+                // Concurrent double-submit on composite key (PostId, UserId) — return refreshed state.
+            }
 
             var post = await _postsService.GetPostByIdAsync(postLikeVM.PostId);
             if (post == null || post.IsDeleted || post.Reports.Count >= 5)
@@ -151,8 +164,11 @@ namespace MiNet.Controllers
             if (post.IsPrivate && post.UserId != userId.Value)
                 return Forbid();
 
-            if (result.SendNotification && userId.Value != post.UserId)
+            if (sendNotification && userId.Value != post.UserId)
+            {
+                var userName = await GetUserFullNameAsync(_usersService);
                 await _notificationsService.AddNewNotificationAsync(post.UserId, NotificationType.Like, userName, postLikeVM.PostId);
+            }
 
             return PostPartial(post);
         }
@@ -162,7 +178,6 @@ namespace MiNet.Controllers
         public async Task<IActionResult> TogglePostFavorite(PostFavoriteVM postFavoriteVM)
         {
             var userId = GetUserId();
-            var userName = await GetUserFullNameAsync(_usersService);
             if (userId == null) return RedirectToLogin();
 
             var existingPost = await _postsService.GetPostByIdAsync(postFavoriteVM.PostId);
@@ -172,7 +187,16 @@ namespace MiNet.Controllers
             if (existingPost.IsPrivate && existingPost.UserId != userId.Value)
                 return Forbid();
 
-            var result = await _postsService.TogglePostFavoriteAsync(postFavoriteVM.PostId, userId.Value);
+            var sendNotification = false;
+            try
+            {
+                var result = await _postsService.TogglePostFavoriteAsync(postFavoriteVM.PostId, userId.Value);
+                sendNotification = result.SendNotification;
+            }
+            catch (DbUpdateException)
+            {
+                // Concurrent double-submit on composite key (PostId, UserId) — return refreshed state.
+            }
 
             var post = await _postsService.GetPostByIdAsync(postFavoriteVM.PostId);
             if (post == null || post.IsDeleted || post.Reports.Count >= 5)
@@ -180,8 +204,11 @@ namespace MiNet.Controllers
             if (post.IsPrivate && post.UserId != userId.Value)
                 return Forbid();
 
-            if (result.SendNotification && userId.Value != post.UserId)
+            if (sendNotification && userId.Value != post.UserId)
+            {
+                var userName = await GetUserFullNameAsync(_usersService);
                 await _notificationsService.AddNewNotificationAsync(post.UserId, NotificationType.Favorite, userName, postFavoriteVM.PostId);
+            }
 
             return PostPartial(post);
         }
@@ -210,7 +237,6 @@ namespace MiNet.Controllers
         public async Task<IActionResult> AddPostComment(PostCommentVM postCommentVM)
         {
             var userId = GetUserId();
-            var userName = await GetUserFullNameAsync(_usersService);
             if (userId == null) return RedirectToLogin();
 
             var existingPost = await _postsService.GetPostByIdAsync(postCommentVM.PostId);
@@ -223,6 +249,8 @@ namespace MiNet.Controllers
             var content = postCommentVM.Content?.Trim();
             if (string.IsNullOrWhiteSpace(content))
                 return PostPartial(existingPost);
+            if (content.Length > 2000)
+                return BadRequest("Comment cannot exceed 2,000 characters.");
 
             var now = DateTime.Now;
             var newComment = new Comment()
@@ -243,7 +271,10 @@ namespace MiNet.Controllers
                 return Forbid();
 
             if (userId.Value != post.UserId)
+            {
+                var userName = await GetUserFullNameAsync(_usersService);
                 await _notificationsService.AddNewNotificationAsync(post.UserId, NotificationType.Comment, userName, postCommentVM.PostId);
+            }
 
             return PostPartial(post);
         }
@@ -265,10 +296,19 @@ namespace MiNet.Controllers
             if (post.UserId == loggedInUserId.Value)
                 return Forbid();
 
-            if (!await _postsService.HasUserReportedPostAsync(postReportVM.PostId, loggedInUserId.Value))
-                await _postsService.ReportPostAsync(postReportVM.PostId, loggedInUserId.Value);
+            try
+            {
+                if (!await _postsService.HasUserReportedPostAsync(postReportVM.PostId, loggedInUserId.Value))
+                    await _postsService.ReportPostAsync(postReportVM.PostId, loggedInUserId.Value);
+            }
+            catch (DbUpdateException)
+            {
+                // Already reported concurrently.
+            }
 
-            return RedirectAfterPost(postReportVM.ReturnUrl);
+            var refreshed = await _postsService.GetPostByIdAsync(postReportVM.PostId);
+            var postBecameHidden = refreshed == null || refreshed.IsDeleted || refreshed.Reports.Count >= 5;
+            return RedirectAfterPost(postReportVM.ReturnUrl, avoidDetailsRedirect: postBecameHidden);
         }
 
         [HttpPost]
@@ -311,10 +351,16 @@ namespace MiNet.Controllers
             var userId = GetUserId();
             if (userId == null) return RedirectToLogin();
 
+            var existing = await _postsService.GetPostByIdAsync(postEditVM.PostId);
+            if (existing == null || existing.IsDeleted || existing.Reports.Count >= 5)
+                return NotFound();
+            if (existing.UserId != userId.Value)
+                return Forbid();
+
             Post? updatedPost;
             try { updatedPost = await _postsService.UpdatePostContentAsync(postEditVM.PostId, userId.Value, postEditVM.Content); }
             catch (ArgumentException ex) { return BadRequest(ex.Message); }
-            if (updatedPost == null) return Forbid();
+            if (updatedPost == null) return NotFound();
 
             return PostPartial(updatedPost);
         }
@@ -334,16 +380,20 @@ namespace MiNet.Controllers
                 return Forbid();
 
             var postRemoved = await _postsService.RemovePostAsync(postRemoveVM.PostId);
-            if (!string.IsNullOrWhiteSpace(postRemoved?.Content))
+            if (!string.IsNullOrWhiteSpace(postRemoved?.Content) && !postRemoved.IsPrivate)
                 await _hashtagsService.ProcessHashtagsForRemovedPostAsync(postRemoved.Content);
 
-            return RedirectAfterPost(postRemoveVM.ReturnUrl);
+            return RedirectAfterPost(postRemoveVM.ReturnUrl, avoidDetailsRedirect: true);
         }
 
-        private IActionResult RedirectAfterPost(string? returnUrl)
+        private IActionResult RedirectAfterPost(string? returnUrl, bool avoidDetailsRedirect = false)
         {
             if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+            {
+                if (avoidDetailsRedirect && returnUrl.StartsWith("/Home/Details", StringComparison.OrdinalIgnoreCase))
+                    return RedirectToAction(nameof(Index));
                 return LocalRedirect(returnUrl);
+            }
             return RedirectToAction(nameof(Index));
         }
 
@@ -352,6 +402,15 @@ namespace MiNet.Controllers
             var returnUrl = Request.HasFormContentType ? Request.Form["returnUrl"].ToString() : null;
             ViewData["PostReturnUrl"] = !string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)
                 ? returnUrl : Url.Action(nameof(Index), "Home");
+
+            if (Request.HasFormContentType)
+            {
+                if (bool.TryParse(Request.Form["showAllComments"], out var showAllComments))
+                    ViewData["ShowAllComment"] = showAllComments;
+                if (bool.TryParse(Request.Form["showDetails"], out var showDetails))
+                    ViewData["ShowDetails"] = showDetails;
+            }
+
             return PartialView("Home/_Post", post);
         }
 

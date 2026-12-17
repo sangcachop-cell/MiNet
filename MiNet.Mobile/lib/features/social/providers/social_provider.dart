@@ -91,15 +91,12 @@ class SocialProvider extends ChangeNotifier {
   void _onUnreadCountUpdate(int count) {
     if (_disposed) return;
     final nextCount = count < 0 ? 0 : count;
-    final increased = nextCount > _unreadCount;
+    if (nextCount == _unreadCount) return;
     _unreadVersion++;
     _unreadCount = nextCount;
     _notificationsGeneration++;
     _safeNotify();
     unawaited(loadNotifications(silent: true));
-    if (increased && !_isLoadingFriends) {
-      unawaited(loadFriendsOverview());
-    }
   }
 
   void _onNotificationEvent(Map<String, dynamic> event) {
@@ -108,7 +105,6 @@ class SocialProvider extends ChangeNotifier {
     final nextCount = rawUnread is num
         ? rawUnread.toInt()
         : int.tryParse(rawUnread?.toString() ?? '');
-    final increased = nextCount != null && nextCount > _unreadCount;
     if (nextCount != null) {
       _unreadVersion++;
       _unreadCount = nextCount < 0 ? 0 : nextCount;
@@ -117,7 +113,7 @@ class SocialProvider extends ChangeNotifier {
     }
     unawaited(loadNotifications(silent: true));
     final type = (event['type'] ?? '').toString().toLowerCase();
-    if ((type.contains('friend') || increased) && !_isLoadingFriends) {
+    if (type.contains('friend') && !_isLoadingFriends) {
       unawaited(loadFriendsOverview());
     }
   }

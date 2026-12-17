@@ -44,10 +44,9 @@
     {
         <partial name="Calls/_CallOverlay" />
         <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/7.0.5/signalr.min.js"></script>
+        <script src="~/js/notifications.js" asp-append-version="true"></script>
         <script src="~/js/call.js" asp-append-version="true"></script>
     }
-    <script src="~/lib/jquery/dist/jquery.min.js"></script>
-    <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
 
     @* //asset script *@
@@ -74,7 +73,8 @@
             highlight();
 
             // Posts are re-rendered via fetch (like/comment/edit) — highlight new blocks too
-            var container = document.getElementById('posts-container') || document.body;
+            var container = document.getElementById('posts-container');
+            if (!container) return;
             new MutationObserver(function (mutations) {
                 mutations.forEach(function (mutation) {
                     mutation.addedNodes.forEach(function (node) {

@@ -35,7 +35,7 @@
     const callDialog = document.getElementById?.('minet-call-dialog');
     let callLayoutPending = !!callDialog?.open;
     const visible = () => !!room && !removed && document.visibilityState === 'visible' && document.hasFocus() && !document.querySelector('dialog[open]');
-    const canRead = () => visible() && !callLayoutPending && connected && roomJoined && historyReady && !recovering && atLatest && cutoff == null && laidOutMax === maxId();
+    const canRead = () => visible() && msgSearchResults == null && !callLayoutPending && connected && roomJoined && historyReady && !recovering && atLatest && cutoff == null && laidOutMax === maxId();
     const media = value => {
         if (!value) return null;
         try {
@@ -192,6 +192,7 @@
     function openActionModal({ title: heading, message = '', inputLabel = '', inputValue = '', maxLength = 4000, confirmText = 'Confirm', promptMode = false }) {
         return new Promise(resolve => {
             const dialog = $('chat-modal');
+            if (dialog.open) finishModal(null);
             modalResolve = resolve;
             $('chat-modal-title').textContent = heading;
             $('chat-modal-message').textContent = message;
@@ -323,7 +324,8 @@
     function renderMessages() {
         if (!room) return;
         const list = $('chat-messages');
-        const anchor = [...list.children].find(n => n.getBoundingClientRect().bottom > list.getBoundingClientRect().top);
+        const listTop = list.getBoundingClientRect().top;
+        const anchor = [...list.children].find(n => n.getBoundingClientRect().bottom > listTop);
         const anchorId = anchor?.dataset.messageId, anchorTop = anchor?.getBoundingClientRect().top;
         const wasLatest = atLatest && cutoff == null;
         const values = msgSearchResults != null
@@ -354,12 +356,12 @@
         }
         $('chat-older').hidden = msgSearchResults != null || !older; $('chat-older').disabled = loadingOlder;
         $('chat-latest').hidden = msgSearchResults != null || (cutoff == null && atLatest);
-        const version = ++layoutVersion, rendered = shownMax();
+        const version = ++layoutVersion, rendered = msgSearchResults == null ? shownMax() : laidOutMax;
         requestAnimationFrame(() => requestAnimationFrame(() => {
             if (version !== layoutVersion) return;
-            laidOutMax = rendered;
+            if (msgSearchResults == null) laidOutMax = rendered;
             callLayoutPending = !!callDialog?.open;
-            if (wasLatest) list.scrollTop = list.scrollHeight;
+            if (wasLatest && msgSearchResults == null) list.scrollTop = list.scrollHeight;
             active();
         }));
     }
@@ -671,6 +673,7 @@
         $('chat-cancel-file').addEventListener('click', () => { if (!sending) clearFile(); });
         $('chat-older').addEventListener('click', loadOlder); $('chat-latest').addEventListener('click', jumpLatest);
         $('chat-messages').addEventListener('scroll', () => {
+            if (msgSearchResults != null) return;
             const list = $('chat-messages');
             const bottom = list.scrollHeight - list.clientHeight - list.scrollTop <= 40;
             if (!bottom && atLatest && !recovering) { cutoff = shownMax(); atLatest = false; }
@@ -688,7 +691,7 @@
             if (!value.trim() || value.trim().length > 100) { error('Group title must contain 1 to 100 characters.'); return; }
             try { await mutateSummary('RenameGroup', roomId, value.trim()); renderSidebar(); } catch (e) { error(e.message); }
         });
-        $('chat-leave').addEventListener('submit', async e => {
+        $('chat-leave')?.addEventListener('submit', async e => {
             if ($('chat-leave').dataset.confirmed === 'true') return;
             e.preventDefault();
             if (await openConfirmModal('Leave conversation', 'Leave this conversation?', 'Leave')) {

@@ -157,8 +157,14 @@ class SocialRepository {
   );
 
   Future<UserProfile> updateAvatar(List<int> bytes, String fileName) async {
-    final ext = fileName.split('.').last.toLowerCase();
-    final subtype = ext == 'jpg' ? 'jpeg' : ext;
+    final dotIndex = fileName.lastIndexOf('.');
+    final ext = dotIndex >= 0 ? fileName.substring(dotIndex + 1).toLowerCase() : '';
+    final subtype = switch (ext) {
+      'png' => 'png',
+      'gif' => 'gif',
+      'webp' => 'webp',
+      _ => 'jpeg',
+    };
     final data = await _apiClient.put<Map<String, dynamic>>(
       '/api/me/avatar',
       data: FormData.fromMap({

@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/config/app_config.dart';
 import '../../../core/realtime/signalr_service.dart';
+import '../../../core/storage/token_storage.dart';
 import '../../../core/utils/date_formatter.dart';
 import '../../../core/widgets/user_avatar.dart';
 import '../../calls/call_controller.dart';
@@ -75,6 +76,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
   int _renderedTail = 0;
   int _laidOutTail = 0;
   _PendingAttachment? _attachment;
+  String? _accessToken;
+  bool _tokenLoading = true;
 
   int get _id => widget.conversation.id;
   bool get _visible =>
@@ -141,6 +144,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
       _connectionStatus = provider.connectionStatus;
       provider.addListener(_providerChanged);
     }
+    unawaited(_loadAccessToken());
     _routeCurrent = ModalRoute.isCurrentOf(context) ?? true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -341,6 +345,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
             _provider!.isConnected && _provider!.roomError(_id) == null,
       );
       _syncVisibility();
+      unawaited(_loadAccessToken());
       // Wait for a build containing all recovered messages before marking read.
     } catch (error) {
       _feedback(ChatProvider.friendlyError(error));
@@ -420,7 +425,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
 
   void _onComposerChanged() {
     _provider?.saveDraft(_id, _composer.text);
-    if (mounted) setState(() {});
     _typingTimer?.cancel();
     if (_composer.text.trim().isEmpty || !_visible) {
       _stopTyping();
@@ -542,11 +546,63 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     }
   }
 
-  Future<void> _openUrl(String url) async {
+  Future<void> _loadAccessToken() async {
+    final storage = context.read<TokenStorage?>();
+    if (storage == null) {
+      if (mounted && _tokenLoading) {
+        setState(() => _tokenLoading = false);
+      }
+      return;
+    }
+    try {
+      final token = await storage.readAccessToken();
+      if (!mounted) return;
+      if (token != _accessToken || _tokenLoading) {
+        setState(() {
+          _accessToken = token;
+          _tokenLoading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted && _tokenLoading) {
+        setState(() => _tokenLoading = false);
+      }
+    }
+  }
+
+  bool _isProtectedChatAttachment(String url) {
     final uri = Uri.tryParse(url);
+    final base = Uri.tryParse(AppConfig.baseUrl);
+    if (uri == null || base == null) return false;
+    return uri.scheme == base.scheme &&
+        uri.host == base.host &&
+        uri.port == base.port &&
+        uri.path.toLowerCase().startsWith('/attachments/chat/');
+  }
+
+  Map<String, String>? _mediaHeaders(String url) {
+    final token = _accessToken;
+    if (token == null || token.isEmpty || !_isProtectedChatAttachment(url)) {
+      return null;
+    }
+    return {'Authorization': 'Bearer $token'};
+  }
+
+  Future<void> _openUrl(String url) async {
+    var uri = Uri.tryParse(url);
     if (uri == null || !['http', 'https'].contains(uri.scheme)) {
       _feedback('Attachment URL is invalid.');
       return;
+    }
+    if (_isProtectedChatAttachment(url)) {
+      final token =
+          await context.read<TokenStorage?>()?.readAccessToken() ??
+          _accessToken;
+      if (token != null && token.isNotEmpty) {
+        final query = Map<String, String>.from(uri.queryParameters);
+        query['access_token'] = token;
+        uri = uri.replace(queryParameters: query);
+      }
     }
     try {
       if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
@@ -558,6 +614,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
   }
 
   void _openImage(String url) {
+    final headers = _mediaHeaders(url);
     unawaited(
       _overlay<void>(
         () => showDialog<void>(
@@ -580,6 +637,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
                 child: Center(
                   child: Image.network(
                     url,
+                    headers: headers,
                     fit: BoxFit.contain,
                     errorBuilder: (_, _, _) => const Text('Image unavailable'),
                   ),
@@ -809,15 +867,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
   Future<void> _openCallHistory(ConversationSummary conversation) async {
     final repo = context.read<CallRepository?>();
     if (repo == null) return;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => CallHistorySheet(
-        currentUserId: widget.currentUserId,
-        title: conversation.displayTitle(widget.currentUserId),
-        loadPage: ({required skip, required take}) =>
-            repo.getHistory(_id, skip: skip, take: take),
+    await _overlay<void>(
+      () => showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => CallHistorySheet(
+          currentUserId: widget.currentUserId,
+          title: conversation.displayTitle(widget.currentUserId),
+          loadPage: ({required skip, required take}) =>
+              repo.getHistory(_id, skip: skip, take: take),
+        ),
       ),
     );
   }
@@ -1076,6 +1136,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
                           message: message,
                           mine: mine,
                           group: conversation.isGroup,
+                          mediaHeaders: _mediaHeaders,
+                          deferImage: (url) =>
+                              _tokenLoading && _isProtectedChatAttachment(url),
                           onImage: _openImage,
                           onFile: (url) => unawaited(_openUrl(url)),
                           onUser:
@@ -1163,6 +1226,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
                             message: message,
                             mine: mine,
                             group: conversation.isGroup,
+                            mediaHeaders: _mediaHeaders,
+                            deferImage: (url) =>
+                                _tokenLoading &&
+                                _isProtectedChatAttachment(url),
                             seen:
                                 mine &&
                                     !message.isDeleted &&
@@ -1300,25 +1367,28 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
                         ),
                       ),
                       const SizedBox(width: 8),
-                      IconButton.filled(
-                        tooltip: 'Send message',
-                        onPressed:
-                            busy ||
-                                unavailable ||
-                                !_canSend ||
-                                (_composer.text.trim().isEmpty &&
-                                    _attachment == null)
-                            ? null
-                            : _send,
-                        icon: busy
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.send_outlined),
+                      ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: _composer,
+                        builder: (_, value, _) => IconButton.filled(
+                          tooltip: 'Send message',
+                          onPressed:
+                              busy ||
+                                  unavailable ||
+                                  !_canSend ||
+                                  (value.text.trim().isEmpty &&
+                                      _attachment == null)
+                              ? null
+                              : _send,
+                          icon: busy
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.send_outlined),
+                        ),
                       ),
                     ],
                   ),
@@ -1337,6 +1407,8 @@ class _MessageBubble extends StatelessWidget {
   final bool mine;
   final bool group;
   final String? seen;
+  final Map<String, String>? Function(String url)? mediaHeaders;
+  final bool Function(String url)? deferImage;
   final void Function(String) onImage;
   final void Function(String) onFile;
   final VoidCallback? onUser;
@@ -1347,6 +1419,8 @@ class _MessageBubble extends StatelessWidget {
     required this.mine,
     required this.group,
     this.seen,
+    this.mediaHeaders,
+    this.deferImage,
     required this.onImage,
     required this.onFile,
     this.onUser,
@@ -1417,17 +1491,31 @@ class _MessageBubble extends StatelessWidget {
                   height: 180,
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(8),
-                    child: Image.network(
-                      url,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) =>
-                          const Center(child: Text('Image unavailable')),
-                    ),
+                    child: deferImage?.call(url) == true
+                        ? const Center(
+                            child: SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          )
+                        : Image.network(
+                            url,
+                            headers: mediaHeaders?.call(url),
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) =>
+                                const Center(child: Text('Image unavailable')),
+                          ),
                   ),
                 ),
               ),
             if (!message.isDeleted && message.isFile && url != null)
               TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: mine
+                      ? theme.colorScheme.onPrimaryContainer
+                      : theme.colorScheme.primary,
+                ),
                 onPressed: () => onFile(url),
                 icon: const Icon(Icons.download_outlined),
                 label: Text(
@@ -1441,13 +1529,20 @@ class _MessageBubble extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Text(
                   message.isDeleted ? 'Message deleted' : message.content,
+                  style: TextStyle(
+                    color: mine
+                        ? theme.colorScheme.onPrimaryContainer
+                        : theme.colorScheme.onSurface,
+                  ),
                 ),
               ),
             Text(
               '${DateFormatter.formatTimeOnly(message.dateSent)}${message.dateEdited == null ? '' : ' · Edited'}${seen == null ? '' : ' · $seen'}',
               style: theme.textTheme.labelSmall?.copyWith(
                 color: mine
-                    ? theme.colorScheme.onPrimary.withValues(alpha: 0.85)
+                    ? theme.colorScheme.onPrimaryContainer.withValues(
+                        alpha: 0.78,
+                      )
                     : theme.colorScheme.onSurfaceVariant,
               ),
             ),
@@ -1456,9 +1551,22 @@ class _MessageBubble extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (onEdit != null)
-                    TextButton(onPressed: onEdit, child: const Text('Edit')),
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        foregroundColor: mine
+                            ? theme.colorScheme.onPrimaryContainer
+                            : theme.colorScheme.primary,
+                      ),
+                      onPressed: onEdit,
+                      child: const Text('Edit'),
+                    ),
                   if (onDelete != null)
                     TextButton(
+                      style: TextButton.styleFrom(
+                        foregroundColor: mine
+                            ? theme.colorScheme.onPrimaryContainer
+                            : theme.colorScheme.error,
+                      ),
                       onPressed: onDelete,
                       child: const Text('Delete'),
                     ),

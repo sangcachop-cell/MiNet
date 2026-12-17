@@ -323,11 +323,15 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
         {
             OnMessageReceived = ctx =>
             {
-                // SignalR cannot send custom Authorization headers over WebSockets; read token from query string
+                // SignalR WebSockets and private media/download URLs can pass JWT via query string
                 var accessToken = ctx.Request.Query["access_token"];
                 var path = ctx.HttpContext.Request.Path;
                 if (!string.IsNullOrEmpty(accessToken) &&
-                    (path.StartsWithSegments("/chatHub") || path.StartsWithSegments("/notificationHub") || path.StartsWithSegments("/callHub")))
+                    (path.StartsWithSegments("/chatHub") ||
+                     path.StartsWithSegments("/notificationHub") ||
+                     path.StartsWithSegments("/callHub") ||
+                     path.StartsWithSegments("/attachments/chat", StringComparison.OrdinalIgnoreCase) ||
+                     path.StartsWithSegments("/images/posts", StringComparison.OrdinalIgnoreCase)))
                 {
                     ctx.Token = accessToken;
                 }
@@ -507,6 +511,11 @@ using(var scope = app.Services.CreateScope())
     {
         await DbInitializer.SeedDemoDatasetAsync(dbContext, userManager, roleManager);
     }
+
+    if (app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("SeedBulkUsers"))
+    {
+        await BulkDatasetSeeder.SeedBulkUsersDatasetAsync(dbContext, userManager, roleManager);
+    }
 }
 // Configure the HTTP request pipeline.
 app.UseApplicationSecurity();
@@ -535,6 +544,8 @@ void ApplyStaticMediaCorsHeaders(HttpContext httpContext)
         httpContext.Response.Headers["Access-Control-Allow-Origin"] = matchedOrigin;
     }
 }
+
+app.UseMiddleware<PrivateMediaAccessMiddleware>((object)allowedCorsOrigins);
 
 app.UseStaticFiles(new StaticFileOptions
 {

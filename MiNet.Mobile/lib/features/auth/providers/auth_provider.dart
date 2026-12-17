@@ -93,6 +93,16 @@ class AuthProvider extends ChangeNotifier {
         parsed.host.isEmpty) {
       return 'Enter a valid http:// or https:// URL.';
     }
+    if (kReleaseMode && parsed.scheme == 'http') {
+      final host = parsed.host.toLowerCase();
+      final isLoopback = host == 'localhost' ||
+          host == '127.0.0.1' ||
+          host == '::1' ||
+          host == '10.0.2.2';
+      if (!isLoopback) {
+        return 'Release builds require https:// for remote servers.';
+      }
+    }
     return null;
   }
 
@@ -168,12 +178,16 @@ class AuthProvider extends ChangeNotifier {
   Future<void> handleSessionExpired() async {
     final wasAuthenticated = _status == AuthStatus.authenticated;
     _apiClient.invalidateSession();
+    final cleanupEpoch = _apiClient.sessionEpoch;
     await _disconnectSignalRBestEffort();
+    if (_apiClient.sessionEpoch != cleanupEpoch) return;
     await _tokenStorage.clearTokens();
+    if (_apiClient.sessionEpoch != cleanupEpoch) return;
     if (wasAuthenticated) {
       _pendingPkce = null;
       _pendingPkceExpiresAt = null;
       await _tokenStorage.clearPendingPkce();
+      if (_apiClient.sessionEpoch != cleanupEpoch) return;
     }
     _currentUser = null;
     _isBusy = false;
@@ -497,6 +511,7 @@ class AuthProvider extends ChangeNotifier {
       final auth = await _repository.exchangeGitHubCode(
         code: code,
         codeVerifier: verifier,
+        state: state,
       );
       await _completeAuthSession(auth);
       return true;
@@ -522,8 +537,16 @@ class AuthProvider extends ChangeNotifier {
     final normalized = AppConfig.normalizeBaseUrl(
       url.trim().replaceFirst(RegExp(r'/+$'), ''),
     );
+    final changed = normalized != AppConfig.baseUrl;
     await _tokenStorage.saveBaseUrl(normalized);
     _apiClient.updateBaseUrl(normalized);
+    if (changed) {
+      _apiClient.invalidateSession();
+      _pendingPkce = null;
+      _pendingPkceExpiresAt = null;
+      await _tokenStorage.clearTokens();
+      await _tokenStorage.clearPendingPkce();
+    }
     _errorMessage = null;
     _safeNotify();
   }

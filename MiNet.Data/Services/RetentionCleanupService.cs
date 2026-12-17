@@ -69,23 +69,25 @@ public sealed class RetentionCleanupService : IRetentionCleanupService
                 .Where(s => storyIds.Contains(s.Id))
                 .ExecuteDeleteAsync(cancellationToken);
 
+            var referencedPaths = (await _db.Stories.AsNoTracking()
+                .Where(s => s.ImageUrl != null && imagePaths.Contains(s.ImageUrl))
+                .Select(s => s.ImageUrl!)
+                .Distinct()
+                .ToListAsync(cancellationToken))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
             foreach (var path in imagePaths)
             {
-                if (string.IsNullOrWhiteSpace(path))
+                if (string.IsNullOrWhiteSpace(path) || referencedPaths.Contains(path))
                     continue;
-                var stillReferenced = await _db.Stories.AsNoTracking()
-                    .AnyAsync(s => s.ImageUrl == path, cancellationToken);
-                if (!stillReferenced)
+                try
                 {
-                    try
-                    {
-                        await _files.DeleteUploadedImageAsync(path, ImageFileType.StoryImage);
-                        deletedStoryFiles++;
-                    }
-                    catch (ArgumentException)
-                    {
-                        // Skip non-GUID or external paths instead of aborting cleanup of remaining items.
-                    }
+                    await _files.DeleteUploadedImageAsync(path, ImageFileType.StoryImage);
+                    deletedStoryFiles++;
+                }
+                catch (ArgumentException)
+                {
+                    // Skip non-GUID or external paths instead of aborting cleanup of remaining items.
                 }
             }
         }

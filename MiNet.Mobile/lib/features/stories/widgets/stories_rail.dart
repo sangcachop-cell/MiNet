@@ -2,16 +2,18 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../../core/config/app_config.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/user_avatar.dart';
+import '../models/story_models.dart';
 import '../providers/stories_provider.dart';
 import '../screens/story_viewer_screen.dart';
 import 'create_story_sheet.dart';
 
 class StoriesRail extends StatefulWidget {
   final StoriesProvider provider;
+  final ValueChanged<StoryAuthor>? onAuthorTap;
 
-  const StoriesRail({super.key, required this.provider});
+  const StoriesRail({super.key, required this.provider, this.onAuthorTap});
 
   @override
   State<StoriesRail> createState() => _StoriesRailState();
@@ -126,22 +128,19 @@ class _StoriesRailState extends State<StoriesRail> {
                           builder: (_) => StoryViewerScreen(
                             storyId: story.id,
                             provider: widget.provider,
+                            onAuthorTap: widget.onAuthorTap,
                           ),
                         ),
                       ),
-                      child: ClipOval(
-                        child: Image.network(
-                          AppConfig.resolveMediaUrl(
-                            story.author.profilePictureUrl ?? story.imageUrl,
-                          )!,
-                          width: 52,
-                          height: 52,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => Icon(
-                            Icons.person_outline,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
+                      child: UserAvatar(
+                        name: story.author.name,
+                        imageUrl:
+                            UserAvatar.isDefaultAvatar(
+                              story.author.profilePictureUrl,
+                            )
+                            ? story.imageUrl
+                            : story.author.profilePictureUrl,
+                        radius: 26,
                       ),
                     ),
                   if (stories.isEmpty &&
@@ -222,6 +221,7 @@ class _StoryTile extends StatelessWidget {
                 height: 58,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
                   border: Border.all(
                     color: Theme.of(context).colorScheme.primary,
                     width: 2,

@@ -56,7 +56,7 @@
             content.value = drafts.has(id) ? drafts.get(id) : (post ? post.dataset.postContent || '' : '');
             showError('');
             setBusy(pending.has(id));
-            UIkit.modal(modal).show();
+            if (window.UIkit) UIkit.modal(modal).show();
         };
         content.addEventListener('input', function () { drafts.set(idInput.value, content.value); });
         modal.addEventListener('hidden', function (event) {
@@ -70,6 +70,11 @@
             var version = viewVersion;
             var request = {};
             var body = new FormData(form);
+            var sourcePost = document.getElementById('post-' + id);
+            if (sourcePost) {
+                if (sourcePost.dataset.showAllComments) body.set('showAllComments', sourcePost.dataset.showAllComments);
+                if (sourcePost.dataset.showDetails) body.set('showDetails', sourcePost.dataset.showDetails);
+            }
             drafts.set(id, content.value);
             pending.set(id, request);
             showError('');
@@ -90,9 +95,12 @@
                 if (!html || html.indexOf('id="post-' + id + '"') === -1) throw new Error('Could not save your post. Please try again.');
                 if (pending.get(id) !== request) return;
                 var container = document.getElementById('post-' + id);
-                if (container) container.outerHTML = html;
+                if (container) {
+                    container.outerHTML = html;
+                    if (window.UIkit) UIkit.update(document.getElementById('post-' + id) || document.body);
+                }
                 drafts.delete(id);
-                if (version === viewVersion && idInput.value === id) UIkit.modal(modal).hide();
+                if (version === viewVersion && idInput.value === id && window.UIkit) UIkit.modal(modal).hide();
             } catch (failure) {
                 if (version === viewVersion && idInput.value === id && pending.get(id) === request) {
                     showError(failure.message || 'Could not save your post. Please try again.');

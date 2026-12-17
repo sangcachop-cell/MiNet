@@ -48,6 +48,8 @@ namespace MiNet.Services
                         {
                             _logger.LogWarning(ex, "Chat push attempt {Attempt} failed for message {MessageId} and user {UserId}.",
                                 attempt + 1, item.MessageId, item.RecipientId);
+                            if (attempt == 0)
+                                await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
                         }
                     }
                 }

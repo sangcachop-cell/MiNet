@@ -214,6 +214,16 @@ namespace MiNet.Data.Services
                 if (!await _userManager.HasPasswordAsync(user!))
                     throw new ProfileServiceException(400, "This account uses external sign-in and does not have a password to change.");
 
+                var (passwordOk, isLockedOut) = await AccountSecurityService.VerifyPasswordWithLockoutAsync(
+                    _userManager, user!, request.CurrentPassword);
+                if (!passwordOk)
+                {
+                    await scope.CommitIfOwnedAsync();
+                    if (isLockedOut)
+                        throw new ProfileServiceException(423, "Your account has been temporarily locked due to multiple failed attempts.");
+                    throw new ProfileServiceException(400, "Current password is incorrect.");
+                }
+
                 var previousStamp = user!.SecurityStamp;
                 EnsureSucceeded(await _userManager.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword));
                 if (string.Equals(previousStamp, user.SecurityStamp, StringComparison.Ordinal))

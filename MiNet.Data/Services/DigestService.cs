@@ -46,6 +46,38 @@ namespace MiNet.Data.Services
 
         public async Task<int> SendWeeklyDigestsAsync(DateTime now, CancellationToken cancellationToken = default)
         {
+            var lockAcquired = false;
+            var sqlConnection = _context.Database.IsSqlServer() ? _context.Database.GetDbConnection() : null;
+            if (sqlConnection != null)
+            {
+                if (sqlConnection.State != System.Data.ConnectionState.Open)
+                    await sqlConnection.OpenAsync(cancellationToken);
+
+                await using var lockCmd = sqlConnection.CreateCommand();
+                lockCmd.CommandText = "DECLARE @r INT; EXEC @r = sp_getapplock @Resource = N'minet:weekly-digest', @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0; SELECT @r;";
+                var lockResult = Convert.ToInt32(await lockCmd.ExecuteScalarAsync(cancellationToken));
+                if (lockResult < 0)
+                    return 0; // Another worker/admin trigger is already running.
+                lockAcquired = true;
+            }
+
+            try
+            {
+                return await SendWeeklyDigestsCoreAsync(now, cancellationToken);
+            }
+            finally
+            {
+                if (lockAcquired && sqlConnection != null && sqlConnection.State == System.Data.ConnectionState.Open)
+                {
+                    await using var releaseCmd = sqlConnection.CreateCommand();
+                    releaseCmd.CommandText = "EXEC sp_releaseapplock @Resource = N'minet:weekly-digest', @LockOwner = 'Session';";
+                    await releaseCmd.ExecuteNonQueryAsync(CancellationToken.None);
+                }
+            }
+        }
+
+        private async Task<int> SendWeeklyDigestsCoreAsync(DateTime now, CancellationToken cancellationToken)
+        {
             var since = now.Subtract(MinimumGap);
 
             var recipients = await ParityQueries.PublicUsers(_context)

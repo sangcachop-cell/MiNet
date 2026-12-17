@@ -30,15 +30,21 @@ namespace MiNet.Data.Services
                 (!p.IsPrivate || p.UserId == viewerUserId) && activeUserIds.Contains(p.UserId));
         }
 
-        public static IQueryable<Post> WithPostDetails(IQueryable<Post> query) => query
-            .AsNoTracking()
-            .AsSplitQuery()
-            .Include(p => p.User)
-            .Include(p => p.Likes)
-            .Include(p => p.Favorites)
-            .Include(p => p.Comments).ThenInclude(c => c.User)
-            .Include(p => p.Reports)
-            .Include(p => p.RepoShare);
+        public static IQueryable<Post> WithPostDetails(IQueryable<Post> query)
+        {
+            var now = new DateTimeOffset(DateTime.Now);
+            return query
+                .AsNoTracking()
+                .AsSplitQuery()
+                .Include(p => p.User)
+                .Include(p => p.Likes)
+                .Include(p => p.Favorites)
+                .Include(p => p.Comments.Where(c => !c.User.IsDeleted &&
+                    (!c.User.LockoutEnabled || c.User.LockoutEnd == null || c.User.LockoutEnd <= now)))
+                    .ThenInclude(c => c.User)
+                .Include(p => p.Reports)
+                .Include(p => p.RepoShare);
+        }
 
         public static async Task LockAsync(AppDbContext context, string resource)
         {

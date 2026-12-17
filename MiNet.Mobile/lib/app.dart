@@ -293,6 +293,7 @@ class _MiNetAppState extends State<MiNetApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
+        Provider<TokenStorage>.value(value: _tokenStorage),
         Provider<SocialRepository>.value(value: _socialRepository),
         Provider<CallRepository>.value(value: _callRepository),
         Provider<PushNotificationService>.value(

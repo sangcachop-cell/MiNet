@@ -22,30 +22,42 @@
             <span class="minet-story-label">Add story</span>
         </button>
 
+        @{ var storyIndex = 0; }
         @foreach (var story in Model)
         {
             var authorName = story.User?.Name ?? "User";
             var storyAsset = MediaUrlHelper.Asset(story.ImageUrl);
             var previewSrc = string.IsNullOrEmpty(storyAsset) ? MediaUrlHelper.DefaultPostImageUrl : storyAsset;
+            var avatarSrc = MediaUrlHelper.Avatar(story.User?.ProfilePictureUrl);
+            var profileUrl = Url.Action("Details", "Users", new { userId = story.UserId }) ?? $"/Users/Details?userId={story.UserId}";
             <div class="minet-story-item">
-                <div uk-lightbox="" class="w-full h-full">
-                    <a href="@previewSrc" data-caption="@authorName" class="minet-story-tile">
-                        <img src="@previewSrc"
-                             alt="@authorName story"
-                             class="minet-story-bg"
-                             onerror="this.onerror=null;this.src='@MediaUrlHelper.DefaultPostImageUrl';" />
-                        <span class="minet-story-scrim"></span>
-                        <img src="@MediaUrlHelper.Avatar(story.User?.ProfilePictureUrl)"
-                             alt="@authorName"
-                             class="minet-story-avatar" />
-                        <span class="minet-story-author" title="@authorName">@authorName</span>
-                    </a>
-                </div>
+                <button type="button"
+                        class="minet-story-tile"
+                        data-story-trigger
+                        data-story-index="@storyIndex"
+                        data-story-user-id="@story.UserId"
+                        data-story-src="@previewSrc"
+                        data-story-fallback="@MediaUrlHelper.DefaultPostImageUrl"
+                        data-story-author="@authorName"
+                        data-story-avatar="@avatarSrc"
+                        data-story-profile="@profileUrl"
+                        data-story-time="@story.DateCreated.ToString("dd/MM/yyyy HH:mm")"
+                        aria-label="View story by @authorName">
+                    <img src="@previewSrc"
+                         alt="@authorName story"
+                         class="minet-story-bg"
+                         onerror="this.onerror=null;this.src='@MediaUrlHelper.DefaultPostImageUrl';" />
+                    <span class="minet-story-scrim"></span>
+                    <img src="@avatarSrc"
+                         alt="@authorName"
+                         class="minet-story-avatar" />
+                    <span class="minet-story-author" title="@authorName">@authorName</span>
+                </button>
                 @if (story.UserId == loggedInUserId)
                 {
                     <form asp-controller="Stories" asp-action="DeleteStory" method="post"
                           class="minet-story-delete-form"
-                          onsubmit="return confirm('Delete this story?');">
+                          data-confirm="Delete this story?">
                         <input type="hidden" name="storyId" value="@story.Id" />
                         <button type="submit"
                                 title="Delete story"
@@ -56,6 +68,31 @@
                     </form>
                 }
             </div>
+            storyIndex++;
         }
     </div>
 </section>
+
+<dialog id="minet-story-viewer" class="minet-story-viewer" aria-label="Story viewer">
+    <div class="minet-story-viewer-frame">
+        <div class="minet-story-viewer-progress" id="minet-story-progress" aria-hidden="true"></div>
+        <div class="minet-story-viewer-header">
+            <a id="minet-story-author-link" class="minet-story-viewer-author" href="#" title="View profile">
+                <img id="minet-story-author-avatar" class="minet-story-viewer-avatar" src="@MediaUrlHelper.Avatar(null)" alt="" />
+                <span class="minet-story-viewer-meta">
+                    <strong id="minet-story-author-name"></strong>
+                    <small id="minet-story-time"></small>
+                </span>
+            </a>
+            <div class="minet-story-viewer-controls">
+                <span id="minet-story-counter" class="minet-story-viewer-counter"></span>
+                <button type="button" id="minet-story-close" class="minet-story-viewer-icon-btn" aria-label="Close story viewer">&times;</button>
+            </div>
+        </div>
+        <div class="minet-story-viewer-stage" id="minet-story-stage">
+            <button type="button" id="minet-story-prev" class="minet-story-viewer-nav minet-story-viewer-prev" aria-label="Previous story" title="Previous story">&#8249;</button>
+            <img id="minet-story-image" class="minet-story-viewer-image" src="" alt="Story" />
+            <button type="button" id="minet-story-next" class="minet-story-viewer-nav minet-story-viewer-next" aria-label="Next story" title="Next story">&#8250;</button>
+        </div>
+    </div>
+</dialog>

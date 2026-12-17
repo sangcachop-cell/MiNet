@@ -128,28 +128,40 @@ namespace MiNet.Controllers
             if (!ModelState.IsValid)
                 return View(registerVM);
 
+            var trimmedFirst = registerVM.FirstName.Trim();
+            var trimmedLast = registerVM.LastName.Trim();
+            var trimmedEmail = registerVM.Email.Trim();
+
             var newUser = new User()
             {
-                Name = $"{registerVM.FirstName} {registerVM.LastName}",
-                Email = registerVM.Email,
-                UserName = registerVM.Email
+                Name = $"{trimmedFirst} {trimmedLast}".Trim(),
+                Email = trimmedEmail,
+                UserName = trimmedEmail
             };
 
-            var existingUser = await _userManager.FindByEmailAsync(registerVM.Email);
+            var existingUser = await _userManager.FindByEmailAsync(trimmedEmail);
             if (existingUser != null)
             {
                 ModelState.AddModelError("Email", "Email already exists");
                 return View(registerVM);
             }
 
-
             var result = await _userManager.CreateAsync(newUser, registerVM.Password);
 
             if (result.Succeeded)
             {
-                await _userManager.AddToRoleAsync(newUser, AppRoles.User);
+                var roleResult = await _userManager.AddToRoleAsync(newUser, AppRoles.User);
+                var claimResult = roleResult.Succeeded
+                    ? await _userManager.AddClaimAsync(newUser, new Claim(CustomClaim.FullName, newUser.Name))
+                    : IdentityResult.Failed();
 
-                await _userManager.AddClaimAsync(newUser, new Claim(CustomClaim.FullName, newUser.Name));
+                if (!roleResult.Succeeded || !claimResult.Succeeded)
+                {
+                    await _userManager.DeleteAsync(newUser);
+                    ModelState.AddModelError("", "Unable to complete account setup. Please try again.");
+                    return View(registerVM);
+                }
+
                 await _signInManager.SignInAsync(newUser, isPersistent: false);
                 return RedirectToAction("Index", "Home");
             }
@@ -165,23 +177,17 @@ namespace MiNet.Controllers
         [HttpPost]
         [Authorize]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> UpdatePassword(UpdatePasswordVM updatePasswordVM,
-            [FromServices] MiNet.Data.Services.IProfileService profileService)
+        public async Task<IActionResult> UpdatePassword(UpdatePasswordVM updatePasswordVM)
         {
             var loggedInUser = await _userManager.GetUserAsync(User);
-            if (loggedInUser == null)
+            var stampHash = GetCookieSecurityStampHash(loggedInUser);
+            if (loggedInUser == null || string.IsNullOrWhiteSpace(stampHash))
                 return RedirectToAction("Login");
-
-            var stampClaimType = _userManager.Options.ClaimsIdentity.SecurityStampClaimType;
-            var cookieStamp = User.FindFirstValue(stampClaimType);
-            if (string.IsNullOrWhiteSpace(cookieStamp))
-                return RedirectToAction("Login");
-            var stampHash = MiNet.Data.Helpers.SecurityStampFingerprint.Create(loggedInUser.Id, cookieStamp);
 
             TempData["ActiveTab"] = "Password";
             try
             {
-                await profileService.ChangePasswordAsync(loggedInUser.Id, stampHash, new MiNet.Data.Dtos.Api.ChangePasswordRequestDto
+                await _profileService.ChangePasswordAsync(loggedInUser.Id, stampHash, new MiNet.Data.Dtos.Api.ChangePasswordRequestDto
                 {
                     CurrentPassword = updatePasswordVM.CurrentPassword ?? string.Empty,
                     NewPassword = updatePasswordVM.NewPassword ?? string.Empty,
@@ -467,7 +473,14 @@ namespace MiNet.Controllers
                 return RedirectToAction(nameof(Login));
 
             var hasPassword = await _userManager.HasPasswordAsync(loggedInUser);
-            if (hasPassword && string.IsNullOrWhiteSpace(currentPassword))
+            if (!hasPassword)
+            {
+                TempData["ActiveTab"] = "Security";
+                TempData["SecurityError"] = "Please set an account password first before deleting your account.";
+                return RedirectToAction("Index", "Settings");
+            }
+
+            if (string.IsNullOrWhiteSpace(currentPassword))
             {
                 TempData["ActiveTab"] = "Security";
                 TempData["SecurityError"] = "Please enter your current password to confirm account deletion.";

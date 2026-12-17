@@ -149,23 +149,28 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   onPressed: submitting
                       ? null
                       : () async {
+                          final repo = this.context.read<SocialRepository>();
                           setDialogState(() {
                             submitting = true;
                             dialogError = null;
                           });
                           try {
-                            final msg = await this.context
-                                .read<SocialRepository>()
-                                .requestSetPassword();
-                            setDialogState(() => dialogInfo = msg);
+                            final msg = await repo.requestSetPassword();
+                            if (dialogContext.mounted) {
+                              setDialogState(() => dialogInfo = msg);
+                            }
                           } catch (e) {
-                            setDialogState(
-                              () => dialogError = e is ApiException
-                                  ? e.message
-                                  : 'Unable to send verification token.',
-                            );
+                            if (dialogContext.mounted) {
+                              setDialogState(
+                                () => dialogError = e is ApiException
+                                    ? e.message
+                                    : 'Unable to send verification token.',
+                              );
+                            }
                           } finally {
-                            setDialogState(() => submitting = false);
+                            if (dialogContext.mounted) {
+                              setDialogState(() => submitting = false);
+                            }
                           }
                         },
                   child: const Text('Send verification token'),
@@ -224,12 +229,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         );
                         return;
                       }
+                      final repo = this.context.read<SocialRepository>();
                       setDialogState(() {
                         submitting = true;
                         dialogError = null;
                       });
                       try {
-                        await this.context.read<SocialRepository>().setPassword(
+                        await repo.setPassword(
                           token: tokenController.text,
                           newPassword: passController.text,
                           confirmPassword: confirmController.text,
@@ -237,14 +243,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         if (dialogContext.mounted) {
                           Navigator.pop(dialogContext);
                         }
-                        _showSnack('Password set successfully.');
-                        await _loadLoginMethods();
+                        if (mounted) {
+                          _showSnack('Password set successfully.');
+                          await _loadLoginMethods();
+                        }
                       } catch (e) {
-                        setDialogState(
-                          () => dialogError = e is ApiException
-                              ? e.message
-                              : 'Unable to set password.',
-                        );
+                        if (dialogContext.mounted) {
+                          setDialogState(
+                            () => dialogError = e is ApiException
+                                ? e.message
+                                : 'Unable to set password.',
+                          );
+                        }
                       } finally {
                         if (dialogContext.mounted) {
                           setDialogState(() => submitting = false);
@@ -341,6 +351,24 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   Future<void> _confirmDeleteAccount() async {
     final hasPassword = _loginMethods?.hasPassword ?? true;
+    if (!hasPassword) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Set a password first'),
+          content: const Text(
+            'Your account currently uses external sign-in without a local password. Set an account password first to confirm permanent account deletion.',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
     final passwordController = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,

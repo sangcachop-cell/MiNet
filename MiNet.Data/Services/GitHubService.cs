@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Caching.Memory;
 using MiNet.Data.Dtos;
 
@@ -116,6 +117,9 @@ namespace MiNet.Data.Services
             }
         }
 
+        private static readonly Regex GitHubLoginPattern =
+            new(@"\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
         /// <summary>
         /// Fetches the user's 100 most recently updated public repos and derives their top 3 languages.
         /// Forks are ignored so other people's code does not skew the stack.
@@ -125,6 +129,8 @@ namespace MiNet.Data.Services
             login = (login ?? string.Empty).Trim().TrimStart('@');
             if (string.IsNullOrWhiteSpace(login))
                 return new GitHubUserLanguagesResult { Error = "Enter a GitHub username." };
+            if (!GitHubLoginPattern.IsMatch(login))
+                return new GitHubUserLanguagesResult { Error = "Enter a valid GitHub username of up to 39 characters." };
 
             var cacheKey = $"github-user-languages:{login.ToLowerInvariant()}";
 

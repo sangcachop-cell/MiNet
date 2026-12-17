@@ -24,7 +24,7 @@ namespace MiNet.Controllers.Api
         private static readonly Regex RepoNamePattern =
             new(@"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$", RegexOptions.Compiled);
 
-        private static readonly Regex LanguageFilterPattern =
+        internal static readonly Regex LanguageFilterPattern =
             new(@"^[A-Za-z0-9#+.\- ]{1,30}$", RegexOptions.Compiled);
 
         private readonly IGitHubService _gitHubService;
@@ -272,7 +272,7 @@ namespace MiNet.Controllers.Api
             };
         }
 
-        private static (DateTime From, DateTime To) NormalizeRange(DateTime? from, DateTime? to)
+        internal static (DateTime From, DateTime To) NormalizeRange(DateTime? from, DateTime? to)
         {
             var today = DateTime.Today;
             var rangeTo = (to ?? today).Date;

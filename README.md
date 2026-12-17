@@ -1,6 +1,6 @@
 # MiNet - Social Networking Platform
 
-MiNet is a modern social networking platform built with **ASP.NET Core MVC** and **.NET 9.0**. It features real-time notifications, post sharing, stories, and social connectivity.
+MiNet is a modern developer social networking platform built with **ASP.NET Core MVC + REST API (.NET 10 LTS)**, **SignalR**, **WebRTC**, and **Flutter (`MiNet.Mobile`)**. It features real-time notifications, chat, 1-on-1 calls, GitHub Explore, code-block posts, stories, and social connectivity.
 
 ## 🚀 Features
 
@@ -12,14 +12,15 @@ MiNet is a modern social networking platform built with **ASP.NET Core MVC** and
 
 ## 🛠️ Tech Stack
 
-- **Backend**: .NET 9.0 (C#)
-- **Database**: SQL Server (EF Core 9.0)
-- **Frontend**: HTML5, CSS3, JavaScript (SignalR Client)
-- **Auth**: ASP.NET Core Identity, OAuth 2.0 (Google, GitHub)
+- **Backend**: .NET 10 LTS (C#)
+- **Database**: SQL Server (EF Core 10)
+- **Web Frontend**: Razor Views, Tailwind CSS, JavaScript (SignalR + WebRTC)
+- **Mobile Client**: Flutter (`MiNet.Mobile`)
+- **Auth**: ASP.NET Core Identity, JWT Bearer + Refresh Token Rotation, OAuth 2.0 (Google, GitHub)
 
 ## ⚡ Quick Start (Out-of-the-box)
 
-If you have **Visual Studio** or the **.NET 9.0 SDK** installed with **SQL Server LocalDB**, you can run MiNet immediately:
+If you have **Visual Studio** or the **.NET 10 SDK** installed with **SQL Server LocalDB**, you can run MiNet immediately:
 
 1. **Clone the repository**:
    ```bash
@@ -36,7 +37,7 @@ If you have **Visual Studio** or the **.NET 9.0 SDK** installed with **SQL Serve
 
 ### Prerequisites
 
-- [.NET 9.0 SDK](https://dotnet.microsoft.com/download/dotnet/9.0)
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 - [SQL Server](https://www.microsoft.com/sql-server/) (LocalDB or Express)
 - [Visual Studio 2022](https://visualstudio.microsoft.com/vs/) (or VS Code / JetBrains Rider)
 
@@ -49,15 +50,15 @@ If you have **Visual Studio** or the **.NET 9.0 SDK** installed with **SQL Serve
    ```
 
 2. **Configure the Database**:
-   Update the `DefaultConnection` in `MiNet/appsettings.json` with your connection string.
+   Use `MiNet/appsettings.Development.json` (gitignored) or `dotnet user-secrets` to override `ConnectionStrings:DefaultConnection` if needed (do not overwrite tracked `appsettings.json`):
    ```json
    "ConnectionStrings": {
      "DefaultConnection": "Server=(localdb)\\mssqllocaldb;Database=MiNet;Trusted_Connection=True;MultipleActiveResultSets=true"
    }
    ```
 
-3. **Configure OAuth (Optional)**:
-   Provide your **Google** and **GitHub** Client ID/Secret in `appsettings.json` to enable third-party logins.
+3. **Configure Secrets & OAuth (Optional)**:
+   Store `Jwt:Key` and optional **Google** / **GitHub** `ClientId` & `ClientSecret` via `dotnet user-secrets` (never commit real secrets to `appsettings.json`).
 
 4. **Run the Application**:
    The database will be automatically created and seeded on the first run.

@@ -16,6 +16,19 @@ class UserAvatar extends StatelessWidget {
     this.isDeleted = false,
   });
 
+  /// Detects the server's transparent default silhouette avatar so clients can
+  /// render a crisp theme-aware initial instead of overlapping dark line art.
+  static bool isDefaultAvatar(String? rawPath) {
+    if (rawPath == null) return true;
+    final trimmed = rawPath.trim();
+    if (trimmed.isEmpty) return true;
+    final lower = trimmed.toLowerCase();
+    final path = Uri.tryParse(lower)?.path ?? lower;
+    final clean = path.replaceFirst(RegExp(r'^[~/]+'), '');
+    return clean == 'images/avatar/user.png' ||
+        clean.endsWith('/images/avatar/user.png');
+  }
+
   String get _initial {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return '?';
@@ -24,22 +37,36 @@ class UserAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final resolved = isDeleted ? null : AppConfig.resolveMediaUrl(imageUrl);
+    final resolved = isDeleted || isDefaultAvatar(imageUrl)
+        ? null
+        : AppConfig.resolveMediaUrl(imageUrl);
     final theme = Theme.of(context);
+    final diameter = radius * 2;
+    final initialWidget = Text(
+      _initial,
+      style: TextStyle(
+        fontSize: radius * 0.78,
+        fontWeight: FontWeight.w600,
+      ),
+    );
 
     return CircleAvatar(
       radius: radius,
       backgroundColor: theme.colorScheme.surfaceContainerHighest,
       foregroundColor: theme.colorScheme.onSurfaceVariant,
-      foregroundImage: resolved != null ? NetworkImage(resolved) : null,
-      onForegroundImageError: resolved != null ? (_, _) {} : null,
-      child: Text(
-        _initial,
-        style: TextStyle(
-          fontSize: radius * 0.78,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
+      child: resolved == null
+          ? initialWidget
+          : ClipOval(
+              child: Image.network(
+                resolved,
+                width: diameter,
+                height: diameter,
+                fit: BoxFit.cover,
+                frameBuilder: (_, child, frame, _) =>
+                    frame != null ? child : Center(child: initialWidget),
+                errorBuilder: (_, _, _) => Center(child: initialWidget),
+              ),
+            ),
     );
   }
 }

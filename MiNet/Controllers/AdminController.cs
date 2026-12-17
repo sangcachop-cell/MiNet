@@ -64,6 +64,13 @@ namespace MiNet.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> ApproveReport(int postId)
         {
+            var post = await _adminService.GetPostByIdAsync(postId);
+            if (post == null)
+            {
+                LogAdminAction("ApproveReport", "Post", postId, "NotFound");
+                return NotFound();
+            }
+
             await _adminService.ApproveReportAsync(postId);
             LogAdminAction("ApproveReport", "Post", postId, "Succeeded");
             TempData["SuccessMessage"] = "✓ Post deleted successfully.";
@@ -74,6 +81,13 @@ namespace MiNet.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> RejectReport(int postId)
         {
+            var post = await _adminService.GetPostByIdAsync(postId);
+            if (post == null)
+            {
+                LogAdminAction("RejectReport", "Post", postId, "NotFound");
+                return NotFound();
+            }
+
             await _adminService.RejectReportAsync(postId);
             LogAdminAction("RejectReport", "Post", postId, "Succeeded");
             TempData["SuccessMessage"] = "✓ Report dismissed.";
@@ -123,6 +137,13 @@ namespace MiNet.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> UnlockUser(int userId, string? returnUrl = null)
         {
+            var targetUser = await _adminService.GetUserByIdAsync(userId);
+            if (targetUser == null)
+            {
+                LogAdminAction("UnlockUser", "User", userId, "NotFound");
+                return NotFound();
+            }
+
             await _adminService.UnlockUserAsync(userId);
             LogAdminAction("UnlockUser", "User", userId, "Succeeded");
             return RedirectAfterUserMutation(returnUrl, userId);

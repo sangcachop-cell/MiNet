@@ -10,7 +10,7 @@ namespace MiNet.Data.Services
         private readonly AppDbContext _context;
         private readonly IHashtagsService _hashtagsService;
 
-        public PostsService(AppDbContext context, INotificationsService notificationService, IHashtagsService hashtagsService)
+        public PostsService(AppDbContext context, IHashtagsService hashtagsService)
         {
             _context = context;
             _hashtagsService = hashtagsService;
@@ -44,10 +44,13 @@ namespace MiNet.Data.Services
 
         public async Task<Post> GetPostByIdAsync(int postId)
         {
+            var now = new DateTimeOffset(DateTime.Now);
             var activeUsers = ParityQueries.ActiveUsers(_context).Select(u => u.Id);
             var post = await _context.Posts.AsNoTracking().AsSplitQuery()
                 .Include(p => p.User).Include(p => p.Likes).Include(p => p.Favorites)
-                .Include(p => p.Comments).ThenInclude(c => c.User)
+                .Include(p => p.Comments.Where(c => !c.User.IsDeleted &&
+                    (!c.User.LockoutEnabled || c.User.LockoutEnd == null || c.User.LockoutEnd <= now)))
+                    .ThenInclude(c => c.User)
                 .Include(p => p.Reports).Include(p => p.RepoShare)
                 .FirstOrDefaultAsync(p => p.Id == postId && activeUsers.Contains(p.UserId));
             return post!;
@@ -125,7 +128,8 @@ namespace MiNet.Data.Services
             post.Content = newContent;
             post.Language = PostLanguage.DetectFromContent(newContent) ?? PostLanguage.Normalize(post.RepoShare?.Language);
             post.DateUpdate = DateTime.Now;
-            await _hashtagsService.ProcessHashtagsForUpdatedPostAsync(oldContent, newContent);
+            if (!post.IsPrivate)
+                await _hashtagsService.ProcessHashtagsForUpdatedPostAsync(oldContent, newContent);
             await _context.SaveChangesAsync();
             await tx.CommitAsync();
             return await GetPostByIdAsync(postId);
@@ -263,7 +267,15 @@ namespace MiNet.Data.Services
             var post = await _context.Posts.FirstOrDefaultAsync(p => p.Id == postId && p.UserId == userId && !p.IsDeleted);
             if (post != null)
             {
-                post.IsPrivate = !post.IsPrivate;
+                var becomingPrivate = !post.IsPrivate;
+                post.IsPrivate = becomingPrivate;
+                if (!string.IsNullOrWhiteSpace(post.Content))
+                {
+                    if (becomingPrivate)
+                        await _hashtagsService.ProcessHashtagsForRemovedPostAsync(post.Content);
+                    else
+                        await _hashtagsService.ProcessHashtagsForNewPostAsync(post.Content);
+                }
                 await _context.SaveChangesAsync();
             }
         }

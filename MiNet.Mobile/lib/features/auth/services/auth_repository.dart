@@ -116,6 +116,7 @@ class AuthRepository {
   Future<AuthResponse> exchangeGitHubCode({
     required String code,
     required String codeVerifier,
+    required String state,
   }) async {
     final data = await _apiClient.post<Map<String, dynamic>>(
       '/api/auth/github/exchange',
@@ -123,6 +124,7 @@ class AuthRepository {
         'code': code,
         'redirectUri': AppConfig.oauthRedirectUri,
         'codeVerifier': codeVerifier,
+        'state': state,
       },
     );
     return AuthResponse.fromJson(data);

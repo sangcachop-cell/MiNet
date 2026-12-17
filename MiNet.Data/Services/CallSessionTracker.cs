@@ -37,8 +37,8 @@ namespace MiNet.Data.Services
                 var key = (callId, userId);
                 if (_calls.TryGetValue(key, out var current) && current.ConnectionId != null && current.ConnectionId != connectionId)
                 {
-                    var expired = current.LastMediaHeartbeat.HasValue &&
-                        current.LastMediaHeartbeat.Value.AddSeconds(Math.Clamp(mediaLeaseSeconds, 10, 60)) <= DateTime.Now;
+                    var leaseAt = current.LastMediaHeartbeat ?? current.MediaLeaseStartedAt;
+                    var expired = leaseAt.AddSeconds(Math.Clamp(mediaLeaseSeconds, 10, 60)) <= DateTime.Now;
                     if (!allowExpiredTransfer || !current.DisconnectedAt.HasValue && !expired)
                         throw new CallOperationException(409, "This call is active on another connection.");
                     current = current with { ConnectionId = null, DisconnectedAt = current.DisconnectedAt ?? DateTime.Now };

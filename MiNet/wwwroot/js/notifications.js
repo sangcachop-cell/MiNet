@@ -107,6 +107,9 @@
             showError('live', '');
             return Promise.all([loadCount(), listRequested ? loadList() : Promise.resolve()]);
         }
+        loadCount();
+        window.addEventListener('online', refresh);
+        if (!window.signalR) return;
         const connection = new signalR.HubConnectionBuilder().withUrl('/notificationHub').withAutomaticReconnect().build();
         connection.on('ReceiveNotification', count => {
             if (!applyCount(count)) return;
@@ -118,8 +121,6 @@
         connection.onreconnected(refresh);
         // Fetch after start as well: an event may be missed between the initial GET and subscription.
         connection.start().then(refresh).catch(() => showError('live', 'Live notifications are disconnected. Please refresh to reconnect.'));
-        loadCount();
-        window.addEventListener('online', refresh);
     }
     document.addEventListener('DOMContentLoaded', initialize);
 })();

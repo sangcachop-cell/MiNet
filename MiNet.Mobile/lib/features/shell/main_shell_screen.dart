@@ -349,7 +349,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    final social = context.watch<SocialProvider>();
     final user = auth.currentUser;
 
     if (user == null) {
@@ -358,24 +357,18 @@ class _MainShellScreenState extends State<MainShellScreen> {
       );
     }
 
-    final suggestedChatMembers = user.isAdmin
-        ? const <ConversationMember>[]
-        : social.friends
-              .map(
-                (friend) => ConversationMember(
-                  userId: friend.user.id,
-                  name: friend.user.name,
-                  profilePictureUrl: friend.user.profilePictureUrl,
-                ),
-              )
-              .toList(growable: false);
+    const suggestedChatMembers = <ConversationMember>[];
 
     final profileLanguages = user.languages
         .map((lang) => MapEntry<String, int>(lang.language, lang.repoCount))
         .toList(growable: false);
 
-    final unreadCount = user.isAdmin ? 0 : social.unreadCount;
-    final chatUnreadCount = context.watch<ChatProvider>().totalUnreadCount;
+    final unreadCount = user.isAdmin
+        ? 0
+        : context.select<SocialProvider, int>((s) => s.unreadCount);
+    final chatUnreadCount = context.select<ChatProvider, int>(
+      (c) => c.totalUnreadCount,
+    );
 
     return Scaffold(
       body: Column(
@@ -435,6 +428,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
         selectedIndex: _selectedIndex,
         onDestinationSelected: (index) {
           setState(() => _selectedIndex = index);
+          final social = context.read<SocialProvider>();
           if (index == 3 && !user.isAdmin) {
             unawaited(social.loadNotifications(silent: true));
             if (!social.isLoadingFriends) {

@@ -587,5 +587,64 @@ void main() {
         expect(provider.items, isEmpty);
       },
     );
+
+    testWidgets(
+      'viewer navigates next/previous across stories, scopes progress to author, and opens profile on tap',
+      (tester) async {
+        final repo = _Repository()
+          ..read = () async => [
+            _story(1, author: 1, owner: true),
+            _story(2, author: 1, owner: true),
+            _story(3, author: 2, owner: false),
+          ];
+        final provider = _provider(repo);
+        addTearDown(provider.dispose);
+        await provider.load();
+        final tappedAuthors = <int>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            home: StoryViewerScreen(
+              storyId: 1,
+              provider: provider,
+              onAuthorTap: (author) => tappedAuthors.add(author.id),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Author 1 has 2 stories -> progress bar & 1 / 2 counter are shown.
+        expect(find.text('Author 1'), findsOneWidget);
+        expect(find.text('1 / 2'), findsOneWidget);
+        expect(find.byKey(const ValueKey('story-author-progress')), findsOneWidget);
+        expect(find.byTooltip('Delete story'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('story-author-profile-link')));
+        await tester.pump();
+        expect(tappedAuthors, [1]);
+
+        await tester.tap(find.byTooltip('Next story'));
+        await tester.pumpAndSettle();
+        expect(find.text('Author 1'), findsOneWidget);
+        expect(find.text('2 / 2'), findsOneWidget);
+
+        // Author 2 has only 1 story -> progress bar & counter are hidden.
+        await tester.tap(find.byTooltip('Next story'));
+        await tester.pumpAndSettle();
+        expect(find.text('Author 2'), findsOneWidget);
+        expect(find.byKey(const ValueKey('story-author-progress')), findsNothing);
+        expect(find.text('1 / 1'), findsNothing);
+        expect(find.byTooltip('Delete story'), findsNothing);
+
+        await tester.tap(find.byKey(const ValueKey('story-author-profile-link')));
+        await tester.pump();
+        expect(tappedAuthors, [1, 2]);
+
+        await tester.tap(find.byTooltip('Previous story'));
+        await tester.pumpAndSettle();
+        expect(find.text('Author 1'), findsOneWidget);
+        expect(find.text('2 / 2'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   });
 }

@@ -1,32 +1,24 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using MiNet.Controllers.Api;
 using MiNet.Controllers.Base;
 using MiNet.Data.Dtos;
 using MiNet.Data.Helpers.Constants;
 using MiNet.Data.Services;
 using MiNet.ViewModels.Explore;
-using System.Text.RegularExpressions;
 
 namespace MiNet.Controllers
 {
     [Authorize(Roles = AppRoles.User)]
     public class ExploreController : BaseController
     {
-        private const int DefaultRangeInDays = 7;
-        private const int MaxRangeInDays = 366;
-
         // Cards shown on the page
         private const int DisplayCount = 25;
 
         // Candidates pulled from GitHub before ranking. The Search API caps per_page at 100,
         // so "rising" is ranked within the 100 most-starred repos of the selected window.
         private const int CandidatePoolSize = 100;
-
-        // GitHub opened in Oct 2007; block earlier dates so the query is meaningful
-        private static readonly DateTime EarliestDate = new DateTime(2007, 10, 1);
-
-        private static readonly Regex RepoNamePattern =
-            new Regex(@"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$", RegexOptions.Compiled);
 
         private readonly IGitHubService _gitHubService;
         private readonly IPostsService _postsService;
@@ -46,8 +38,11 @@ namespace MiNet.Controllers
 
         public async Task<IActionResult> Index(DateTime? from, DateTime? to, string? language, string? sort)
         {
-            var (rangeFrom, rangeTo) = NormalizeRange(from, to);
-            var selectedLanguage = string.IsNullOrWhiteSpace(language) ? null : language.Trim();
+            var (rangeFrom, rangeTo) = ExploreApiController.NormalizeRange(from, to);
+            var trimmedLang = string.IsNullOrWhiteSpace(language) ? null : language.Trim();
+            var selectedLanguage = trimmedLang != null && ExploreApiController.LanguageFilterPattern.IsMatch(trimmedLang)
+                ? trimmedLang
+                : null;
             var selectedSort = ExploreSorts.IsValid(sort) ? sort! : ExploreSorts.MostStars;
 
             var result = await _gitHubService.SearchTopReposAsync(rangeFrom, rangeTo, selectedLanguage, CandidatePoolSize);
@@ -112,10 +107,16 @@ namespace MiNet.Controllers
             var userId = GetUserId();
             if (userId == null) return RedirectToLogin();
 
-            if (!TryBuildRepo(shareRepoVM.RepoFullName, shareRepoVM.RepoHtmlUrl, shareRepoVM.OwnerAvatarUrl,
+            if (!ExploreApiController.TryBuildRepo(shareRepoVM.RepoFullName, shareRepoVM.RepoHtmlUrl, shareRepoVM.OwnerAvatarUrl,
                     shareRepoVM.Description, shareRepoVM.Language, shareRepoVM.Stars, shareRepoVM.Forks, out var repo))
             {
                 TempData["ExploreError"] = "That repository data is not valid.";
+                return RedirectToAction("Index");
+            }
+
+            if (shareRepoVM.Comment?.Trim().Length > 2000)
+            {
+                TempData["ExploreError"] = "Comment cannot exceed 2,000 characters.";
                 return RedirectToAction("Index");
             }
 
@@ -138,14 +139,22 @@ namespace MiNet.Controllers
             var userId = GetUserId();
             if (userId == null) return RedirectToLogin();
 
-            if (!TryBuildRepo(bookmarkRepoVM.RepoFullName, bookmarkRepoVM.RepoHtmlUrl, bookmarkRepoVM.OwnerAvatarUrl,
+            if (!ExploreApiController.TryBuildRepo(bookmarkRepoVM.RepoFullName, bookmarkRepoVM.RepoHtmlUrl, bookmarkRepoVM.OwnerAvatarUrl,
                     bookmarkRepoVM.Description, bookmarkRepoVM.Language, bookmarkRepoVM.Stars, 0, out var repo))
             {
                 TempData["ExploreError"] = "That repository data is not valid.";
                 return RedirectToAction("Index");
             }
 
-            var isSaved = await _repoBookmarksService.ToggleAsync(userId.Value, repo);
+            bool isSaved;
+            try
+            {
+                isSaved = await _repoBookmarksService.ToggleAsync(userId.Value, repo);
+            }
+            catch (DbUpdateException)
+            {
+                isSaved = await _repoBookmarksService.IsBookmarkedAsync(userId.Value, repo.FullName);
+            }
             TempData["ExploreOk"] = isSaved ? $"Saved {repo.FullName}." : $"Removed {repo.FullName} from saved.";
 
             return RedirectToLocal(bookmarkRepoVM.ReturnUrl) ?? RedirectToAction("Index");
@@ -181,60 +190,9 @@ namespace MiNet.Controllers
         private IActionResult? RedirectToLocal(string? returnUrl)
         {
             if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
-                return Redirect(returnUrl);
+                return LocalRedirect(returnUrl);
 
             return null;
-        }
-
-        /// <summary>
-        /// Validates the repo values posted by an Explore card and maps them to a DTO.
-        /// Only https://github.com/... links with an owner/name pair are accepted.
-        /// </summary>
-        private static bool TryBuildRepo(string? fullName, string? htmlUrl, string? avatarUrl, string? description,
-            string? language, int stars, int forks, out GitHubRepoDto repo)
-        {
-            repo = new GitHubRepoDto();
-
-            if (string.IsNullOrWhiteSpace(fullName) || !RepoNamePattern.IsMatch(fullName.Trim()))
-                return false;
-
-            if (string.IsNullOrWhiteSpace(htmlUrl) || !Uri.TryCreate(htmlUrl, UriKind.Absolute, out var uri))
-                return false;
-
-            if (uri.Scheme != Uri.UriSchemeHttps || !uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
-                return false;
-
-            repo = new GitHubRepoDto
-            {
-                FullName = fullName.Trim(),
-                HtmlUrl = uri.ToString(),
-                OwnerAvatarUrl = avatarUrl,
-                Description = description,
-                Language = language,
-                Stars = Math.Max(0, stars),
-                Forks = Math.Max(0, forks)
-            };
-
-            return true;
-        }
-
-        /// <summary>
-        /// Normalizes the range picked by the user: defaults to the last 7 days,
-        /// never in the future, never before 2007-10-01, at most 366 days, swaps from/to when reversed.
-        /// </summary>
-        private static (DateTime From, DateTime To) NormalizeRange(DateTime? from, DateTime? to)
-        {
-            var today = DateTime.Today;
-            var rangeTo = (to ?? today).Date;
-            var rangeFrom = (from ?? rangeTo.AddDays(-(DefaultRangeInDays - 1))).Date;
-
-            if (rangeTo > today) rangeTo = today;
-            if (rangeTo < EarliestDate) rangeTo = EarliestDate;
-            if (rangeFrom > rangeTo) (rangeFrom, rangeTo) = (rangeTo, rangeFrom);
-            if (rangeFrom < EarliestDate) rangeFrom = EarliestDate;
-            if ((rangeTo - rangeFrom).TotalDays >= MaxRangeInDays) rangeFrom = rangeTo.AddDays(-(MaxRangeInDays - 1));
-
-            return (rangeFrom, rangeTo);
         }
     }
 }

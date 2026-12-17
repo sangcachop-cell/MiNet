@@ -36,7 +36,7 @@ namespace MiNet.Controllers.Api
                 return ApiProblem(
                     StatusCodes.Status400BadRequest,
                     "Invalid Image Type",
-                    "Image type must be one of: post, story, profile, cover.");
+                    "Image type must be one of: post, story, profile.");
             }
 
             if (file == null || file.Length == 0)
@@ -110,9 +110,6 @@ namespace MiNet.Controllers.Api
                     return true;
                 case "profile":
                     imageType = ImageFileType.ProfilePicture;
-                    return true;
-                case "cover":
-                    imageType = ImageFileType.CoverImage;
                     return true;
                 default:
                     imageType = default;

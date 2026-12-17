@@ -155,6 +155,10 @@ form > button.icon-link, button.icon-link, button.delete-post-btn{
     word-break: break-all;
 }
 
+.max-w-xs {
+    max-width: 18rem;
+}
+
 .bg-red-soft {
     background-color: rgb(254 226 226);
 }
@@ -185,17 +189,22 @@ form > button.icon-link, button.icon-link, button.delete-post-btn{
     transition-duration: 150ms;
 }
 
+.pointer-events-none {
+    pointer-events: none;
+}
 
 /* Shared non-chat pages and controls. */
 .web-content { width:100%; max-width:760px; margin:0 auto; padding:16px 0 32px; min-width:0; }
 .web-panel { padding:20px; margin-bottom:16px; background:#fff; color:#111827; border:1px solid #e2e8f0; border-radius:12px; overflow-wrap:anywhere; }
-.web-filters, .web-actions, .web-profile-header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin:16px 0; }
+.web-filters { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; margin:16px 0; }
+.web-actions, .web-profile-header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin:16px 0; }
+.web-profile-header > img { width:96px; height:96px; object-fit:cover; border-radius:50%; flex-shrink:0; }
 .web-filters label { display:flex; flex:1; flex-direction:column; gap:6px; min-width:140px; color:#334155; }
 .web-filters input, .web-filters select { width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; color:#111827; }
 .web-muted { color:#64748b; display:block; margin:6px 0; }
 .web-bio { display:block; white-space:pre-wrap; overflow-wrap:anywhere; margin:8px 0; }
-.web-person { display:flex; gap:12px; padding:16px 0; border-bottom:1px solid #e2e8f0; color:#111827; }
-.web-person img { object-fit:cover; border-radius:50%; flex-shrink:0; }
+.web-person { display:flex; align-items:center; gap:12px; padding:16px 0; border-bottom:1px solid #e2e8f0; color:#111827; }
+.web-person img { width:44px; height:44px; object-fit:cover; border-radius:50%; flex-shrink:0; }
 .web-pagination { display:flex; flex-wrap:wrap; gap:16px; align-items:center; justify-content:center; padding:20px 8px; color:#475569; }
 .web-pagination a { padding:8px 12px; color:#1d4ed8; border:1px solid #cbd5e1; border-radius:8px; background:#fff; }
 .web-chips { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0; }
@@ -422,6 +431,194 @@ body {
     background-color: #dc2626;
 }
 
+/* Interactive Story Viewer dialog (Prev/Next, swipe, author avatar profile link) */
+dialog.minet-story-viewer {
+    margin: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    max-width: min(94vw, 520px);
+    width: min(94vw, 520px);
+    max-height: 92dvh;
+    overflow: visible;
+}
+dialog.minet-story-viewer::backdrop {
+    background: rgba(2, 6, 23, 0.86);
+    backdrop-filter: blur(4px);
+}
+.minet-story-viewer-frame {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    background: #0b1120;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    color: #ffffff;
+}
+.minet-story-viewer [hidden] {
+    display: none !important;
+}
+.minet-story-viewer-progress {
+    position: absolute;
+    top: 10px;
+    left: 12px;
+    right: 12px;
+    z-index: 4;
+    display: flex;
+    gap: 4px;
+    pointer-events: none;
+}
+.minet-story-progress-seg {
+    flex: 1 1 0;
+    height: 3px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.28);
+}
+.minet-story-progress-seg.is-passed,
+.minet-story-progress-seg.is-active {
+    background: #ffffff;
+}
+.minet-story-viewer-header {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 22px 14px 18px;
+    background: linear-gradient(180deg, rgba(2, 6, 23, 0.82) 0%, rgba(2, 6, 23, 0.42) 65%, rgba(2, 6, 23, 0) 100%);
+}
+.minet-story-viewer-author {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 4px 10px 4px 4px;
+    border-radius: 9999px;
+    background: rgba(15, 23, 42, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #ffffff !important;
+    text-decoration: none !important;
+    transition: background-color 140ms ease, border-color 140ms ease;
+}
+.minet-story-viewer-author:hover {
+    background: rgba(30, 41, 59, 0.85);
+    border-color: rgba(255, 255, 255, 0.35);
+}
+.minet-story-viewer-avatar {
+    width: 34px !important;
+    height: 34px !important;
+    border-radius: 9999px;
+    object-fit: cover;
+    flex-shrink: 0;
+    border: 2px solid #ffffff;
+    background: #ffffff;
+}
+.minet-story-viewer-meta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.2;
+}
+.minet-story-viewer-meta strong {
+    font-size: 13px;
+    font-weight: 600;
+    color: #ffffff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 220px;
+}
+.minet-story-viewer-meta small {
+    font-size: 11px;
+    color: #cbd5e1;
+}
+.minet-story-viewer-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+.minet-story-viewer-counter {
+    font-size: 12px;
+    font-weight: 600;
+    color: #e2e8f0;
+    background: rgba(15, 23, 42, 0.55);
+    padding: 3px 8px;
+    border-radius: 9999px;
+}
+.minet-story-viewer-icon-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 9999px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: rgba(15, 23, 42, 0.65);
+    color: #ffffff;
+    font-size: 22px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+.minet-story-viewer-icon-btn:hover {
+    background: rgba(30, 41, 59, 0.92);
+}
+.minet-story-viewer-stage {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: min(72dvh, 580px);
+    max-height: min(82dvh, 680px);
+    background: #020617;
+    touch-action: pan-y;
+    user-select: none;
+}
+.minet-story-viewer-image {
+    display: block;
+    width: 100%;
+    max-height: min(82dvh, 680px);
+    object-fit: contain;
+}
+.minet-story-viewer-nav {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 3;
+    width: 40px;
+    height: 40px;
+    border-radius: 9999px;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    background: rgba(15, 23, 42, 0.68);
+    color: #ffffff;
+    font-size: 26px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background-color 140ms ease, opacity 140ms ease;
+}
+.minet-story-viewer-nav:hover:not(:disabled) {
+    background: rgba(37, 99, 235, 0.85);
+}
+.minet-story-viewer-nav:disabled {
+    opacity: 0.25;
+    cursor: default;
+}
+.minet-story-viewer-prev {
+    left: 10px;
+}
+.minet-story-viewer-next {
+    right: 10px;
+}
+
 /* Dark mode theme (html.dark) */
 html.dark {
     color-scheme: dark;
@@ -437,7 +634,9 @@ html.dark .minet-card,
 html.dark .bg-white,
 html.dark .box,
 html.dark .web-panel,
-html.dark .admin-card {
+html.dark .admin-card,
+html.dark .uk-dropdown,
+html.dark .post-options-dropdown {
     background-color: #1e293b !important;
     color: #e2e8f0 !important;
     border-color: #334155 !important;
@@ -468,12 +667,97 @@ html.dark .minet-story-label {
     color: #cbd5e1;
 }
 html.dark .bg-gray-50,
+html.dark .bg-gray-100,
+html.dark .bg-gray-200,
 html.dark .bg-slate-50,
 html.dark .bg-slate-100,
 html.dark .bg-secondery,
 html.dark .bg-secondary {
     background-color: #0f172a !important;
     color: #e2e8f0 !important;
+}
+html.dark .hover\:bg-slate-50:hover,
+html.dark .hover\:bg-slate-100:hover,
+html.dark .hover\:\!bg-slate-100:hover,
+html.dark .hover\:bg-gray-100:hover,
+html.dark .hover\:bg-secondery:hover,
+html.dark .hover\:bg-slate-200\/80:hover {
+    background-color: #334155 !important;
+    color: #f8fafc !important;
+}
+html.dark .hover\:\!bg-red-50:hover,
+html.dark .hover\:bg-red-50:hover {
+    background-color: rgba(220, 38, 38, 0.16) !important;
+}
+html.dark .minet-call-audio-card,
+html.dark .minet-call-actions button:not(#minet-call-end):not(#minet-call-decline) {
+    background-color: #0f172a !important;
+    border-color: #334155 !important;
+    color: #f1f5f9 !important;
+}
+html.dark .minet-call-audio-card span {
+    color: #94a3b8 !important;
+}
+html.dark .bg-green-100,
+html.dark .bg-green-50 {
+    background-color: rgba(22, 163, 74, 0.2) !important;
+    color: #86efac !important;
+    border-color: rgba(34, 197, 94, 0.35) !important;
+}
+html.dark .bg-blue-100,
+html.dark .bg-blue-50 {
+    background-color: rgba(37, 99, 235, 0.22) !important;
+    color: #93c5fd !important;
+    border-color: rgba(59, 130, 246, 0.35) !important;
+}
+html.dark .bg-red-100,
+html.dark .bg-red-50,
+html.dark .bg-red-50\/40 {
+    background-color: rgba(220, 38, 38, 0.18) !important;
+    color: #fca5a5 !important;
+    border-color: rgba(248, 113, 113, 0.35) !important;
+}
+html.dark .bg-yellow-100,
+html.dark .bg-yellow-50,
+html.dark .bg-orange-100 {
+    background-color: rgba(217, 119, 6, 0.22) !important;
+    color: #fcd34d !important;
+    border-color: rgba(245, 158, 11, 0.35) !important;
+}
+html.dark .text-green-800,
+html.dark .text-green-700,
+html.dark .text-green-600 {
+    color: #86efac !important;
+}
+html.dark .text-blue-800,
+html.dark .text-blue-700 {
+    color: #93c5fd !important;
+}
+html.dark .text-red-800,
+html.dark .text-red-700,
+html.dark .text-red-600 {
+    color: #fca5a5 !important;
+}
+html.dark .text-yellow-800,
+html.dark .text-yellow-700,
+html.dark .text-yellow-600,
+html.dark .text-orange-700 {
+    color: #fcd34d !important;
+}
+html.dark .border-red-200,
+html.dark .border-red-100 {
+    border-color: rgba(248, 113, 113, 0.35) !important;
+}
+html.dark .bg-slate-900 {
+    background-color: #2563eb !important;
+    color: #ffffff !important;
+}
+html.dark .nav__underline a {
+    color: #cbd5e1 !important;
+}
+html.dark .nav__underline .uk-active a {
+    color: #f8fafc !important;
+    border-color: #60a5fa !important;
 }
 html.dark .text-black,
 html.dark .text-gray-900,
@@ -606,4 +890,60 @@ html.dark .minet-confirm-card #minet-confirm-cancel {
     background: #1e293b;
     border-color: #334155;
     color: #e2e8f0;
+}
+
+/* TopBar theme & notification buttons + corner badge (pruned tailwind.css lacks arbitrary -top-0.5 / min-w-[18px]) */
+#themeToggleBtn svg {
+    width: 18px;
+    height: 18px;
+    display: block;
+    flex-shrink: 0;
+    pointer-events: none;
+}
+#themeToggleBtn svg.hidden {
+    display: none;
+}
+#notificationsBtn {
+    position: relative;
+    overflow: visible;
+}
+#notificationsBtn svg {
+    width: 20px;
+    height: 20px;
+    display: block;
+    flex-shrink: 0;
+    pointer-events: none;
+}
+#notificationsCount {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9999px;
+    background-color: #dc2626;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 0 0 2px #ffffff;
+    pointer-events: none;
+}
+html.dark #notificationsCount {
+    box-shadow: 0 0 0 2px #0f172a;
+}
+html.dark .bg-purple-100 {
+    background-color: rgba(168, 85, 247, 0.18) !important;
+}
+html.dark .text-purple-600 {
+    color: #d8b4fe !important;
+}
+html.dark .chat-search-banner {
+    background-color: rgba(37, 99, 235, 0.18) !important;
+    color: #93c5fd !important;
+    border-bottom-color: rgba(59, 130, 246, 0.35) !important;
 }

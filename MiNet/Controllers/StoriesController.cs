@@ -24,6 +24,7 @@ namespace MiNet.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [RequestSizeLimit(12 * 1024 * 1024)]
         public async Task<IActionResult> CreateStory(StoryVM storyVM)
         {
             var loggedInUserId = GetUserId();

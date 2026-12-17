@@ -196,7 +196,7 @@ namespace MiNet.Data.Helpers
                 {
                     UserId = tpl.Author.Id,
                     Content = tpl.Content,
-                    Language = tpl.Language,
+                    Language = PostLanguage.Normalize(tpl.Language) ?? PostLanguage.DetectFromContent(tpl.Content),
                     IsPrivate = tpl.IsPrivate,
                     IsDeleted = false,
                     NrOfReports = 0,
@@ -208,14 +208,9 @@ namespace MiNet.Data.Helpers
 
                 if (!tpl.IsPrivate)
                 {
-                    foreach (var word in tpl.Content.Split(new[] { ' ', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+                    foreach (var tag in HashtagHelper.GetHashtags(tpl.Content))
                     {
-                        if (word.StartsWith('#') && word.Length > 1)
-                        {
-                            var tag = word.TrimEnd('.', ',', '!', '?', ';', ':').ToLowerInvariant();
-                            if (tag.Length > 1)
-                                hashtagCounts[tag] = hashtagCounts.TryGetValue(tag, out var c) ? c + 1 : 1;
-                        }
+                        hashtagCounts[tag] = hashtagCounts.TryGetValue(tag, out var c) ? c + 1 : 1;
                     }
                 }
             }

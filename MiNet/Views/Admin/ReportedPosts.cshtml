@@ -61,12 +61,12 @@
                         <div class="p-6 border-b border-gray-200">
                             <div class="flex items-start justify-between">
                                 <div class="flex items-center flex-1">
-                                    <img src="@MediaUrlHelper.Avatar(post.User.ProfilePictureUrl)"
-                                         class="w-14 h-14 rounded-full mr-4" />
+                                    <img src="@MediaUrlHelper.Avatar(post.User?.ProfilePictureUrl)"
+                                         class="w-14 h-14 rounded-full object-cover shrink-0 mr-4" />
                             <div>
-                                <a href="@Url.Action("UserDetails", new { userId = post.User.Id })"
+                                <a href="@Url.Action("UserDetails", new { userId = post.UserId })"
                                    class="font-semibold text-gray-900 hover:text-blue-600">
-                                    @post.User.Name
+                                    @(post.User?.Name ?? "User")
                                 </a>
                                 <p class="text-sm text-gray-500">@post.DateCreated.ToString("dd/MM/yyyy HH:mm:ss")</p>
                                 <p class="text-xs text-gray-400">Post ID: @post.Id</p>

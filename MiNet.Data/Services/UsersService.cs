@@ -127,10 +127,10 @@ namespace MiNet.Data.Services
         {
             if (string.IsNullOrWhiteSpace(login)) return null;
 
-            var normalized = login.Trim().ToLower();
+            var trimmed = login.Trim();
 
             return await _appDbContext.Users
-                .Where(u => !u.IsDeleted && u.GitHubLogin != null && u.GitHubLogin.ToLower() == normalized)
+                .Where(u => !u.IsDeleted && u.GitHubLogin != null && u.GitHubLogin == trimmed)
                 .FirstOrDefaultAsync();
         }
 

@@ -6,7 +6,7 @@ using MiNet.Data.Services;
 
 namespace MiNet.Controllers
 {
-    [Authorize(Roles = AppRoles.User)]
+    [Authorize]
     [Route("Calls")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public sealed class CallsController : BaseController

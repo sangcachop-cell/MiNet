@@ -62,9 +62,9 @@ namespace MiNet.Data.Services
                 };
                 _db.CallSessions.Add(session);
                 await _db.SaveChangesAsync();
-                _tracker.BindCall(session.Id, callerId, connectionId);
                 await transaction.CommitAsync();
             }
+            _tracker.BindCall(session.Id, callerId, connectionId);
             var dto = await MapAsync(session.Id);
             await PublishAsync("IncomingCall", dto, targetId);
             await PublishAsync("CallStateChanged", dto, callerId);
@@ -83,36 +83,41 @@ namespace MiNet.Data.Services
                 throw Error(400, "Signaling payload must be between 1 byte and 16 KB.");
             if (signalType is not ("offer" or "answer" or "ice")) throw Error(400, "Unsupported signaling type.");
             var conversationId = await ConversationIdAsync(callId, userId);
-            await using var transaction = await BeginConversationAsync(conversationId);
-            var call = await LoadCurrentCallAsync(callId);
-            await RequireCurrentParticipantsAsync(call, userId);
-            if (call.Status is not (CallSessionStatus.Accepted or CallSessionStatus.Connected) ||
-                call.Status == CallSessionStatus.Accepted && call.ExpiresAt <= DateTime.Now)
-                throw Error(409, "Signaling is not allowed in this call state.");
-            RequireRecoveryWindow(call);
-            RequireMediaConnection(callId, userId, connectionId);
-            if (signalType == "offer" && userId != call.InitiatedByUserId) throw Error(403, "Only the caller can send an offer.");
-            if (signalType == "answer" && userId == call.InitiatedByUserId) throw Error(403, "Only the invited participant can send an answer.");
-            var targetId = call.Participants.Single(p => p.UserId != userId).UserId;
-            var targetConnection = _tracker.GetCallConnectionId(callId, targetId)
-                ?? throw Error(409, "The other participant must resume before receiving media signals.");
+            string targetConnection;
+            await using (var transaction = await BeginConversationAsync(conversationId))
+            {
+                var call = await LoadCurrentCallAsync(callId);
+                await RequireCurrentParticipantsAsync(call, userId);
+                if (call.Status is not (CallSessionStatus.Accepted or CallSessionStatus.Connected) ||
+                    call.Status == CallSessionStatus.Accepted && call.ExpiresAt <= DateTime.Now)
+                    throw Error(409, "Signaling is not allowed in this call state.");
+                RequireRecoveryWindow(call);
+                RequireMediaConnection(callId, userId, connectionId);
+                if (signalType == "offer" && userId != call.InitiatedByUserId) throw Error(403, "Only the caller can send an offer.");
+                if (signalType == "answer" && userId == call.InitiatedByUserId) throw Error(403, "Only the invited participant can send an answer.");
+                var targetId = call.Participants.Single(p => p.UserId != userId).UserId;
+                targetConnection = _tracker.GetCallConnectionId(callId, targetId)
+                    ?? throw Error(409, "The other participant must resume before receiving media signals.");
+                await transaction.CommitAsync();
+            }
             await _hub.Clients.Client(targetConnection).SendAsync("CallSignal", new { callId, senderId = userId, signalType, payload });
-            await transaction.CommitAsync();
         }
 
         public async Task HeartbeatAsync(int callId, int userId, string connectionId)
         {
             var conversationId = await ConversationIdAsync(callId, userId);
-            await using var transaction = await BeginConversationAsync(conversationId);
-            var call = await LoadCurrentCallAsync(callId);
-            await RequireCurrentParticipantsAsync(call, userId);
-            if (call.Status is not (CallSessionStatus.Accepted or CallSessionStatus.Connected) ||
-                call.Status == CallSessionStatus.Accepted && call.ExpiresAt <= DateTime.Now)
-                throw Error(409, "A media heartbeat is not allowed in this call state.");
-            RequireRecoveryWindow(call);
-            RequireMediaConnection(callId, userId, connectionId);
+            await using (var transaction = await BeginConversationAsync(conversationId))
+            {
+                var call = await LoadCurrentCallAsync(callId);
+                await RequireCurrentParticipantsAsync(call, userId);
+                if (call.Status is not (CallSessionStatus.Accepted or CallSessionStatus.Connected) ||
+                    call.Status == CallSessionStatus.Accepted && call.ExpiresAt <= DateTime.Now)
+                    throw Error(409, "A media heartbeat is not allowed in this call state.");
+                RequireRecoveryWindow(call);
+                RequireMediaConnection(callId, userId, connectionId);
+                await transaction.CommitAsync();
+            }
             _tracker.HeartbeatMedia(callId, userId, connectionId);
-            await transaction.CommitAsync();
         }
 
         private void RequireMediaConnection(int callId, int userId, string? connectionId)
@@ -150,16 +155,18 @@ namespace MiNet.Data.Services
             if (string.IsNullOrWhiteSpace(connectionId))
                 throw Error(403, "The call connection is no longer available.");
             var conversationId = await ConversationIdAsync(callId, userId);
-            await using var transaction = await BeginConversationAsync(conversationId);
-            var call = await LoadCurrentCallAsync(callId);
-            await RequireCurrentParticipantsAsync(call, userId);
-            if (!CallLifecycle.IsActive(call.Status) || call.Status != CallSessionStatus.Connected && call.ExpiresAt <= DateTime.Now)
-                throw Error(409, "This call is no longer available.");
-            if (call.Status == CallSessionStatus.Ringing && call.InitiatedByUserId != userId)
-                throw Error(403, "Accept the invitation before resuming this call.");
-            RequireRecoveryWindow(call);
+            await using (var transaction = await BeginConversationAsync(conversationId))
+            {
+                var call = await LoadCurrentCallAsync(callId);
+                await RequireCurrentParticipantsAsync(call, userId);
+                if (!CallLifecycle.IsActive(call.Status) || call.Status != CallSessionStatus.Connected && call.ExpiresAt <= DateTime.Now)
+                    throw Error(409, "This call is no longer available.");
+                if (call.Status == CallSessionStatus.Ringing && call.InitiatedByUserId != userId)
+                    throw Error(403, "Accept the invitation before resuming this call.");
+                RequireRecoveryWindow(call);
+                await transaction.CommitAsync();
+            }
             _tracker.BindCall(callId, userId, connectionId, allowExpiredTransfer: true, mediaLeaseSeconds: _options.MediaLeaseSeconds);
-            await transaction.CommitAsync();
             return await MapAsync(callId);
         }
 
@@ -184,17 +191,18 @@ namespace MiNet.Data.Services
                 var call = await LoadCurrentCallAsync(callId);
                 foreach (var id in call.Participants.Select(p => p.UserId).Order()) await LockAsync($"minet:call-user:{id}");
                 await RequireCurrentParticipantsAsync(call, userId);
-                RequireRecoveryWindow(call);
+                if (action is not (CallAction.End or CallAction.Cancel or CallAction.Decline))
+                    RequireRecoveryWindow(call);
                 if (action == CallAction.Accept && (string.IsNullOrWhiteSpace(connectionId) || !_tracker.OwnsConnection(userId, connectionId)))
                     throw Error(403, "The call connection is no longer available.");
                 if (action == CallAction.Connect) RequireMediaConnection(callId, userId, connectionId);
                 terminal = CallLifecycle.Apply(call, userId, action, DateTime.Now, _options.SetupTimeoutSeconds);
-                if (action == CallAction.Accept) _tracker.BindCall(callId, userId, connectionId!);
-                if (action == CallAction.Connect) _tracker.HeartbeatMedia(callId, userId, connectionId!);
                 if (terminal) await AddCallLogAsync(call);
                 await _db.SaveChangesAsync();
                 await transaction.CommitAsync();
             }
+            if (action == CallAction.Accept) _tracker.BindCall(callId, userId, connectionId!);
+            if (action == CallAction.Connect) _tracker.HeartbeatMedia(callId, userId, connectionId!);
             return await PublishCurrentAsync(callId, terminal);
         }
 

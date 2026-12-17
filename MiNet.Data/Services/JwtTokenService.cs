@@ -18,15 +18,18 @@ namespace MiNet.Data.Services
     {
         private readonly AppDbContext _context;
         private readonly UserManager<User> _userManager;
+        private readonly IAccountConnectionRegistry _connectionRegistry;
         private readonly JwtOptions _options;
 
         public JwtTokenService(
             AppDbContext context,
             UserManager<User> userManager,
+            IAccountConnectionRegistry connectionRegistry,
             IOptions<JwtOptions> options)
         {
             _context = context;
             _userManager = userManager;
+            _connectionRegistry = connectionRegistry;
             _options = options.Value;
         }
 
@@ -101,7 +104,9 @@ namespace MiNet.Data.Services
                 await _context.RefreshTokens
                     .Where(rt => rt.UserId == stored.UserId && rt.RevokedAt == null)
                     .ExecuteUpdateAsync(setters => setters.SetProperty(rt => rt.RevokedAt, now));
+                await _userManager.UpdateSecurityStampAsync(user);
                 await scope.CommitIfOwnedAsync();
+                _connectionRegistry.AbortUserConnections(user.Id);
                 return null;
             }
 

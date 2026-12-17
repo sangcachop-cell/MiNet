@@ -42,10 +42,6 @@
 
 
 <script>
-    document.getElementById('storyUploadBtn').addEventListener('click', () => {
-        document.getElementById('storyUpload').click();
-    });
-
     document.getElementById('storyUpload').addEventListener('change', (event) => {
         const file = event.target.files[0];
         const storyPreview = document.getElementById('storyPreview');

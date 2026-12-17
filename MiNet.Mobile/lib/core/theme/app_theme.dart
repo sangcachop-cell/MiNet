@@ -82,6 +82,8 @@ class AppTheme {
       brightness: Brightness.light,
       primary: AppPalette.lightAccent,
       onPrimary: Colors.white,
+      primaryContainer: Color(0xFFDBEAFE),
+      onPrimaryContainer: Color(0xFF1E3A8A),
       secondary: AppPalette.lightInkPrimary,
       onSecondary: Colors.white,
       error: AppPalette.danger,
@@ -109,6 +111,8 @@ class AppTheme {
       brightness: Brightness.dark,
       primary: AppPalette.darkAccent,
       onPrimary: AppPalette.darkBg,
+      primaryContainer: Color(0xFF1E3A5F),
+      onPrimaryContainer: Color(0xFFE6EDF3),
       secondary: AppPalette.darkInkPrimary,
       onSecondary: AppPalette.darkBg,
       error: Color(0xFFF87171),
@@ -168,6 +172,24 @@ class AppTheme {
         ),
       ),
       dividerTheme: DividerThemeData(color: border, thickness: 1, space: 1),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: scheme.brightness == Brightness.dark
+              ? const Color(0xFF30363D)
+              : AppPalette.lightInkPrimary,
+          borderRadius: BorderRadius.circular(8),
+          border: scheme.brightness == Brightness.dark
+              ? Border.all(color: const Color(0xFF484F58))
+              : null,
+        ),
+        textStyle: TextStyle(
+          color: scheme.brightness == Brightness.dark
+              ? AppPalette.darkInkPrimary
+              : AppPalette.lightSurface,
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: scheme.surfaceContainerHighest,

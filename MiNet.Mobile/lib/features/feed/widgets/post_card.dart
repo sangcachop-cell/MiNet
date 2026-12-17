@@ -1,10 +1,12 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/config/app_config.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/storage/token_storage.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/code_block_parser.dart';
 import '../../../core/utils/code_syntax_highlighter.dart';
@@ -271,7 +273,10 @@ class PostCard extends StatelessWidget {
             ],
             if (resolvedImage != null) ...[
               const SizedBox(height: AppSpacing.md),
-              _PostImageFrame(imageUrl: resolvedImage),
+              _PostImageFrame(
+                imageUrl: resolvedImage,
+                requireAuth: post.isPrivate,
+              ),
             ],
             if (post.repoShare != null) ...[
               const SizedBox(height: AppSpacing.md),
@@ -551,10 +556,28 @@ class _HashtagTextState extends State<_HashtagText> {
 
 class _PostImageFrame extends StatelessWidget {
   final String imageUrl;
+  final bool requireAuth;
 
-  const _PostImageFrame({required this.imageUrl});
+  const _PostImageFrame({required this.imageUrl, this.requireAuth = false});
 
-  void _openFullscreen(BuildContext context) {
+  bool _isSameOriginPostImage() {
+    final uri = Uri.tryParse(imageUrl);
+    final base = Uri.tryParse(AppConfig.baseUrl);
+    if (uri == null || base == null) return false;
+    return uri.scheme == base.scheme &&
+        uri.host == base.host &&
+        uri.port == base.port &&
+        uri.path.toLowerCase().startsWith('/images/posts/');
+  }
+
+  Map<String, String>? _buildHeaders(String? token) {
+    if (!requireAuth || token == null || token.isEmpty || !_isSameOriginPostImage()) {
+      return null;
+    }
+    return {'Authorization': 'Bearer $token'};
+  }
+
+  void _openFullscreen(BuildContext context, Map<String, String>? headers) {
     showDialog<void>(
       context: context,
       builder: (dialogContext) => Dialog.fullscreen(
@@ -565,7 +588,11 @@ class _PostImageFrame extends StatelessWidget {
               child: InteractiveViewer(
                 minScale: 0.8,
                 maxScale: 4.0,
-                child: Image.network(imageUrl, fit: BoxFit.contain),
+                child: Image.network(
+                  imageUrl,
+                  headers: headers,
+                  fit: BoxFit.contain,
+                ),
               ),
             ),
             Positioned(
@@ -585,11 +612,10 @@ class _PostImageFrame extends StatelessWidget {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildFrame(BuildContext context, Map<String, String>? headers) {
     final theme = Theme.of(context);
     return GestureDetector(
-      onTap: () => _openFullscreen(context),
+      onTap: () => _openFullscreen(context, headers),
       child: Container(
         width: double.infinity,
         decoration: BoxDecoration(
@@ -602,6 +628,7 @@ class _PostImageFrame extends StatelessWidget {
           constraints: const BoxConstraints(maxHeight: 320),
           child: Image.network(
             imageUrl,
+            headers: headers,
             width: double.infinity,
             fit: BoxFit.cover,
             loadingBuilder: (context, child, loadingProgress) {
@@ -642,6 +669,35 @@ class _PostImageFrame extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!requireAuth || !_isSameOriginPostImage()) {
+      return _buildFrame(context, null);
+    }
+    final storage = context.read<TokenStorage?>();
+    if (storage == null) {
+      return _buildFrame(context, null);
+    }
+    return FutureBuilder<String?>(
+      future: storage.readAccessToken(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const SizedBox(
+            height: 180,
+            child: Center(
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+          );
+        }
+        return _buildFrame(context, _buildHeaders(snapshot.data));
+      },
     );
   }
 }

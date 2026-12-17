@@ -122,7 +122,19 @@ class _FeedScreenState extends State<FeedScreen> {
       ),
       body: Column(
         children: [
-          if (stories != null) StoriesRail(provider: stories),
+          if (stories != null)
+            StoriesRail(
+              provider: stories,
+              onAuthorTap: widget.onAuthorTap == null
+                  ? null
+                  : (author) => widget.onAuthorTap!(
+                      PostAuthor(
+                        id: author.id,
+                        name: author.name,
+                        profilePictureUrl: author.profilePictureUrl,
+                      ),
+                    ),
+            ),
           _LanguageFilterBar(
             languages: provider.languages,
             selectedLanguage: provider.selectedLanguage,

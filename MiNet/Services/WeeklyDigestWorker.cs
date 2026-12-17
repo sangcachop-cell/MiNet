@@ -27,7 +27,7 @@ namespace MiNet.Services
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
-            var tick = TimeSpan.FromMinutes(Math.Max(1, _options.TickMinutes));
+            var tick = TimeSpan.FromMinutes(Math.Clamp(_options.TickMinutes, 1, 30));
 
             while (!stoppingToken.IsCancellationRequested)
             {
@@ -59,11 +59,11 @@ namespace MiNet.Services
         }
 
         private bool IsDigestSlot(DateTime now) =>
-            now.DayOfWeek == _options.Day && now.Hour == _options.Hour;
+            now.DayOfWeek == _options.Day && now.Hour == Math.Clamp(_options.Hour, 0, 23);
 
         private async Task SendAsync(CancellationToken cancellationToken)
         {
-            using var scope = _scopeFactory.CreateScope();
+            await using var scope = _scopeFactory.CreateAsyncScope();
             var digestService = scope.ServiceProvider.GetRequiredService<IDigestService>();
 
             var sent = await digestService.SendWeeklyDigestsAsync(DateTime.Now, cancellationToken);

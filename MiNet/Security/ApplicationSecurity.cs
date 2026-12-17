@@ -55,21 +55,41 @@ public static class ApplicationSecurity
             }
         });
         var permitLimit = Math.Clamp(configuration.GetValue("Security:AuthPermitLimit", 10), 1, 100);
+        var uploadPermitLimit = Math.Clamp(configuration.GetValue("Security:UploadPermitLimit", 30), 5, 200);
         services.AddRateLimiter(options =>
         {
             options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
             {
-                if (!IsProductionLike(environment) || !IsCredentialRequest(context.Request))
-                    return RateLimitPartition.GetNoLimiter("not-credential-request");
+                if (!IsProductionLike(environment))
+                    return RateLimitPartition.GetNoLimiter("non-production");
+
                 // ForwardedHeaders runs first and only accepts a configured trusted proxy.
-                var key = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-                return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
+                var ipKey = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                if (IsCredentialRequest(context.Request))
                 {
-                    PermitLimit = permitLimit,
-                    Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0,
-                    AutoReplenishment = true
-                });
+                    return RateLimitPartition.GetFixedWindowLimiter($"auth:{ipKey}", _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = permitLimit,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0,
+                        AutoReplenishment = true
+                    });
+                }
+
+                if (IsUploadRequest(context.Request))
+                {
+                    var userId = context.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+                    var uploadKey = string.IsNullOrEmpty(userId) ? $"upload:ip:{ipKey}" : $"upload:user:{userId}";
+                    return RateLimitPartition.GetFixedWindowLimiter(uploadKey, _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = uploadPermitLimit,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0,
+                        AutoReplenishment = true
+                    });
+                }
+
+                return RateLimitPartition.GetNoLimiter("not-rate-limited");
             });
             options.OnRejected = async (context, cancellationToken) =>
             {
@@ -99,6 +119,14 @@ public static class ApplicationSecurity
         if (HttpMethods.IsDelete(request.Method))
             return path != null && CredentialDeletePaths.Contains(path);
 
+        if (HttpMethods.IsGet(request.Method))
+        {
+            var getAction = request.HttpContext.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>();
+            return (string.Equals(getAction?.ControllerName, "Authentication", StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(getAction?.ActionName, "ConfirmEmail", StringComparison.OrdinalIgnoreCase)) ||
+                   string.Equals(path, "/Authentication/ConfirmEmail", StringComparison.OrdinalIgnoreCase);
+        }
+
         if (!HttpMethods.IsPost(request.Method))
             return false;
 
@@ -117,9 +145,32 @@ public static class ApplicationSecurity
                  path.EndsWith("/complete", StringComparison.OrdinalIgnoreCase)));
     }
 
+    private static bool IsUploadRequest(HttpRequest request)
+    {
+        var path = request.Path.Value?.TrimEnd('/');
+        if (path == null)
+            return false;
+
+        if (HttpMethods.IsPut(request.Method))
+            return string.Equals(path, "/api/me/avatar", StringComparison.OrdinalIgnoreCase);
+
+        if (!HttpMethods.IsPost(request.Method))
+            return false;
+
+        return UploadPaths.Contains(path);
+    }
+
+    private static readonly HashSet<string> UploadPaths = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "/api/upload/image", "/api/upload/file", "/api/stories",
+        "/Chat/UploadAttachment", "/Settings/UpdateProfilePicture", "/Stories/CreateStory"
+    };
+
     private static readonly HashSet<string> CredentialActions = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Login", "Register", "UpdatePassword"
+        "Login", "Register", "UpdatePassword",
+        "ForgotPassword", "ResetPassword", "ResendEmailConfirmation",
+        "RequestSetPassword", "SetPassword", "LogoutAllDevices", "DeleteAccount"
     };
 
     private static readonly HashSet<string> CredentialPaths = new(StringComparer.OrdinalIgnoreCase)
@@ -129,7 +180,10 @@ public static class ApplicationSecurity
         "/api/auth/email/confirmation", "/api/auth/confirm-email",
         "/api/me/password/set/request", "/api/me/password/set",
         "/api/me/login-methods/github/start", "/api/me/login-methods/github/complete",
-        "/Authentication/Login", "/Authentication/Register", "/Authentication/UpdatePassword"
+        "/Authentication/Login", "/Authentication/Register", "/Authentication/UpdatePassword",
+        "/Authentication/ForgotPassword", "/Authentication/ResetPassword", "/Authentication/ResendEmailConfirmation",
+        "/Authentication/RequestSetPassword", "/Authentication/SetPassword", "/Authentication/LogoutAllDevices",
+        "/Authentication/DeleteAccount"
     };
 
     private static readonly HashSet<string> CredentialDeletePaths = new(StringComparer.OrdinalIgnoreCase)

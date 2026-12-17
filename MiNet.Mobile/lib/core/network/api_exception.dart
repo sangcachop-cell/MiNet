@@ -60,7 +60,7 @@ class ApiException implements Exception {
     return ApiException(
       statusCode: statusCode,
       title: 'Request failed',
-      message: error.message ?? 'An unexpected network error occurred.',
+      message: 'An unexpected network error occurred.',
     );
   }
 

@@ -206,9 +206,9 @@ namespace MiNet.Data.Services
             take = take < 1 ? 50 : Math.Min(take, 100);
             var query = _context.Messages.AsNoTracking().Include(m => m.Sender).Where(m => m.ConversationId == conversationId);
             var latest = await query.MaxAsync(m => (int?)m.Id) ?? 0;
-            var totalCount = await query.CountAsync();
             search = NormalizeSearch(search);
             if (search != null) query = query.Where(m => !m.IsDeleted && m.Content.Contains(search));
+            var totalCount = await query.CountAsync();
             if (beforeId.HasValue) query = query.Where(m => m.Id < beforeId.Value);
             if (afterId.HasValue) query = query.Where(m => m.Id > afterId.Value);
             if (throughId.HasValue) query = query.Where(m => m.Id <= throughId.Value);
@@ -302,7 +302,6 @@ namespace MiNet.Data.Services
                     message.Content = trimmed;
                     message.DateEdited = DateTime.Now;
                 }
-                await TouchConversationAsync(conversationId.Value);
                 await _context.SaveChangesAsync();
                 await transaction.CommitAsync();
             }
@@ -395,11 +394,16 @@ namespace MiNet.Data.Services
             {
                 await RequireMemberAsync(conversationId, userId);
                 var group = await _context.Conversations.Include(c => c.Members).ThenInclude(m => m.User).SingleAsync(c => c.Id == conversationId);
+                if (!group.IsGroup)
+                    throw Error(400, "Cannot leave a direct message conversation.");
                 var member = group.Members.Single(m => m.UserId == userId);
                 group.Members.Remove(member);
                 _context.ConversationMembers.Remove(member);
                 if (group.Members.Count == 0)
                 {
+                    await _context.Messages
+                        .Where(m => m.ConversationId == conversationId && m.CallSessionId != null)
+                        .ExecuteUpdateAsync(s => s.SetProperty(m => m.CallSessionId, (int?)null));
                     _context.Conversations.Remove(group);
                     deleted = true;
                 }

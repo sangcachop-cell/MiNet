@@ -317,10 +317,17 @@ namespace MiNet.Controllers.Api
                 return ApiProblem(StatusCodes.Status401Unauthorized, "Unauthorized", "Invalid user token.");
 
             var comment = await _postsService.GetCommentByIdAsync(id);
-            if (comment == null || comment.Post == null || comment.Post.IsDeleted)
+            if (comment == null)
                 return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Comment was not found.");
 
-            if (comment.UserId != userId.Value && comment.Post.UserId != userId.Value)
+            var post = await _postsService.GetPostByIdAsync(comment.PostId);
+            if (post == null || post.IsDeleted || post.Reports.Count >= 5)
+                return ApiProblem(StatusCodes.Status404NotFound, "Not Found", "Comment was not found.");
+
+            if (post.IsPrivate && post.UserId != userId.Value)
+                return ApiProblem(StatusCodes.Status403Forbidden, "Forbidden", "You do not have permission to access this post.");
+
+            if (comment.UserId != userId.Value && post.UserId != userId.Value)
                 return ApiProblem(StatusCodes.Status403Forbidden, "Forbidden", "You can only delete your own comments or comments on your posts.");
 
             await _postsService.RemovePostCommentAsync(id);

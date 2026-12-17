@@ -46,8 +46,11 @@
                     <button type="button" data-call-kind="audio" data-conversation-id="@room.Id">Audio call</button>
                     <button type="button" data-call-kind="video" data-conversation-id="@room.Id">Video call</button>
                 }
-                @if (room.IsGroup) { <button type="button" id="chat-members">Members</button> }
-                <form asp-action="Leave" asp-route-id="@room.Id" method="post" id="chat-leave"><button type="submit">Leave</button></form>
+                @if (room.IsGroup)
+                {
+                    <button type="button" id="chat-members">Members</button>
+                    <form asp-action="Leave" asp-route-id="@room.Id" method="post" id="chat-leave"><button type="submit">Leave</button></form>
+                }
             </header>
             <div id="chat-connection" role="status">Connecting to chat… <button type="button" id="chat-reconnect">Retry</button></div>
             <div id="chat-search-banner" class="chat-search-banner" hidden><span id="chat-search-status"></span><button type="button" id="chat-search-exit">Back to latest</button></div>

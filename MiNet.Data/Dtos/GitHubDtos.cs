@@ -31,7 +31,8 @@ namespace MiNet.Data.Dtos
         {
             get
             {
-                var ageInDays = (DateTime.Now - CreatedAt).TotalDays;
+                // GitHub API returns CreatedAt in UTC; convert to local time before comparing with DateTime.Now.
+                var ageInDays = (DateTime.Now - CreatedAt.ToLocalTime()).TotalDays;
                 if (ageInDays < 0.5) ageInDays = 0.5;   // a repo created a few hours ago
                 return Stars / ageInDays;
             }

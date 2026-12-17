@@ -55,7 +55,9 @@ function submitPostActionForm(form) {
             if (!html || html.indexOf('id="post-' + postId + '"') === -1) {
                 throw new Error('Unexpected response payload');
             }
-            postContainer.outerHTML = html;
+            var latestContainer = document.getElementById('post-' + postId);
+            if (!latestContainer) return;
+            latestContainer.outerHTML = html;
             if (window.UIkit) {
                 var refreshed = document.getElementById('post-' + postId);
                 UIkit.update(refreshed || document.body);
@@ -129,11 +131,14 @@ document.addEventListener('click', async function (event) {
 });
 
 document.addEventListener('DOMContentLoaded', function () {
-    var current = new URL(window.location.href);
+    var currentPath = new URL(window.location.href).pathname.toLowerCase().replace(/\/+$/, '') || '/';
     document.querySelectorAll('[data-web-nav] a').forEach(function (link) {
-        var target = new URL(link.href, window.location.origin);
-        var active = target.pathname.toLowerCase() === current.pathname.toLowerCase();
-        if (target.pathname.toLowerCase() === '/home' && current.pathname.toLowerCase() === '/') active = true;
+        var targetPath = new URL(link.href, window.location.origin).pathname.toLowerCase().replace(/\/+$/, '') || '/';
+        var isHomeTarget = targetPath === '/' || targetPath === '/home' || targetPath === '/home/index';
+        var isHomeCurrent = currentPath === '/' || currentPath === '/home' || currentPath === '/home/index';
+        var active = (isHomeTarget && isHomeCurrent) ||
+            targetPath === currentPath ||
+            (targetPath === '/chat' && currentPath.indexOf('/chat/') === 0);
         if (active) { link.setAttribute('aria-current', 'page'); link.classList.add('web-nav-active'); }
     });
 });
@@ -182,9 +187,178 @@ document.addEventListener('DOMContentLoaded', function () {
             if (dialog.open) dialog.close();
         }
 
+        if (dialog.open) return;
         okBtn.addEventListener('click', onConfirm);
         cancelBtn.addEventListener('click', onCancel);
         dialog.addEventListener('cancel', onCancel);
         dialog.showModal();
     });
+})();
+
+// Interactive Web Story Viewer (Prev/Next buttons, keyboard arrows, touch swipe, clickable author profile)
+(function () {
+    var dialog = null;
+    var stories = [];
+    var currentIndex = 0;
+    var touchStartX = null;
+    var touchStartY = null;
+
+    function getElements() {
+        dialog = document.getElementById('minet-story-viewer');
+        if (!dialog) return null;
+        return {
+            dialog: dialog,
+            progress: document.getElementById('minet-story-progress'),
+            authorLink: document.getElementById('minet-story-author-link'),
+            authorAvatar: document.getElementById('minet-story-author-avatar'),
+            authorName: document.getElementById('minet-story-author-name'),
+            time: document.getElementById('minet-story-time'),
+            counter: document.getElementById('minet-story-counter'),
+            image: document.getElementById('minet-story-image'),
+            prevBtn: document.getElementById('minet-story-prev'),
+            nextBtn: document.getElementById('minet-story-next'),
+            closeBtn: document.getElementById('minet-story-close'),
+            stage: document.getElementById('minet-story-stage')
+        };
+    }
+
+    function collectStories() {
+        var nodes = document.querySelectorAll('[data-story-trigger]');
+        stories = Array.prototype.map.call(nodes, function (el) {
+            return {
+                userId: el.getAttribute('data-story-user-id') || '',
+                src: el.getAttribute('data-story-src') || '',
+                fallback: el.getAttribute('data-story-fallback') || '',
+                author: el.getAttribute('data-story-author') || 'User',
+                avatar: el.getAttribute('data-story-avatar') || '',
+                profile: el.getAttribute('data-story-profile') || '#',
+                time: el.getAttribute('data-story-time') || ''
+            };
+        });
+    }
+
+    function render() {
+        var els = getElements();
+        if (!els || stories.length === 0) return;
+        if (currentIndex < 0) currentIndex = 0;
+        if (currentIndex >= stories.length) currentIndex = stories.length - 1;
+
+        var item = stories[currentIndex];
+        var authorStories = stories.filter(function (s) { return s.userId && s.userId === item.userId; });
+        var authorPos = authorStories.indexOf(item);
+        if (authorPos < 0) {
+            authorStories = [item];
+            authorPos = 0;
+        }
+
+        els.authorLink.setAttribute('href', item.profile);
+        els.authorLink.setAttribute('title', 'View ' + item.author + "'s profile");
+        els.authorAvatar.setAttribute('src', item.avatar);
+        els.authorAvatar.setAttribute('alt', item.author);
+        els.authorName.textContent = item.author;
+        els.time.textContent = item.time;
+        if (authorStories.length > 1) {
+            els.counter.textContent = (authorPos + 1) + ' / ' + authorStories.length;
+            els.counter.hidden = false;
+        } else {
+            els.counter.textContent = '';
+            els.counter.hidden = true;
+        }
+
+        els.image.onerror = function () {
+            els.image.onerror = null;
+            if (item.fallback) els.image.setAttribute('src', item.fallback);
+        };
+        els.image.setAttribute('src', item.src);
+        els.image.setAttribute('alt', item.author + ' story');
+
+        els.prevBtn.disabled = currentIndex <= 0;
+        els.nextBtn.disabled = currentIndex >= stories.length - 1;
+
+        if (els.progress) {
+            els.progress.innerHTML = '';
+            if (authorStories.length > 1) {
+                els.progress.hidden = false;
+                for (var i = 0; i < authorStories.length; i++) {
+                    var seg = document.createElement('span');
+                    seg.className = 'minet-story-progress-seg' + (i < authorPos ? ' is-passed' : (i === authorPos ? ' is-active' : ''));
+                    els.progress.appendChild(seg);
+                }
+            } else {
+                els.progress.hidden = true;
+            }
+        }
+    }
+
+    function step(delta) {
+        if (!stories.length) return;
+        var next = currentIndex + delta;
+        if (next < 0 || next >= stories.length) return;
+        currentIndex = next;
+        render();
+    }
+
+    document.addEventListener('click', function (event) {
+        var trigger = event.target.closest('[data-story-trigger]');
+        if (trigger) {
+            var els = getElements();
+            if (!els) return;
+            collectStories();
+            var idx = parseInt(trigger.getAttribute('data-story-index') || '0', 10);
+            currentIndex = isNaN(idx) ? 0 : idx;
+            render();
+            if (typeof els.dialog.showModal === 'function') {
+                if (!els.dialog.open) els.dialog.showModal();
+            } else {
+                els.dialog.setAttribute('open', 'open');
+            }
+            return;
+        }
+
+        if (event.target.closest('#minet-story-prev')) {
+            step(-1);
+            return;
+        }
+        if (event.target.closest('#minet-story-next')) {
+            step(1);
+            return;
+        }
+        if (event.target.closest('#minet-story-close')) {
+            var d = document.getElementById('minet-story-viewer');
+            if (d && d.open) d.close();
+            return;
+        }
+        if (event.target && event.target.id === 'minet-story-viewer') {
+            if (event.target.open) event.target.close();
+        }
+    });
+
+    document.addEventListener('keydown', function (event) {
+        var d = document.getElementById('minet-story-viewer');
+        if (!d || !d.open) return;
+        if (event.key === 'ArrowLeft') {
+            event.preventDefault();
+            step(-1);
+        } else if (event.key === 'ArrowRight') {
+            event.preventDefault();
+            step(1);
+        }
+    });
+
+    document.addEventListener('touchstart', function (event) {
+        if (!event.target.closest('#minet-story-stage') || !event.touches || event.touches.length !== 1) return;
+        touchStartX = event.touches[0].clientX;
+        touchStartY = event.touches[0].clientY;
+    }, { passive: true });
+
+    document.addEventListener('touchend', function (event) {
+        if (touchStartX === null || !event.changedTouches || event.changedTouches.length !== 1) return;
+        var dx = event.changedTouches[0].clientX - touchStartX;
+        var dy = event.changedTouches[0].clientY - touchStartY;
+        touchStartX = null;
+        touchStartY = null;
+        if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) {
+            step(dx < 0 ? 1 : -1);
+        }
+    }, { passive: true });
 })();

@@ -19,6 +19,7 @@ namespace MiNet.Data.Services
         private readonly IChatService _chat;
         private readonly IAccountConnectionRegistry _connectionRegistry;
         private readonly IFilesService _filesService;
+        private readonly IHashtagsService _hashtagsService;
         private readonly ILogger<AdminService> _logger;
 
         public AdminService(
@@ -28,6 +29,7 @@ namespace MiNet.Data.Services
             IChatService chat,
             IAccountConnectionRegistry connectionRegistry,
             IFilesService filesService,
+            IHashtagsService hashtagsService,
             ILogger<AdminService> logger)
         {
             _context = context;
@@ -36,6 +38,7 @@ namespace MiNet.Data.Services
             _chat = chat;
             _connectionRegistry = connectionRegistry;
             _filesService = filesService;
+            _hashtagsService = hashtagsService;
             _logger = logger;
         }
 
@@ -153,11 +156,14 @@ namespace MiNet.Data.Services
         {
             var postDb = await _context.Posts.FirstOrDefaultAsync(n => n.Id == postId);
 
-            if (postDb != null)
+            if (postDb != null && !postDb.IsDeleted)
             {
                 postDb.IsDeleted = true;
                 _context.Posts.Update(postDb);
                 await _context.SaveChangesAsync();
+
+                if (!postDb.IsPrivate && !string.IsNullOrWhiteSpace(postDb.Content))
+                    await _hashtagsService.ProcessHashtagsForRemovedPostAsync(postDb.Content);
             }
         }
 
@@ -202,6 +208,7 @@ namespace MiNet.Data.Services
                 var user = await AccountSecurityTransaction.ReloadLockedUserAsync(_context, userId);
                 if (user == null) return;
 
+                user.LockoutEnabled = true;
                 user.LockoutEnd = DateTimeOffset.UtcNow.AddYears(100); // Permanent lock
                 await _context.SaveChangesAsync();
 
@@ -339,11 +346,21 @@ namespace MiNet.Data.Services
                     msg.FileUrl = null;
                 }
 
-                // 13. Delete user's GitHub languages
+                // 13. Delete user's GitHub languages, repo bookmarks, and external logins
                 var userLanguages = await _context.UserLanguages
                     .Where(ul => ul.UserId == userId)
                     .ToListAsync();
                 _context.UserLanguages.RemoveRange(userLanguages);
+
+                var repoBookmarks = await _context.RepoBookmarks
+                    .Where(b => b.UserId == userId)
+                    .ToListAsync();
+                _context.RepoBookmarks.RemoveRange(repoBookmarks);
+
+                var userLogins = await _context.UserLogins
+                    .Where(l => l.UserId == userId)
+                    .ToListAsync();
+                _context.UserLogins.RemoveRange(userLogins);
 
                 // 14. Soft delete the user and clear GitHub linkage
                 user.IsDeleted = true;

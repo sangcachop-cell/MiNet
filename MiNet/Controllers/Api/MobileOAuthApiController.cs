@@ -9,6 +9,7 @@ using MiNet.Data.Helpers;
 using MiNet.Data.Helpers.Options;
 using MiNet.Data.Models;
 using MiNet.Data.Services;
+using MiNet.Security;
 using System.Globalization;
 using System.Security.Claims;
 using System.Text.RegularExpressions;
@@ -30,7 +31,7 @@ namespace MiNet.Controllers.Api
         private const string DefaultRedirectUri = "minet://auth/callback";
 
         private static readonly Regex StateRegex = new(
-            @"\A[A-Za-z0-9._\-~]{1,256}\z",
+            @"\A[A-Za-z0-9._\-~]{22,256}\z",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         private static readonly HashSet<string> DisallowedRedirectSchemes = new(StringComparer.OrdinalIgnoreCase)
@@ -48,6 +49,7 @@ namespace MiNet.Controllers.Api
         private readonly IMobileOAuthCodeStore _codeStore;
         private readonly IAccountOAuthService _accountOAuthService;
         private readonly IAccountOAuthIntentStore _intentStore;
+        private readonly IUsableExternalSchemesProvider _usableExternalSchemesProvider;
         private readonly MobileAuthOptions _mobileAuthOptions;
         private readonly ILogger<MobileOAuthApiController> _logger;
 
@@ -60,6 +62,7 @@ namespace MiNet.Controllers.Api
             IMobileOAuthCodeStore codeStore,
             IAccountOAuthService accountOAuthService,
             IAccountOAuthIntentStore intentStore,
+            IUsableExternalSchemesProvider usableExternalSchemesProvider,
             IOptions<MobileAuthOptions> mobileAuthOptions,
             ILogger<MobileOAuthApiController> logger)
         {
@@ -71,18 +74,27 @@ namespace MiNet.Controllers.Api
             _codeStore = codeStore;
             _accountOAuthService = accountOAuthService;
             _intentStore = intentStore;
+            _usableExternalSchemesProvider = usableExternalSchemesProvider;
             _mobileAuthOptions = mobileAuthOptions.Value;
             _logger = logger;
         }
 
         [HttpGet("start")]
         [AllowAnonymous]
-        public IActionResult Start(
+        public async Task<IActionResult> Start(
             [FromQuery] string? redirectUri = null,
             [FromQuery] string? codeChallenge = null,
             [FromQuery] string? codeChallengeMethod = "S256",
             [FromQuery] string? state = null)
         {
+            var usableSchemes = await _usableExternalSchemesProvider.GetUsableSchemesAsync();
+            if (!usableSchemes.Contains(GitHubProvider))
+            {
+                return ApiProblem(
+                    StatusCodes.Status503ServiceUnavailable,
+                    "GitHub OAuth Unavailable",
+                    "GitHub sign-in is not configured on this server.");
+            }
             if (!TryResolveAllowedRedirectUri(redirectUri, out var allowedRedirectUri))
             {
                 return ApiProblem(
@@ -107,12 +119,12 @@ namespace MiNet.Controllers.Api
                     "codeChallenge must be a 43 character S256 base64url string.");
             }
 
-            if (!string.IsNullOrEmpty(state) && (state.Length > 256 || !StateRegex.IsMatch(state)))
+            if (string.IsNullOrWhiteSpace(state) || !StateRegex.IsMatch(state))
             {
                 return ApiProblem(
                     StatusCodes.Status400BadRequest,
                     "Invalid State",
-                    "state must be at most 256 characters using only unreserved URI characters.");
+                    "state is required and must be 22 to 256 characters using only unreserved URI characters.");
             }
 
             var callbackUrl = Url.Action(nameof(Callback), "MobileOAuthApi") ?? "/api/auth/github/callback";
@@ -130,8 +142,17 @@ namespace MiNet.Controllers.Api
 
         [HttpGet("link/start")]
         [AllowAnonymous]
-        public IActionResult LinkStart([FromQuery] string? intent = null)
+        public async Task<IActionResult> LinkStart([FromQuery] string? intent = null)
         {
+            var usableSchemes = await _usableExternalSchemesProvider.GetUsableSchemesAsync();
+            if (!usableSchemes.Contains(GitHubProvider))
+            {
+                return ApiProblem(
+                    StatusCodes.Status503ServiceUnavailable,
+                    "GitHub OAuth Unavailable",
+                    "GitHub OAuth is not configured on this server.");
+            }
+
             if (string.IsNullOrWhiteSpace(intent) ||
                 !_intentStore.TryAdvanceToProviderReturned(intent, out var resolved) ||
                 resolved == null)
@@ -348,12 +369,20 @@ namespace MiNet.Controllers.Api
                     "The requested redirectUri is not allowed.");
             }
 
+            if (string.IsNullOrWhiteSpace(request.State) || !StateRegex.IsMatch(request.State))
+            {
+                return ApiProblem(
+                    StatusCodes.Status400BadRequest,
+                    "Invalid State",
+                    "state is required and must be 22 to 256 characters using only unreserved URI characters.");
+            }
+
             if (!_codeStore.TryConsumeCode(
                     request.Code,
                     allowedRedirectUri,
                     request.CodeVerifier,
                     MobileOAuthPurposes.SignIn,
-                    null,
+                    request.State,
                     out var grant) || grant == null)
             {
                 return ApiProblem(

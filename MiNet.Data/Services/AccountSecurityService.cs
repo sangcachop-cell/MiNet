@@ -256,6 +256,8 @@ public sealed class AccountSecurityService : IAccountSecurityService
             }
 
             await _db.Comments.Where(c => c.UserId == userId).ExecuteDeleteAsync();
+            await _db.Likes.Where(l => l.UserId == userId).ExecuteDeleteAsync();
+            await _db.Favorites.Where(f => f.UserId == userId).ExecuteDeleteAsync();
             await _db.Notifications.Where(n => n.UserId == userId).ExecuteDeleteAsync();
             await _db.UserLanguages.Where(ul => ul.UserId == userId).ExecuteDeleteAsync();
             await _db.RepoBookmarks.Where(rb => rb.UserId == userId).ExecuteDeleteAsync();
@@ -343,7 +345,9 @@ public sealed class AccountSecurityService : IAccountSecurityService
 
         if (encodedToken != null && recipient != null)
         {
-            var actionUrl = BuildActionUrl("/reset-password", $"token={Uri.EscapeDataString(encodedToken)}");
+            var actionUrl = BuildActionUrl(
+                "/Authentication/ResetPassword",
+                $"email={Uri.EscapeDataString(recipient)}&token={Uri.EscapeDataString(encodedToken)}");
             await _emailSender.SendAsync(new AccountEmailMessage(
                 recipient,
                 "MiNet password reset",
@@ -445,7 +449,7 @@ public sealed class AccountSecurityService : IAccountSecurityService
 
         if (encodedToken != null && recipient != null)
         {
-            var actionUrl = BuildActionUrl("/confirm-email", $"userId={candidateId.Value}&token={Uri.EscapeDataString(encodedToken)}");
+            var actionUrl = BuildActionUrl("/Authentication/ConfirmEmail", $"userId={candidateId.Value}&token={Uri.EscapeDataString(encodedToken)}");
             await _emailSender.SendAsync(new AccountEmailMessage(
                 recipient,
                 "Confirm your MiNet email",
@@ -504,7 +508,7 @@ public sealed class AccountSecurityService : IAccountSecurityService
             await scope.CommitIfOwnedAsync();
         }
 
-        var actionUrl = BuildActionUrl("/set-password", $"token={Uri.EscapeDataString(encodedToken)}");
+        var actionUrl = BuildActionUrl("/Settings/Index", $"tab=Security&token={Uri.EscapeDataString(encodedToken)}");
         await _emailSender.SendAsync(new AccountEmailMessage(
             recipient,
             "Set a MiNet password",
@@ -763,7 +767,11 @@ public sealed class AccountSecurityService : IAccountSecurityService
             return null;
         }
 
-        var combined = new Uri(baseUri, relativePath.TrimStart('/'));
+        var normalizedBase = _recoveryOptions.PublicBaseUrl.Trim().TrimEnd('/') + "/";
+        if (!Uri.TryCreate(normalizedBase, UriKind.Absolute, out var normalizedUri))
+            return null;
+
+        var combined = new Uri(normalizedUri, relativePath.TrimStart('/'));
         return $"{combined}?{query}";
     }
 
@@ -831,7 +839,7 @@ public sealed class AccountSecurityService : IAccountSecurityService
                CryptographicOperations.FixedTimeEquals(leftBytes, rightBytes);
     }
 
-    private static async Task<(bool Succeeded, bool IsLockedOut)> VerifyPasswordWithLockoutAsync(
+    internal static async Task<(bool Succeeded, bool IsLockedOut)> VerifyPasswordWithLockoutAsync(
         UserManager<User> userManager,
         User user,
         string password)

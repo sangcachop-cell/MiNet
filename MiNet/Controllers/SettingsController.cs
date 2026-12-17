@@ -157,12 +157,16 @@ namespace MiNet.Controllers
                     ? parsedId
                     : null;
 
-                // Public metadata check only; does not modify UserLogins.
+                // Block only if another user holds a verified OAuth claim; clear unverified metadata squatting.
                 var owner = await _usersService.GetUserByGitHubLoginAsync(login);
                 if (owner != null && owner.Id != loggedInUserId.Value)
                 {
-                    TempData["GitHubError"] = $"GitHub account @{login} is already linked to another MiNet profile.";
-                    return RedirectToAction("Index");
+                    if (owner.GitHubId.HasValue)
+                    {
+                        TempData["GitHubError"] = $"GitHub account @{login} is already linked to another MiNet profile.";
+                        return RedirectToAction("Index");
+                    }
+                    await _usersService.UnlinkGitHubAsync(owner.Id);
                 }
 
                 var result = await _gitHubService.GetUserLanguagesAsync(login);
@@ -189,6 +193,7 @@ namespace MiNet.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [RequestSizeLimit(12 * 1024 * 1024)]
         public async Task<IActionResult> UpdateProfilePicture(UpdateProfilePictureVM profilePictureVM)
         {
             var loggedInUserId = GetUserId();

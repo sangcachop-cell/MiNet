@@ -22,7 +22,7 @@
                     @foreach (var person in Model.Users)
                     {
                         <a asp-controller="Users" asp-action="Details" asp-route-userId="@person.Id" class="web-person">
-                            <img src="@MediaUrlHelper.Avatar(person.ProfilePictureUrl)" alt="" width="44" height="44" />
+                            <img src="@MediaUrlHelper.Avatar(person.ProfilePictureUrl)" alt="" width="44" height="44" class="rounded-full object-cover shrink-0" />
                             <span><strong>@person.Name</strong><span class="web-muted">@person.UserName</span><span class="web-bio">@person.Bio</span></span>
                         </a>
                     }
@@ -31,15 +31,17 @@
             }
             @if (Model.Type != "users")
             {
-                <div class="text-lg font-semibold text-black">Posts (@Model.PostsPagination.TotalCount) @Model.Hashtag</div>
-                <div id="posts-container" class="space-y-4">
-                    @if (Model.Posts.Count == 0) { <div class="web-panel">No posts match your search. Try another keyword or hashtag.</div> }
-                    @foreach (var post in Model.Posts)
-                    {
-                        <partial name="Home/_Post" model="post" view-data='new ViewDataDictionary(ViewData) { { "ShowAllComment", false } }' />
-                    }
-                </div>
-                <partial name="_Pagination" model="Model.PostsPagination" />
+                <section class="web-panel" aria-label="Post results">
+                    <div class="text-lg font-semibold text-black mb-3">Posts (@Model.PostsPagination.TotalCount) @Model.Hashtag</div>
+                    <div id="posts-container" class="space-y-4">
+                        @if (Model.Posts.Count == 0) { <p class="web-muted">No posts match your search. Try another keyword or hashtag.</p> }
+                        @foreach (var post in Model.Posts)
+                        {
+                            <partial name="Home/_Post" model="post" view-data='new ViewDataDictionary(ViewData) { { "ShowAllComment", false } }' />
+                        }
+                    </div>
+                    <partial name="_Pagination" model="Model.PostsPagination" />
+                </section>
             }
         }
     </div>
