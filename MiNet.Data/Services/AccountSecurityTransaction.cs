@@ -88,13 +88,7 @@ internal static class AccountSecurityTransaction
             tracked.State = EntityState.Detached;
         }
 
-        if (db.Database.IsSqlServer())
-        {
-            return await db.Users
-                .FromSqlInterpolated($"SELECT * FROM [dbo].[Users] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {userId}")
-                .SingleOrDefaultAsync();
-        }
-
+        await ParityQueries.LockUserRowAsync(db, userId);
         return await db.Users.SingleOrDefaultAsync(u => u.Id == userId);
     }
 

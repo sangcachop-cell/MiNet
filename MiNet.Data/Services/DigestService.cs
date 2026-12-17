@@ -46,19 +46,14 @@ namespace MiNet.Data.Services
 
         public async Task<int> SendWeeklyDigestsAsync(DateTime now, CancellationToken cancellationToken = default)
         {
+            const string digestLockResource = "minet:weekly-digest";
             var lockAcquired = false;
-            var sqlConnection = _context.Database.IsSqlServer() ? _context.Database.GetDbConnection() : null;
-            if (sqlConnection != null)
+            var connection = _context.Database.IsRelational() ? _context.Database.GetDbConnection() : null;
+            if (connection != null)
             {
-                if (sqlConnection.State != System.Data.ConnectionState.Open)
-                    await sqlConnection.OpenAsync(cancellationToken);
-
-                await using var lockCmd = sqlConnection.CreateCommand();
-                lockCmd.CommandText = "DECLARE @r INT; EXEC @r = sp_getapplock @Resource = N'minet:weekly-digest', @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0; SELECT @r;";
-                var lockResult = Convert.ToInt32(await lockCmd.ExecuteScalarAsync(cancellationToken));
-                if (lockResult < 0)
+                lockAcquired = await ParityQueries.TryAcquireSessionLockAsync(connection, digestLockResource, cancellationToken);
+                if (!lockAcquired)
                     return 0; // Another worker/admin trigger is already running.
-                lockAcquired = true;
             }
 
             try
@@ -67,12 +62,8 @@ namespace MiNet.Data.Services
             }
             finally
             {
-                if (lockAcquired && sqlConnection != null && sqlConnection.State == System.Data.ConnectionState.Open)
-                {
-                    await using var releaseCmd = sqlConnection.CreateCommand();
-                    releaseCmd.CommandText = "EXEC sp_releaseapplock @Resource = N'minet:weekly-digest', @LockOwner = 'Session';";
-                    await releaseCmd.ExecuteNonQueryAsync(CancellationToken.None);
-                }
+                if (lockAcquired && connection != null)
+                    await ParityQueries.ReleaseSessionLockAsync(connection, digestLockResource);
             }
         }
 

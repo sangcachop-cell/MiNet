@@ -65,8 +65,11 @@ namespace MiNet.Data.Services
             var query = ConversationsWithDetails().Where(c => c.Members.Any(m => m.UserId == userId));
             search = NormalizeSearch(search);
             if (search != null)
-                query = query.Where(c => (c.Title != null && c.Title.Contains(search)) ||
-                    c.Members.Any(m => !m.User.IsDeleted && (m.User.Name.Contains(search) || (m.User.UserName != null && !m.User.UserName.Contains("@") && m.User.UserName != m.User.Email && m.User.UserName.Contains(search)))));
+            {
+                var lowerSearch = search.ToLower();
+                query = query.Where(c => (c.Title != null && c.Title.ToLower().Contains(lowerSearch)) ||
+                    c.Members.Any(m => !m.User.IsDeleted && (m.User.Name.ToLower().Contains(lowerSearch) || (m.User.UserName != null && !m.User.UserName.Contains("@") && m.User.UserName != m.User.Email && m.User.UserName.ToLower().Contains(lowerSearch)))));
+            }
             var totalCount = await query.CountAsync();
             var conversations = await OrderConversations(query).Skip(skip).Take(take).ToListAsync();
             var counts = await UnreadCountsAsync(new[] { userId });
@@ -101,7 +104,7 @@ namespace MiNet.Data.Services
             if (!isGroup) return (await GetOrCreatePrivateConversationAsync(creator, ids.First(id => id != creator))).Conversation;
 
             Conversation conversation;
-            await using (var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable))
+            await using (var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted))
             {
                 await RequireActiveUserAsync(creator);
                 await ValidateInviteesAsync(creator, ids);
@@ -135,7 +138,7 @@ namespace MiNet.Data.Services
             var resource = $"minet:dm:{Math.Min(user1Id, user2Id)}:{Math.Max(user1Id, user2Id)}";
             Conversation conversation;
             var created = false;
-            await using (var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable))
+            await using (var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted))
             {
                 await LockAsync(resource);
                 await RequireActiveUserAsync(user1Id);
@@ -207,7 +210,11 @@ namespace MiNet.Data.Services
             var query = _context.Messages.AsNoTracking().Include(m => m.Sender).Where(m => m.ConversationId == conversationId);
             var latest = await query.MaxAsync(m => (int?)m.Id) ?? 0;
             search = NormalizeSearch(search);
-            if (search != null) query = query.Where(m => !m.IsDeleted && m.Content.Contains(search));
+            if (search != null)
+            {
+                var lowerSearch = search.ToLower();
+                query = query.Where(m => !m.IsDeleted && m.Content.ToLower().Contains(lowerSearch));
+            }
             var totalCount = await query.CountAsync();
             if (beforeId.HasValue) query = query.Where(m => m.Id < beforeId.Value);
             if (afterId.HasValue) query = query.Where(m => m.Id > afterId.Value);
@@ -576,7 +583,7 @@ namespace MiNet.Data.Services
 
         private async Task<IDbContextTransaction> BeginConversationWriteAsync(int conversationId)
         {
-            var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
             try
             {
                 await LockAsync($"minet:conversation:{conversationId}");
@@ -589,8 +596,7 @@ namespace MiNet.Data.Services
             }
         }
 
-        private Task<int> LockAsync(string resource) => _context.Database.ExecuteSqlInterpolatedAsync(
-            $"DECLARE @lockResult INT; EXEC @lockResult = sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 5000; IF @lockResult < 0 THROW 50001, 'Failed to acquire conversation lock.', 1;");
+        private Task LockAsync(string resource) => ParityQueries.LockAsync(_context, resource, timeoutSeconds: 5);
 
         private Task<int> TouchConversationAsync(int conversationId)
         {

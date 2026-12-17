@@ -13,32 +13,41 @@ MiNet is a modern developer social networking platform built with **ASP.NET Core
 ## 🛠️ Tech Stack
 
 - **Backend**: .NET 10 LTS (C#)
-- **Database**: SQL Server (EF Core 10)
+- **Database**: Oracle Database 23ai / 26ai Free (EF Core 10 — `Oracle.EntityFrameworkCore`)
 - **Web Frontend**: Razor Views, Tailwind CSS, JavaScript (SignalR + WebRTC)
 - **Mobile Client**: Flutter (`MiNet.Mobile`)
 - **Auth**: ASP.NET Core Identity, JWT Bearer + Refresh Token Rotation, OAuth 2.0 (Google, GitHub)
 
 ## ⚡ Quick Start (Out-of-the-box)
 
-If you have **Visual Studio** or the **.NET 10 SDK** installed with **SQL Server LocalDB**, you can run MiNet immediately:
+If you have **Visual Studio** or the **.NET 10 SDK** installed with **Oracle AI Database 26ai Free** (or Oracle 23ai Free), you can run MiNet immediately:
 
 1. **Clone the repository**:
    ```bash
    git clone https://github.com/tuantran2409/MiNet.git
    cd MiNet
    ```
-2. **Run the Project**:
+2. **Provision Oracle Schema**:
+   Edit placeholders in `scripts/oracle-setup.sql` and run as `SYS`:
+   ```bash
+   sqlplus sys/<SYS_PASSWORD>@localhost:1521/FREEPDB1 as sysdba @scripts/oracle-setup.sql
+   ```
+3. **Configure Connection String (local secret, never commit passwords)**:
+   ```bash
+   dotnet user-secrets --project MiNet set "ConnectionStrings:DefaultConnection" "User Id=MINET;Password=<MINET_PASSWORD>;Data Source=localhost:1521/FREEPDB1"
+   ```
+4. **Run the Project**:
    ```bash
    dotnet run --project MiNet
    ```
-   *The database will be automatically created and seeded with sample data on the first run.*
+   *All Oracle tables and seed data will be automatically created via EF Core migrations (`MiNet.Data/OracleMigrations`) on the first run.*
 
 ## ⚙️ Detailed Setup Instructions
 
 ### Prerequisites
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
-- [SQL Server](https://www.microsoft.com/sql-server/) (LocalDB or Express)
+- [Oracle AI Database 26ai Free](https://www.oracle.com/database/free/get-started/) (or Oracle 23ai Free, listening on `localhost:1521/FREEPDB1`)
 - [Visual Studio 2022](https://visualstudio.microsoft.com/vs/) (or VS Code / JetBrains Rider)
 
 ### Installation
@@ -50,11 +59,15 @@ If you have **Visual Studio** or the **.NET 10 SDK** installed with **SQL Server
    ```
 
 2. **Configure the Database**:
-   Use `MiNet/appsettings.Development.json` (gitignored) or `dotnet user-secrets` to override `ConnectionStrings:DefaultConnection` if needed (do not overwrite tracked `appsettings.json`):
+   Use `MiNet/appsettings.Development.json` (gitignored) or `dotnet user-secrets` to set `ConnectionStrings:DefaultConnection` (do not commit real passwords to tracked `appsettings.json`):
    ```json
    "ConnectionStrings": {
-     "DefaultConnection": "Server=(localdb)\\mssqllocaldb;Database=MiNet;Trusted_Connection=True;MultipleActiveResultSets=true"
+     "DefaultConnection": "User Id=MINET;Password=<MINET_PASSWORD>;Data Source=localhost:1521/FREEPDB1"
    }
+   ```
+   To run integration tests (`MiNet.Tests`), set user environment variable `MINET_TEST_ORACLE_ADMIN`:
+   ```bash
+   setx MINET_TEST_ORACLE_ADMIN "User Id=MINET_TEST_ADMIN;Password=<TEST_ADMIN_PASSWORD>;Data Source=localhost:1521/FREEPDB1"
    ```
 
 3. **Configure Secrets & OAuth (Optional)**:

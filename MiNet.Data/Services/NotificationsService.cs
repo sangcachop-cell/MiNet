@@ -204,7 +204,7 @@ namespace MiNet.Data.Services
                     break;
 
                 default:
-                    message = "";
+                    message = $"{userFullName} interacted with you";
                     break;
             }
 

@@ -1,0 +1,18 @@
+-- One-time Oracle setup for MiNet (Oracle Database 23ai Free, PDB FREEPDB1).
+-- Run as SYS:  sqlplus sys/<SYS_PASSWORD>@localhost:1521/FREEPDB1 as sysdba @scripts\oracle-setup.sql
+-- Replace both <...> passwords before running. Never commit real passwords.
+
+-- Application schema used by the web/API app.
+CREATE USER MINET IDENTIFIED BY "<MINET_PASSWORD>" DEFAULT TABLESPACE USERS QUOTA UNLIMITED ON USERS;
+GRANT CREATE SESSION, CREATE TABLE, CREATE SEQUENCE, CREATE TRIGGER, CREATE VIEW, CREATE PROCEDURE TO MINET;
+-- DBMS_LOCK replaces SQL Server sp_getapplock (chat/call/account/digest concurrency locks).
+GRANT EXECUTE ON SYS.DBMS_LOCK TO MINET;
+
+-- Test admin: creates and drops one throw-away schema per test class (like the old LocalDB GUID databases).
+CREATE USER MINET_TEST_ADMIN IDENTIFIED BY "<TEST_ADMIN_PASSWORD>";
+GRANT CREATE SESSION, CREATE USER, DROP USER, ALTER USER TO MINET_TEST_ADMIN;
+GRANT CREATE SESSION, CREATE TABLE, CREATE SEQUENCE, CREATE TRIGGER, CREATE VIEW, CREATE PROCEDURE,
+      UNLIMITED TABLESPACE TO MINET_TEST_ADMIN WITH ADMIN OPTION;
+GRANT EXECUTE ON SYS.DBMS_LOCK TO MINET_TEST_ADMIN WITH GRANT OPTION;
+
+EXIT;

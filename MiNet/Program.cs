@@ -31,7 +31,7 @@ builder.Services.AddControllersWithViews();
 
 // Database Configuration
 var dbConnectionString = builder.Configuration.GetConnectionString("DefaultConnection");
-builder.Services.AddDbContext<AppDbContext>(Options => Options.UseSqlServer(dbConnectionString));
+builder.Services.AddDbContext<AppDbContext>(Options => Options.UseOracle(dbConnectionString));
 
 // Services Configuration
 builder.Services.AddScoped<INotificationsService, NotificationsService>();

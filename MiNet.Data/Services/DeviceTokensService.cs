@@ -38,7 +38,7 @@ namespace MiNet.Data.Services
 
             // The per-token fence and DeviceTokens row change in one transaction. A delayed
             // request cannot pass the high-water check after a newer register/unregister.
-            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
             await EnsureActiveUserLockedAsync(userId, expectedStampHash);
             var fence = await AdvanceFenceAsync(tokenHash, registrationSequence);
 
@@ -104,7 +104,7 @@ namespace MiNet.Data.Services
                 throw new ArgumentOutOfRangeException(nameof(registrationSequence));
 
             var tokenHash = HashToken(trimmedToken);
-            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
             await EnsureActiveUserLockedAsync(userId, expectedStampHash);
             var fence = await AdvanceFenceAsync(tokenHash, registrationSequence);
             if (fence.Sequence > registrationSequence)
@@ -137,14 +137,13 @@ namespace MiNet.Data.Services
             if (token == null) return false;
             var tokenHash = HashToken(token);
 
-            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
             await EnsureActiveUserLockedAsync(userId, expectedStampHash);
             // Keep the same user -> token-fence -> device lock order as registration.
             // A remote installation's counter has no ordering relationship to this token.
-            var fence = await _context.DeviceTokenRegistrationFences.FromSqlInterpolated($"""
-                SELECT * FROM [DeviceTokenRegistrationFences] WITH (UPDLOCK, HOLDLOCK)
-                WHERE [TokenHash] = {tokenHash}
-                """).AsNoTracking().SingleOrDefaultAsync();
+            await ParityQueries.LockAsync(_context, $"minet:device-fence:{tokenHash}");
+            var fence = await _context.DeviceTokenRegistrationFences.AsNoTracking()
+                .SingleOrDefaultAsync(f => f.TokenHash == tokenHash);
             var device = await _context.DeviceTokens.AsNoTracking()
                 .SingleOrDefaultAsync(d => d.Id == deviceId && d.UserId == userId && d.Token == token);
             if (device == null) return false;
@@ -160,16 +159,19 @@ namespace MiNet.Data.Services
 
         private async Task<(long Sequence, bool Advanced)> AdvanceFenceAsync(string tokenHash, long registrationSequence)
         {
-            // HOLDLOCK protects the key range as well as an existing row, including first registration.
-            var affected = await _context.Database.ExecuteSqlInterpolatedAsync($@"
-MERGE [dbo].[DeviceTokenRegistrationFences] WITH (HOLDLOCK) AS target
-USING (VALUES ({tokenHash}, {registrationSequence})) AS source ([TokenHash], [RegistrationSequence])
-ON target.[TokenHash] = source.[TokenHash]
-WHEN MATCHED AND target.[RegistrationSequence] < source.[RegistrationSequence] THEN
-    UPDATE SET [RegistrationSequence] = source.[RegistrationSequence]
-WHEN NOT MATCHED THEN
-    INSERT ([TokenHash], [RegistrationSequence])
-    VALUES (source.[TokenHash], source.[RegistrationSequence]);");
+            // DBMS_LOCK serializes concurrent updates for this tokenHash, including first registration.
+            await ParityQueries.LockAsync(_context, $"minet:device-fence:{tokenHash}");
+            var affected = await _context.Database.ExecuteSqlInterpolatedAsync($"""
+                MERGE INTO "DeviceTokenRegistrationFences" target
+                USING (SELECT {tokenHash} AS "TokenHash", {registrationSequence} AS "RegistrationSequence" FROM DUAL) source
+                ON (target."TokenHash" = source."TokenHash")
+                WHEN MATCHED THEN
+                    UPDATE SET target."RegistrationSequence" = source."RegistrationSequence"
+                    WHERE target."RegistrationSequence" < source."RegistrationSequence"
+                WHEN NOT MATCHED THEN
+                    INSERT ("TokenHash", "RegistrationSequence")
+                    VALUES (source."TokenHash", source."RegistrationSequence")
+                """);
 
             var current = await _context.DeviceTokenRegistrationFences.AsNoTracking()
                 .Where(f => f.TokenHash == tokenHash)
@@ -182,10 +184,10 @@ WHEN NOT MATCHED THEN
         {
             // Keep account status stable until the device-token transaction commits. Admin lock/delete
             // and logout-all rotate stamp/status before purging registrations, so delayed requests fail.
+            await ParityQueries.LockUserRowAsync(_context, userId);
             var user = await _context.Users
-                .FromSqlInterpolated($"SELECT * FROM [dbo].[Users] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {userId}")
                 .AsNoTracking()
-                .SingleOrDefaultAsync();
+                .SingleOrDefaultAsync(u => u.Id == userId);
             var now = DateTimeOffset.Now;
             if (user == null || user.IsDeleted || user.LockoutEnd.HasValue && user.LockoutEnd > now)
                 throw new DeviceTokenRegistrationConflictException();

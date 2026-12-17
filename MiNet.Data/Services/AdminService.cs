@@ -109,20 +109,21 @@ namespace MiNet.Data.Services
             if (!string.IsNullOrWhiteSpace(query))
             {
                 var term = query.Trim();
+                var lowerTerm = term.ToLower();
                 if (int.TryParse(term, out var postId))
                 {
                     posts = posts.Where(p =>
                         p.Id == postId ||
-                        p.Content.Contains(term) ||
-                        p.User.Name.Contains(term) ||
-                        (p.User.UserName != null && p.User.UserName.Contains(term)));
+                        p.Content.ToLower().Contains(lowerTerm) ||
+                        p.User.Name.ToLower().Contains(lowerTerm) ||
+                        (p.User.UserName != null && p.User.UserName.ToLower().Contains(lowerTerm)));
                 }
                 else
                 {
                     posts = posts.Where(p =>
-                        p.Content.Contains(term) ||
-                        p.User.Name.Contains(term) ||
-                        (p.User.UserName != null && p.User.UserName.Contains(term)));
+                        p.Content.ToLower().Contains(lowerTerm) ||
+                        p.User.Name.ToLower().Contains(lowerTerm) ||
+                        (p.User.UserName != null && p.User.UserName.ToLower().Contains(lowerTerm)));
                 }
             }
 
@@ -486,9 +487,9 @@ namespace MiNet.Data.Services
             }
             if (!string.IsNullOrWhiteSpace(query))
             {
-                var term = query.Trim();
-                users = users.Where(u => u.Name.Contains(term) || (u.UserName != null && u.UserName.Contains(term)) ||
-                    (u.Email != null && u.Email.Contains(term)));
+                var lowerTerm = query.Trim().ToLower();
+                users = users.Where(u => u.Name.ToLower().Contains(lowerTerm) || (u.UserName != null && u.UserName.ToLower().Contains(lowerTerm)) ||
+                    (u.Email != null && u.Email.ToLower().Contains(lowerTerm)));
             }
             var result = new AdminUsersPage { TotalCount = await users.CountAsync() };
             if (skip < result.TotalCount)

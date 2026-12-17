@@ -44,7 +44,7 @@ namespace MiNet.Data.Services
                 var members = await ActivePrivateMembersAsync(conversationId);
                 if (!members.Contains(callerId)) throw Error(403, "Calls require an active private conversation with exactly two active members.");
                 targetId = members.Single(id => id != callerId);
-                foreach (var id in members.Order()) await LockAsync($"minet:call-user:{id}");
+                foreach (var id in members.OrderBy(id => ParityQueries.ComputeLockId($"minet:call-user:{id}"))) await LockAsync($"minet:call-user:{id}");
                 var busy = await _db.CallParticipants.AsNoTracking().AnyAsync(p => members.Contains(p.UserId) &&
                     (p.CallSession.Status == CallSessionStatus.Ringing || p.CallSession.Status == CallSessionStatus.Accepted || p.CallSession.Status == CallSessionStatus.Connected));
                 if (busy) throw Error(409, "One of the participants is already in a call.");
@@ -189,7 +189,7 @@ namespace MiNet.Data.Services
             await using (var transaction = await BeginConversationAsync(conversationId))
             {
                 var call = await LoadCurrentCallAsync(callId);
-                foreach (var id in call.Participants.Select(p => p.UserId).Order()) await LockAsync($"minet:call-user:{id}");
+                foreach (var id in call.Participants.Select(p => p.UserId).OrderBy(id => ParityQueries.ComputeLockId($"minet:call-user:{id}"))) await LockAsync($"minet:call-user:{id}");
                 await RequireCurrentParticipantsAsync(call, userId);
                 if (action is not (CallAction.End or CallAction.Cancel or CallAction.Decline))
                     RequireRecoveryWindow(call);
@@ -213,7 +213,7 @@ namespace MiNet.Data.Services
             {
                 var call = await LoadCurrentCallAsync(callId);
                 if (!CallLifecycle.IsActive(call.Status)) return;
-                foreach (var id in call.Participants.Select(p => p.UserId).Order()) await LockAsync($"minet:call-user:{id}");
+                foreach (var id in call.Participants.Select(p => p.UserId).OrderBy(id => ParityQueries.ComputeLockId($"minet:call-user:{id}"))) await LockAsync($"minet:call-user:{id}");
                 var now = DateTime.Now;
                 var members = await CurrentActiveMemberIdsAsync(conversationId);
                 string? reason = null;
@@ -317,8 +317,7 @@ namespace MiNet.Data.Services
             catch { await transaction.DisposeAsync(); throw; }
         }
 
-        private Task<int> LockAsync(string resource) => _db.Database.ExecuteSqlInterpolatedAsync(
-            $"DECLARE @lockResult INT; EXEC @lockResult = sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 5000; IF @lockResult < 0 THROW 50002, 'Failed to acquire call lock.', 1;");
+        private Task LockAsync(string resource) => ParityQueries.LockAsync(_db, resource, timeoutSeconds: 5);
 
         private async Task<CallSessionApiDto> MapAsync(int id) => Map(await _db.CallSessions.AsNoTracking()
             .Include(c => c.Participants).ThenInclude(p => p.User).SingleAsync(c => c.Id == id));

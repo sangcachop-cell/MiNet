@@ -321,8 +321,37 @@ namespace MiNet.Data
                 .HasIndex(fr => new { fr.SenderId, fr.Status });
 
             modelBuilder.Entity<User>()
-                .HasIndex(u => u.GitHubLogin)
-                .HasFilter("[GitHubLogin] IS NOT NULL");
+                .HasIndex(u => u.GitHubLogin);
+
+            // Oracle column mappings: NCLOB for long/nullable-empty text, compact max lengths for indexed strings.
+            modelBuilder.Entity<Post>()
+                .Property(p => p.Content)
+                .HasColumnType("NCLOB")
+                .IsRequired(false)
+                .UsePropertyAccessMode(PropertyAccessMode.Property);
+
+            modelBuilder.Entity<Message>()
+                .Property(m => m.Content)
+                .HasColumnType("NCLOB")
+                .IsRequired(false)
+                .UsePropertyAccessMode(PropertyAccessMode.Property);
+
+            modelBuilder.Entity<IdentityUserToken<int>>()
+                .Property(t => t.Value)
+                .HasColumnType("NCLOB");
+
+            modelBuilder.Entity<IdentityUserClaim<int>>()
+                .Property(c => c.ClaimValue)
+                .HasColumnType("NCLOB");
+
+            modelBuilder.Entity<PostRepoShare>().Property(r => r.RepoFullName).HasMaxLength(200);
+            modelBuilder.Entity<RepoBookmark>().Property(b => b.RepoFullName).HasMaxLength(200);
+            modelBuilder.Entity<UserLanguage>().Property(l => l.Language).HasMaxLength(100);
+            modelBuilder.Entity<FriendRequest>().Property(fr => fr.Status).HasMaxLength(50);
+            modelBuilder.Entity<Notification>().Property(n => n.Type).HasMaxLength(50);
+            modelBuilder.Entity<Hashtag>().Property(h => h.Name).HasMaxLength(100);
+            modelBuilder.Entity<Conversation>().Property(c => c.Title).HasMaxLength(100);
+            modelBuilder.Entity<CallSession>().Property(c => c.EndReason).HasMaxLength(100);
         }
     }
 }

@@ -4,9 +4,15 @@ namespace MiNet.Data.Models
 {
     public class Post
     {
+        private string _content = string.Empty;
+
         [Key]
         public int Id { get; set; }
-        public String Content { get; set; } = string.Empty;
+        public String Content
+        {
+            get => _content;
+            set => _content = value ?? string.Empty;
+        }
         public String? ImageUrl { get; set; }
 
         // Canonical language tag ("csharp", "python"...): from the code fence the post holds
