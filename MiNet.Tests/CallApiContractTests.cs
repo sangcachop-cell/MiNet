@@ -29,7 +29,9 @@ public sealed class CallApiContractTests : IDisposable
 
     public CallApiContractTests()
     {
+#pragma warning disable ASPDEPR004, ASPDEPR008 // TestServer(IWebHostBuilder) is used solely to isolate MVC/JWT contract tests.
         _server = new TestServer(new WebHostBuilder().ConfigureServices(services =>
+#pragma warning restore ASPDEPR004, ASPDEPR008
         {
             services.AddLogging();
             services.AddCors(options => options.AddPolicy("MobileApi", policy => policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));

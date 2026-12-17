@@ -4,7 +4,7 @@ using Oracle.ManagedDataAccess.Client;
 namespace MiNet.Tests.Infrastructure;
 
 /// <summary>Owns exactly one throwaway Oracle schema/user; refuses to touch any other user.</summary>
-internal sealed class OwnedLocalDb : IAsyncDisposable
+internal sealed class OwnedOracleSchema : IAsyncDisposable
 {
     internal const string AdminEnvVar = "MINET_TEST_ORACLE_ADMIN";
     internal const string Prefix = "MINET_TEST_";
@@ -40,7 +40,7 @@ internal sealed class OwnedLocalDb : IAsyncDisposable
             UserID = userId,
             Password = password,
             DataSource = dataSource,
-            Pooling = false,
+            Pooling = true,
             ConnectionTimeout = 30
         }.ConnectionString;
 
@@ -93,7 +93,7 @@ internal sealed class OwnedLocalDb : IAsyncDisposable
         await admin.OpenAsync();
 
         Exception? lastError = null;
-        for (var attempt = 0; attempt < 6; attempt++)
+        for (var attempt = 0; attempt < 10; attempt++)
         {
             try
             {
@@ -103,8 +103,9 @@ internal sealed class OwnedLocalDb : IAsyncDisposable
             }
             catch (OracleException ex) when (ex.Number == 1940) // ORA-01940: cannot drop a user that is currently connected
             {
+                OracleConnection.ClearAllPools();
                 lastError = ex;
-                await Task.Delay(250);
+                await Task.Delay(300);
             }
         }
         if (lastError != null)

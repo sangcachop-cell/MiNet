@@ -636,10 +636,17 @@ html.dark .box,
 html.dark .web-panel,
 html.dark .admin-card,
 html.dark .uk-dropdown,
+html.dark .uk-drop,
 html.dark .post-options-dropdown {
     background-color: #1e293b !important;
     color: #e2e8f0 !important;
     border-color: #334155 !important;
+    opacity: 1 !important;
+}
+html.dark .bg-white h1,
+html.dark .bg-white h2,
+html.dark .bg-white h3 {
+    color: #f8fafc;
 }
 html.dark .minet-nav-link {
     color: #cbd5e1;

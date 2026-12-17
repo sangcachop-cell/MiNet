@@ -84,7 +84,7 @@ namespace MiNet.Data.Helpers
         {
             ("csharp", "Kinh nghiệm xương máu hôm nay: API feed vọt lên 900ms sau khi thêm 4 cái `.Include()` lồng nhau. Đổi sang `AsNoTracking().AsSplitQuery()` phát p95 tụt xuống còn 92ms luôn.", "var feed = await db.Posts\n    .AsNoTracking()\n    .AsSplitQuery()\n    .Where(p => !p.IsDeleted && !p.IsPrivate)\n    .OrderByDescending(p => p.DateCreated)\n    .Take(20)\n    .ToListAsync(ct);", "#dotnet #csharp #toiuu #sql"),
             ("csharp", "Mẹo nhỏ cho anh em làm .NET 10: đừng bao giờ nuốt mất `CancellationToken` ở tầng Service. Truyền `ct` xuống tận EF Core giúp giải phóng thread ngay khi user hủy request giữa chừng.", "public Task<List<Post>> SearchAsync(string q, CancellationToken ct) =>\n    _db.Posts.AsNoTracking().Where(p => p.Content.Contains(q)).Take(30).ToListAsync(ct);", "#dotnet #cleancode #laptrinh"),
-            ("csharp", "Mới fix xong lỗi race condition lúc logout trên mọi thiết bị bằng cách khóa `sp_getapplock` trong SQL Server trước khi xoay vòng SecurityStamp. Token cũ hết cửa lọt.", "await db.Database.ExecuteSqlInterpolatedAsync(\n    $\"EXEC sp_getapplock @Resource = {lockKey}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 5000;\");", "#dotnet #security #baomat #sql"),
+            ("csharp", "Mới fix xong lỗi race condition lúc logout trên mọi thiết bị bằng cách khóa `DBMS_LOCK.REQUEST` trong Oracle 26ai trước khi xoay vòng SecurityStamp. Token cũ hết cửa lọt.", "await db.Database.ExecuteSqlInterpolatedAsync(\n    $\"BEGIN v_res := DBMS_LOCK.REQUEST(id => {lockId}, lockmode => DBMS_LOCK.X_MODE, timeout => 5, release_on_commit => TRUE); END;\");", "#dotnet #security #baomat #oracle"),
             ("java", "Bài học sau sự cố sập pool HikariCP lúc nửa đêm: gọi webhook thanh toán chậm ngay trong `@Transactional` làm nghẽn sạch connection DB. Luôn đẩy HTTP call ra ngoài transaction nhé anh em.", "@Service\npublic class BillingFacade {\n    public Receipt charge(OrderCmd cmd) {\n        var gateway = paymentClient.authorize(cmd); // ngoai TX\n        return billingTxService.persistReceipt(cmd, gateway);\n    }\n}", "#java #kinhnghiem #hethong #systemdesign"),
             ("typescript", "Bên dự án NestJS mình đổi phân trang từ `OFFSET` sang keyset `(createdAt, id)`, kết quả lướt tới trang 500 vẫn nhanh y hệt trang đầu dù bảng có hơn 2 triệu dòng.", "const rows = await prisma.message.findMany({\n  where: { conversationId, id: { lt: beforeId } },\n  orderBy: { id: 'desc' },\n  take: 30,\n});", "#typescript #sql #toiuu #performance"),
             ("go", "Service Go bị tăng RAM liên tục khi traffic giật cục, hóa ra do chưa giới hạn worker pool và quên `GOMEMLIMIT`. Share lại đoạn graceful shutdown chuẩn tụi mình đang dùng:", "ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)\ndefer stop()\n<-ctx.Done()\nshutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)\ndefer cancel()\n_ = srv.Shutdown(shutdownCtx)", "#golang #devops #toiuu"),
@@ -127,7 +127,7 @@ namespace MiNet.Data.Helpers
             ("javascript", "Kinh nghiệm làm WebRTC: lúc tắt cuộc gọi mà chỉ `.close()` `RTCPeerConnection` quên `.stop()` từng `MediaStreamTrack` là đèn camera trên laptop vẫn sáng trưng.", "localStream?.getTracks().forEach(track => track.stop());\npeerConnection?.close();\npeerConnection = null;", "#webrtc #javascript #fixbug"),
 
             ("typescript", "Dẹp được 90% ca Playwright test chập chờn trên CI sau khi bỏ hết `waitForTimeout(1000)` và chuyển sang chờ đúng API response trả về.", "await Promise.all([\n  page.waitForResponse(r => r.url().includes('/api/posts') && r.status() === 200),\n  page.getByRole('button', { name: 'Publish' }).click(),\n]);", "#playwright #testing #typescript"),
-            ("csharp", "Mẹo viết integration test với SQL Server LocalDB trong xUnit: mỗi class test tự tạo một DB tên GUID riêng rồi `DROP DATABASE` lúc dọn dẹp để chạy song song không đụng nhau.", "var dbName = $\"MiNetTest_{Guid.NewGuid():N}\";\n// Migrate, chay test tren SQL that, roi DROP DATABASE trong DisposeAsync", "#testing #dotnet #sql"),
+            ("csharp", "Mẹo viết integration test với Oracle 26ai Free trong xUnit: mỗi class test tự tạo một schema riêng rồi `DROP USER ... CASCADE` lúc dọn dẹp để chạy song song không đụng nhau.", "var schema = $\"MINET_TEST_{Guid.NewGuid():N}\"[..27].ToUpperInvariant();\n// Migrate, chay test tren Oracle that, roi DROP USER ... CASCADE trong DisposeAsync", "#testing #dotnet #oracle"),
             ("dart", "Widget test mà mock hết HTTP đôi khi bỏ sót lỗi đổi tên field JSON từ backend. Thêm bài test parse file fixture thật giúp bắt được lỗi đổi `totalCount` trước khi lên prod.", "test('PagedPosts parse dung du lieu server', () {\n  final page = PagedPosts.fromJson(fixtureMap);\n  expect(page.totalCount, greaterThan(0));\n  expect(page.hasMore, isTrue);\n});", "#flutter #testing #dart"),
 
             ("bash", "Thói quen nhỏ giúp tốc độ review PR của team tăng gấp đôi: luôn kèm 2-3 dòng lệnh kiểm chứng và ảnh chụp trước/sau vào phần mô tả PR.", "git diff --stat origin/main...HEAD\ndotnet test --filter Category=Fast", "#codereview #kinhnghiem #cleancode")
@@ -221,7 +221,7 @@ namespace MiNet.Data.Helpers
             ("Tối ưu cache khi build Docker: luôn `COPY *.csproj` / `package-lock.json` để restore gói trước rồi mới copy toàn bộ source code. Team mình tiết kiệm được cả tiếng chờ CI mỗi ngày.", "#docker #devops #toiuu", false),
             ("3 năm code Rust tay ngang, điều giá trị nhất mình học được để áp dụng ngược lại cho C# và TypeScript không phải tốc độ — mà là tư duy rõ ràng về vòng đời dữ liệu và xử lý lỗi.", "#rust #tamsu #cleancode", false),
             ("Góc nhìn tuyển dụng IT: một buổi ngồi debug chung 45 phút trên một PR đang lỗi cho thấy thực lực ứng viên rõ gấp 10 lần mấy bài đảo cây nhị phân trên bảng trắng.", "#phongvan #tamsu #kinhnghiem", false),
-            ("Mới viết tool đo độ trễ local cho 5 API chính — p95 dao động khoảng 53ms đến 141ms trên LocalDB. Ghi lại làm mốc chuẩn để sau thêm tính năng không bị chậm đi.", "#performance #testing #dotnet", true),
+            ("Mới viết tool đo độ trễ local cho 5 API chính — p95 dao động khoảng 53ms đến 141ms trên Oracle 26ai Free. Ghi lại làm mốc chuẩn để sau thêm tính năng không bị chậm đi.", "#performance #testing #dotnet", true),
             ("Nếu endpoint hủy đăng ký push notification trên mobile không kiểm tra số thứ tự tăng dần, một request mạng chậm từ phiên đăng nhập cũ có thể vô tình xóa nhầm token của máy mới.", "#security #hethong #fixbug", false),
             ("Kinh nghiệm làm Frontend: thay vì đồng bộ giá trị qua 3 cái `useEffect` chồng chéo, hãy tính toán trực tiếp lúc render. Nửa số lỗi nháy giao diện của team biến mất nhờ xóa bớt state thừa.", "#react #typescript #cleancode", false),
             ("Vừa hoàn thiện điều hướng bàn phím, nhãn ARIA và modal `<dialog>` đồng bộ cho toàn bộ trang quản trị Admin. Không còn hộp thoại alert mặc định nào của trình duyệt nữa.", "#a11y #javascript #congnghe", true),
@@ -262,7 +262,7 @@ namespace MiNet.Data.Helpers
         {
             "Lưu ý một điểm đánh đổi của `AsSplitQuery()`: dưới mức cô lập Read Committed, nếu có transaction khác ghi chen giữa 2 câu SELECT thì dữ liệu con có thể lệch nhẹ trừ khi bọc trong snapshot.",
             "Bạn đã đo thử lượng cấp phát bộ nhớ lúc tải cao chưa? Bên mình đổi `.ToList()` trong vòng lặp nóng sang `ArrayPool<T>` giảm được tầm 30% thời gian dừng GC.",
-            "Tháng trước team mình cũng dính y chang deadlock này! Sắp xếp thứ tự ID tăng dần trước khi khóa `sp_getapplock` là hết hẳn khóa chéo.",
+            "Tháng trước team mình cũng dính y chang deadlock này! Sắp xếp thứ tự ID tăng dần trước khi khóa `DBMS_LOCK` là hết hẳn khóa chéo.",
             "Bài viết rất thực tế. Nhưng nếu client gửi request xong bị rớt mạng trước khi nhận HTTP 200 thì sao? Dùng thêm Idempotency Key giúp tránh tạo trùng dữ liệu đấy.",
             "Bạn có so sánh dung lượng index tăng thêm khi nhét nhiều cột vào `INCLUDE` không? Với bảng ghi nhiều tụi mình chỉ giữ tối đa 2-3 cột nhẹ thôi.",
             "Truyền `CancellationToken` xuyên suốt đúng là cứu cánh, hồi trước bên mình bị treo đống connection SQL chỉ vì user bấm back liên tục lúc đang search.",
@@ -367,11 +367,11 @@ namespace MiNet.Data.Helpers
         private static readonly (string Title, string Welcome, string[] Messages)[] GroupChatScripts =
         {
             (BulkMarkerGroupTitle,
-             "Chào mừng đến với Hội Backend .NET & SQL — nơi trao đổi ASP.NET Core, EF Core, SQL Server và tối ưu API.",
+             "Chào mừng đến với Hội Backend .NET & Oracle — nơi trao đổi ASP.NET Core, EF Core, Oracle 26ai và tối ưu API.",
              new[]
              {
                  "Nhắc anh em: trước khi merge nhớ chạy `dotnet build MiNet.sln -c Release` và soi lại câu query EF Core sinh ra nhé.",
-                 "Vừa đẩy bản tối ưu split-query cho `PostsService`, độ trễ p95 của `/api/feed` trên LocalDB tụt xuống dưới 100ms rồi.",
+                 "Vừa đẩy bản tối ưu split-query cho `PostsService`, độ trễ p95 của `/api/feed` trên Oracle 26ai tụt xuống dưới 100ms rồi.",
                  "Lưu ý nhẹ: `GET /api/calls/history` bắt buộc truyền `?conversationId=` và có kiểm tra quyền thành viên trong DB.",
                  "Có ai đo thử hiệu năng `ExecuteUpdateAsync` so với load entity lên rồi update khi đánh dấu đã đọc hàng loạt chưa?",
                  "`ExecuteUpdateAsync` không phải track 200 object vào RAM nên thời gian xử lý read-all nhanh gấp 4 lần luôn."
@@ -423,7 +423,7 @@ namespace MiNet.Data.Helpers
                  "PolicyScheme `HubCookieOrBearer` tách biệt hoàn toàn Cookie và JWT Bearer trên 3 SignalR hub khi chạy chung localhost.",
                  "Kiểm tra magic bytes của file ảnh upload đã chặn được các file giả mạo phần mở rộng với HTTP 400.",
                  "Nhắc chung: tuyệt đối không đưa JWT key hay OAuth secret vào `appsettings.json`, chỉ lưu ở `dotnet user-secrets`.",
-                 "Cơ chế xóa token push notification đa thiết bị đã nâng fence SHA-256 trong transaction Serializable.",
+                 "Cơ chế xóa token push notification đa thiết bị đã nâng fence SHA-256 kèm khóa `DBMS_LOCK` + `MERGE INTO`.",
                  "Hoàn tất rà soát OWASP: rate limit đăng nhập, chống CSRF trên form MVC và header CSP đều đang bật."
              }),
             ("Rust, C++ & Hệ thống",
@@ -442,7 +442,7 @@ namespace MiNet.Data.Helpers
              {
                  "Mọi PR đều kiểm tra đủ 401 khi chưa đăng nhập, 403 khi sai chủ sở hữu và đối chiếu trực tiếp dữ liệu SQL.",
                  "Xóa sạch các lệnh chờ cứng `sleep` trong Playwright giúp 10 lần chạy liên tiếp pass cả 10 không chập chờn.",
-                 "Mỗi class test dùng một LocalDB tên GUID riêng nên chạy song song không bao giờ đụng migration.",
+                 "Mỗi class test dùng một schema Oracle riêng nên chạy song song không bao giờ đụng migration.",
                  "Hôm nay vừa chạy kiểm tra toàn bộ 100 tài khoản qua REST API và Web MVC đều pass 100%.",
                  "Nhớ dọn dẹp refresh token test và dữ liệu tạm sau khi chạy xong kiểm thử tự động nhé."
              }),

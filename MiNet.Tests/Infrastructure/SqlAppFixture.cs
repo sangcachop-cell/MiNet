@@ -33,7 +33,7 @@ public sealed record TestAccount(int Id, string Email, string Password, string U
 
 public sealed class SqlAppFixture : IAsyncLifetime
 {
-    private readonly OwnedLocalDb _database = new();
+    private readonly OwnedOracleSchema _database = new();
     private AuditApplicationFactory? _factory;
     internal RecordingPushService Push { get; } = new();
     internal RecordingAccountEmailSender EmailSender { get; } = new();
@@ -176,7 +176,7 @@ public sealed class SqlAppFixture : IAsyncLifetime
         }
     }
 
-    private sealed class AuditApplicationFactory(OwnedLocalDb database, RecordingPushService push, RecordingAccountEmailSender emailSender)
+    private sealed class AuditApplicationFactory(OwnedOracleSchema database, RecordingPushService push, RecordingAccountEmailSender emailSender)
         : WebApplicationFactory<Program>
     {
         private readonly string _signingKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));

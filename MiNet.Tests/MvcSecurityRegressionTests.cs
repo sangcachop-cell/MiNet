@@ -256,9 +256,10 @@ public class MvcSecurityRegressionTests(SqlAppFixture app)
 
     private static Dictionary<string, string> FormFields(string html, string action)
     {
-        var form = Assert.Single(Regex.Matches(html, @"<form\b[^>]*>.*?</form>", RegexOptions.Singleline | RegexOptions.IgnoreCase)
-            .Cast<Match>().Select(m => m.Value)
-            .Where(value => Attribute(value, "action") == action));
+        var form = Assert.Single(
+            Regex.Matches(html, @"<form\b[^>]*>.*?</form>", RegexOptions.Singleline | RegexOptions.IgnoreCase)
+                .Cast<Match>().Select(m => m.Value),
+            value => Attribute(value, "action") == action);
         return Regex.Matches(form, @"<input\b[^>]*>", RegexOptions.IgnoreCase).Cast<Match>()
             .Where(m => Attribute(m.Value, "name") != null)
             .ToDictionary(m => Attribute(m.Value, "name")!, m => Attribute(m.Value, "value") ?? string.Empty);

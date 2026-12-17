@@ -100,7 +100,7 @@ for (const open of [false, true]) {
                 if (scenario === 'edit') assert.equal(result.lastMessage.content, 'Edited live');
                 if (action === 'SetMute') assert.equal(result.isMuted, true, 'unrelated events must not discard a valid mute acknowledgement');
                 if (action === 'RenameGroup') assert.equal(result.title, 'Renamed');
-                assert.equal(h.element('chat-total').textContent, live.totalUnreadCount);
+                assert.equal(h.element('chat-total').textContent, String(live.totalUnreadCount));
                 if (open && scenario === 'delete') { assert.equal(h.api.messages.get(100).isDeleted, true); assert.equal(h.api.messages.get(100).fileUrl, null); }
                 if (open && scenario === 'edit') assert.equal(h.api.messages.get(100).content, 'Edited live');
                 await h.flush();

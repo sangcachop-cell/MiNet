@@ -504,7 +504,7 @@ public class ChatRegressionTests(SqlAppFixture app)
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var connection = new OracleConnectionStringBuilder(db.Database.GetConnectionString());
-        OwnedLocalDb.ValidateOwnedName(connection.UserID, app.DatabaseName);
+        OwnedOracleSchema.ValidateOwnedName(connection.UserID, app.DatabaseName);
         Assert.Equal("Oracle.EntityFrameworkCore", db.Database.ProviderName);
         return await action(scope.ServiceProvider.GetRequiredService<IChatService>());
     }

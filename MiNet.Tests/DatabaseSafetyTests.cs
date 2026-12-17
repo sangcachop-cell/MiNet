@@ -14,7 +14,7 @@ public class DatabaseSafetyTests
     public void GuardRejectsAnyDatabaseOutsideExactOwnedGuid(string candidate)
     {
         const string owned = "MINET_TEST_0123456789ABCDEF";
-        Assert.Throws<InvalidOperationException>(() => OwnedLocalDb.ValidateOwnedName(candidate, owned));
+        Assert.Throws<InvalidOperationException>(() => OwnedOracleSchema.ValidateOwnedName(candidate, owned));
     }
 
     [Fact]
@@ -22,7 +22,7 @@ public class DatabaseSafetyTests
     {
         const string owned = "MINET_TEST_0123456789ABCDEF";
         const string other = "MINET_TEST_AAAAAAAAAAAAAAAA";
-        Assert.Throws<InvalidOperationException>(() => OwnedLocalDb.ValidateOwnedName(other, owned));
-        OwnedLocalDb.ValidateOwnedName(owned, owned);
+        Assert.Throws<InvalidOperationException>(() => OwnedOracleSchema.ValidateOwnedName(other, owned));
+        OwnedOracleSchema.ValidateOwnedName(owned, owned);
     }
 }

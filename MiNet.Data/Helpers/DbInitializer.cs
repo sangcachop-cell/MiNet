@@ -154,28 +154,28 @@ namespace MiNet.Data.Helpers
                 (alice, "Just upgraded our API to .NET 10 LTS and tuned EF Core split queries for the feed. #dotnet #efcore #backend\n```csharp\nvar items = await db.Posts.AsNoTracking().AsSplitQuery().Take(20).ToListAsync();\n```", "C#", false, 120, null),
                 (bob, "Sharing a clean pattern for Flutter ChangeNotifier + SignalR reconnect without duplicate messages. #flutter #signalr #mobile\n```dart\nFuture<void> syncGap(int afterId) async => await repo.getMessages(afterId: afterId);\n```", "Dart", false, 114, null),
                 (carol, "Finished auditing WCAG AA contrast across Light and Dark modes on desktop and 390px mobile viewports. #css #a11y #web", "CSS", false, 108, null),
-                (david, "Benchmarking SQL Server index coverage on Notifications and Feed queries â€” p95 dropped under 170ms locally. #sql #performance #database", "SQL", false, 102, null),
+                (david, "Benchmarking Oracle 26ai index coverage on Notifications and Feed queries — p95 dropped under 170ms locally. #oracle #sql #performance #database", "SQL", false, 102, null),
                 (eva, "Exploring WebRTC ICE candidate trickling and media track cleanup on pagehide. #webrtc #networking #realtime", "Rust", false, 96, null),
                 (frank, "Remember to separate Cookie and Bearer auth schemes on SignalR hubs when running Web and SPA on localhost! #security #aspnetcore #devops", "C#", false, 90, null),
                 (grace, "All 306 Flutter tests and 220 SQL integration tests are green on the release branch. #testing #qa #flutter", "Dart", false, 84, null),
-                (henry, "Check out dotnet/aspnetcore â€” still one of the best references for modern web architecture. #dotnet #opensource", "C#", false, 78, ("dotnet/aspnetcore", "ASP.NET Core is a cross-platform .NET framework for building modern cloud-based web applications.", "C#", 36200, 10400)),
+                (henry, "Check out dotnet/aspnetcore — still one of the best references for modern web architecture. #dotnet #opensource", "C#", false, 78, ("dotnet/aspnetcore", "ASP.NET Core is a cross-platform .NET framework for building modern cloud-based web applications.", "C#", 36200, 10400)),
                 (bob, "flutter/flutter 3.x rendering improvements make web and Android parity much smoother. #flutter #opensource", "Dart", false, 72, ("flutter/flutter", "Flutter makes it easy and fast to build beautiful apps for mobile and beyond.", "Dart", 168000, 28100)),
                 (carol, "tailwindlabs/tailwindcss v3 utility patterns for responsive two-column feeds. #css #frontend #opensource", "CSS", false, 68, ("tailwindlabs/tailwindcss", "A utility-first CSS framework for rapid UI development.", "CSS", 85400, 4300)),
                 (david, "tiangolo/fastapi remains my favorite Python reference for typed OpenAPI contracts. #python #api #opensource", "Python", false, 64, ("fastapi/fastapi", "FastAPI framework, high performance, easy to learn, fast to code, ready for production.", "Python", 80500, 6900)),
                 (eva, "tokio-rs/tokio async runtime notes for high-concurrency network services. #rust #async #opensource", "Rust", false, 60, ("tokio-rs/tokio", "A runtime for writing reliable asynchronous applications with Rust.", "Rust", 27800, 2600)),
                 (alice, "Private architecture scratchpad: evaluating Redis backplane only when moving past single-node deployment. #architecture #notes", "C#", true, 56, null),
                 (bob, "Private mobile release checklist: verify Android notification channel and deep links on physical hardware. #mobile #release", "Dart", true, 54, null),
-                (frank, "Never cache 403/429 GitHub rate-limit responses â€” always let the next request retry cleanly. #github #caching #backend", "Go", false, 50, null),
-                (grace, "Tip: use unique GUID database names per test fixture so parallel SQL integration runs never collide. #testing #sql #dotnet", "C#", false, 46, null),
+                (frank, "Never cache 403/429 GitHub rate-limit responses — always let the next request retry cleanly. #github #caching #backend", "Go", false, 50, null),
+                (grace, "Tip: use isolated Oracle schemas per test fixture so parallel integration runs never collide. #testing #oracle #dotnet", "C#", false, 46, null),
                 (henry, "Quick TypeScript helper for debouncing search input and ignoring stale responses. #typescript #frontend\n```typescript\nconst controller = new AbortController();\nawait fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: controller.signal });\n```", "TypeScript", false, 42, null),
-                (alice, "Rotating SecurityStamp inside a serialized sp_getapplock transaction guarantees instant JWT revocation on logout-all. #security #dotnet", "C#", false, 38, null),
+                (alice, "Rotating SecurityStamp inside a serialized Oracle DBMS_LOCK transaction guarantees instant JWT revocation on logout-all. #security #oracle #dotnet", "C#", false, 38, null),
                 (bob, "Implemented inline comments on PostDetailScreen so tapping a notification opens the exact discussion immediately. #flutter #ux", "Dart", false, 34, null),
                 (carol, "Replacing window.prompt with native HTML dialog elements improves keyboard navigation and screen reader focus. #web #a11y", "JavaScript", false, 30, null),
                 (david, "Python snippet for calculating p50 and p95 latency from local benchmark logs. #python #performance\n```python\np95 = sorted(samples)[int(len(samples) * 0.95)]\n```", "Python", false, 26, null),
                 (eva, "Why monotonic read receipts prevent out-of-order HTTP requests from rolling back unread badges. #realtime #chat", "Rust", false, 22, null),
                 (frank, "Added Content-Security-Policy and X-Content-Type-Options: nosniff across all static media endpoints. #security #devops", "Go", false, 18, null),
                 (grace, "Regression tests for cross-device FCM token deletion now enforce server-side high-water fences. #testing #security", "C#", false, 16, null),
-                (henry, "Comparing Most Stars vs Rising Fast heuristics on GitHub Explore â€” age-normalized stars/day surfaces newer gems. #github #explore", "TypeScript", false, 14, null),
+                (henry, "Comparing Most Stars vs Rising Fast heuristics on GitHub Explore — age-normalized stars/day surfaces newer gems. #github #explore", "TypeScript", false, 14, null),
                 (alice, "Added pagination and structured audit logs to Admin ReportedPosts moderation queue. #dotnet #admin", "C#", false, 12, null),
                 (bob, "Fullscreen image viewer with pinch-to-zoom is live in the Flutter feed! #flutter #mobile", "Dart", false, 10, null),
                 (carol, "Stories preview rail now shows author avatars and clean placeholders when legacy uploads are absent. #web #ui", "CSS", false, 8, null),
@@ -270,11 +270,11 @@ namespace MiNet.Data.Helpers
             );
             db.Comments.AddRange(
                 new Comment { PostId = seededPosts[0].Id, UserId = bob.Id, Content = "Split queries saved us from cartesian explosion on comments too!", DateCreated = now.AddHours(-40), DateUpdated = now.AddHours(-40) },
-                new Comment { PostId = seededPosts[1].Id, UserId = alice.Id, Content = "Clean cursor recovery pattern â€” pairs nicely with afterId/throughId.", DateCreated = now.AddHours(-35), DateUpdated = now.AddHours(-35) },
+                new Comment { PostId = seededPosts[1].Id, UserId = alice.Id, Content = "Clean cursor recovery pattern — pairs nicely with afterId/throughId.", DateCreated = now.AddHours(-35), DateUpdated = now.AddHours(-35) },
                 new Comment { PostId = seededPosts[7].Id, UserId = grace.Id, Content = "Bookmarked for our architecture defense slides.", DateCreated = now.AddHours(-12), DateUpdated = now.AddHours(-12) }
             );
 
-            // 3. Controlled Reported Posts (last 2 posts, 2 reports and 1 report â€” visible in /Admin/ReportedPosts)
+            // 3. Controlled Reported Posts (last 2 posts, 2 reports and 1 report — visible in /Admin/ReportedPosts)
             var reportPost1 = seededPosts[^2];
             var reportPost2 = seededPosts[^1];
             db.Reports.AddRange(
