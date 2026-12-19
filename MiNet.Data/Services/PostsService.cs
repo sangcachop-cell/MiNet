@@ -142,13 +142,43 @@ namespace MiNet.Data.Services
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (names.Count == 0 || networkUserIds.Count == 0)
                 return new Dictionary<string, int>();
-            var ids = networkUserIds.ToList();
+            var ids = networkUserIds.Distinct().ToList();
             var publicPostIds = ParityQueries.VisiblePosts(_context, 0).Select(p => p.Id);
-            return await _context.PostRepoShares
-                .Where(r => names.Contains(r.RepoFullName) && ids.Contains(r.Post.UserId) && publicPostIds.Contains(r.PostId))
-                .GroupBy(r => r.RepoFullName)
-                .Select(g => new { Repo = g.Key, Count = g.Select(r => r.Post.UserId).Distinct().Count() })
-                .ToDictionaryAsync(r => r.Repo, r => r.Count);
+
+            if (ids.Count <= 500 && names.Count <= 500)
+            {
+                return await _context.PostRepoShares
+                    .Where(r => names.Contains(r.RepoFullName) && ids.Contains(r.Post.UserId) && publicPostIds.Contains(r.PostId))
+                    .GroupBy(r => r.RepoFullName)
+                    .Select(g => new { Repo = g.Key, Count = g.Select(r => r.Post.UserId).Distinct().Count() })
+                    .ToDictionaryAsync(r => r.Repo, r => r.Count);
+            }
+
+            // Chunk large friend/repo lists to stay safely below Oracle's 1,000-expression IN-list limit.
+            var sharersByRepo = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var nameChunk in names.Chunk(500))
+            {
+                var nameBatch = nameChunk.ToList();
+                foreach (var idChunk in ids.Chunk(500))
+                {
+                    var idBatch = idChunk.ToList();
+                    var pairs = await _context.PostRepoShares.AsNoTracking()
+                        .Where(r => nameBatch.Contains(r.RepoFullName) && idBatch.Contains(r.Post.UserId) && publicPostIds.Contains(r.PostId))
+                        .Select(r => new { r.RepoFullName, r.Post.UserId })
+                        .Distinct()
+                        .ToListAsync();
+                    foreach (var pair in pairs)
+                    {
+                        if (!sharersByRepo.TryGetValue(pair.RepoFullName, out var set))
+                        {
+                            set = new HashSet<int>();
+                            sharersByRepo[pair.RepoFullName] = set;
+                        }
+                        set.Add(pair.UserId);
+                    }
+                }
+            }
+            return sharersByRepo.ToDictionary(kv => kv.Key, kv => kv.Value.Count);
         }
 
         public async Task<Post> CreateRepoSharePostAsync(int userId, GitHubRepoDto repo, string? comment)

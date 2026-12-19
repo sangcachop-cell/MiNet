@@ -80,10 +80,16 @@ namespace MiNet.Data.Services
             if (recipients.Count == 0)
                 return 0;
 
-            var languageRows = await _context.UserLanguages.AsNoTracking()
-                .Where(l => recipients.Contains(l.UserId))
-                .Select(l => new { l.UserId, l.Language, l.RepoCount })
-                .ToListAsync(cancellationToken);
+            var languageRows = new List<(int UserId, string Language, int RepoCount)>();
+            foreach (var chunk in recipients.Chunk(500))
+            {
+                var batchIds = chunk.ToList();
+                var batch = await _context.UserLanguages.AsNoTracking()
+                    .Where(l => batchIds.Contains(l.UserId))
+                    .Select(l => new { l.UserId, l.Language, l.RepoCount })
+                    .ToListAsync(cancellationToken);
+                languageRows.AddRange(batch.Select(l => (l.UserId, l.Language, l.RepoCount)));
+            }
             var languagesByUser = languageRows.GroupBy(l => l.UserId)
                 .ToDictionary(g => g.Key, g => g.OrderByDescending(l => l.RepoCount)
                     .ThenBy(l => l.Language, StringComparer.Ordinal)

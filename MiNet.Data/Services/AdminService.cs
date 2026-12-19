@@ -255,49 +255,36 @@ namespace MiNet.Data.Services
                     .ToListAsync();
                 _context.Notifications.RemoveRange(notifications);
 
-                // 2. Get all post IDs owned by this user
-                var userPostIds = await _context.Posts
-                    .Where(p => p.UserId == userId)
-                    .Select(p => p.Id)
+                // 2. Delete interactions on this user's posts via navigation filter (avoids Oracle ORA-01795 IN-list limits)
+                var likesOnPosts = await _context.Likes
+                    .Where(l => l.Post.UserId == userId)
                     .ToListAsync();
+                _context.Likes.RemoveRange(likesOnPosts);
 
-                if (userPostIds.Any())
+                var commentsOnPosts = await _context.Comments
+                    .Where(c => c.Post.UserId == userId)
+                    .ToListAsync();
+                _context.Comments.RemoveRange(commentsOnPosts);
+
+                var favoritesOnPosts = await _context.Favorites
+                    .Where(f => f.Post.UserId == userId)
+                    .ToListAsync();
+                _context.Favorites.RemoveRange(favoritesOnPosts);
+
+                var reportsOnPosts = await _context.Reports
+                    .Where(r => r.Post.UserId == userId)
+                    .ToListAsync();
+                _context.Reports.RemoveRange(reportsOnPosts);
+
+                var posts = await _context.Posts
+                    .Where(p => p.UserId == userId)
+                    .ToListAsync();
+                foreach (var post in posts)
                 {
-                    // 3. Delete likes on user's posts
-                    var likesOnPosts = await _context.Likes
-                        .Where(l => userPostIds.Contains(l.PostId))
-                        .ToListAsync();
-                    _context.Likes.RemoveRange(likesOnPosts);
-
-                    // 4. Delete comments on user's posts
-                    var commentsOnPosts = await _context.Comments
-                        .Where(c => userPostIds.Contains(c.PostId))
-                        .ToListAsync();
-                    _context.Comments.RemoveRange(commentsOnPosts);
-
-                    // 5. Delete favorites on user's posts
-                    var favoritesOnPosts = await _context.Favorites
-                        .Where(f => userPostIds.Contains(f.PostId))
-                        .ToListAsync();
-                    _context.Favorites.RemoveRange(favoritesOnPosts);
-
-                    // 6. Delete reports on user's posts
-                    var reportsOnPosts = await _context.Reports
-                        .Where(r => userPostIds.Contains(r.PostId))
-                        .ToListAsync();
-                    _context.Reports.RemoveRange(reportsOnPosts);
-
-                    // 7. Delete user's posts
-                    var posts = await _context.Posts
-                        .Where(p => p.UserId == userId)
-                        .ToListAsync();
-                    foreach (var post in posts)
-                    {
-                        if (!string.IsNullOrWhiteSpace(post.ImageUrl))
-                            mediaAssets.Add((post.ImageUrl, ImageFileType.PostImage, null));
-                    }
-                    _context.Posts.RemoveRange(posts);
+                    if (!string.IsNullOrWhiteSpace(post.ImageUrl))
+                        mediaAssets.Add((post.ImageUrl, ImageFileType.PostImage, null));
                 }
+                _context.Posts.RemoveRange(posts);
 
                 // 8. Delete likes made by this user (on other posts)
                 var userLikes = await _context.Likes
@@ -456,9 +443,18 @@ namespace MiNet.Data.Services
         public async Task<int> GetOnlineUsersCountAsync()
         {
             var onlineIds = _connectionTracker.GetOnlineUserIds().Distinct().ToList();
+            if (onlineIds.Count == 0)
+                return 0;
+
             var now = DateTimeOffset.Now;
-            return onlineIds.Count == 0 ? 0 : await _context.Users.CountAsync(u => onlineIds.Contains(u.Id) && !u.IsDeleted &&
-                (!u.LockoutEnd.HasValue || u.LockoutEnd <= now));
+            var total = 0;
+            foreach (var chunk in onlineIds.Chunk(500))
+            {
+                var batchIds = chunk.ToList();
+                total += await _context.Users.CountAsync(u => batchIds.Contains(u.Id) && !u.IsDeleted &&
+                    (!u.LockoutEnd.HasValue || u.LockoutEnd <= now));
+            }
+            return total;
         }
 
         public async Task<Post?> GetPostByIdAsync(int postId) => await _context.Posts.AsNoTracking().AsSplitQuery()

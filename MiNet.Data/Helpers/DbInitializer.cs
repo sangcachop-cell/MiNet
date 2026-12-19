@@ -81,7 +81,7 @@ namespace MiNet.Data.Helpers
             var now = DateTime.Now;
             var demoProfiles = new (string Email, string UserName, string Name, string Bio, string[] Languages, int DaysAgo)[]
             {
-                ("demo.alice@minet.dev", "alice.dev", "Alice Nguyen", "Backend engineer working with ASP.NET Core, EF Core, and SQL Server.", new[] { "C#", "SQL", "TypeScript" }, 75),
+                ("demo.alice@minet.dev", "alice.dev", "Alice Nguyen", "Backend engineer working with ASP.NET Core, EF Core, and Oracle 26ai.", new[] { "C#", "SQL", "TypeScript" }, 75),
                 ("demo.bob@minet.dev", "bob.flutter", "Bob Tran", "Cross-platform mobile developer building Flutter + SignalR apps.", new[] { "Dart", "Kotlin", "C#" }, 60),
                 ("demo.carol@minet.dev", "carol.web", "Carol Le", "Frontend architect focused on accessibility, CSS systems, and WebRTC.", new[] { "TypeScript", "JavaScript", "CSS" }, 45),
                 ("demo.david@minet.dev", "david.py", "David Pham", "Data & ML engineer exploring FastAPI, PyTorch, and distributed pipelines.", new[] { "Python", "SQL", "Go" }, 38),

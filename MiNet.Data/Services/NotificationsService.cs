@@ -97,9 +97,12 @@ namespace MiNet.Data.Services
 
         public async Task<List<Notification>> GetNotifications(int userId)
         {
-            var allNotifications = await _context.Notifications.Where(n => n.UserId == userId)
+            var allNotifications = await _context.Notifications.AsNoTracking()
+                .Where(n => n.UserId == userId)
                 .OrderBy(n => n.IsRead)
                 .ThenByDescending(n => n.DateCreated)
+                .ThenByDescending(n => n.Id)
+                .Take(50)
                 .ToListAsync();
 
             return allNotifications;

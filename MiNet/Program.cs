@@ -499,6 +499,15 @@ var app = builder.Build();
 using(var scope = app.Services.CreateScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var effectiveConn = dbContext.Database.GetConnectionString();
+    if (string.IsNullOrWhiteSpace(effectiveConn) ||
+        effectiveConn.Contains("(localdb)", StringComparison.OrdinalIgnoreCase) ||
+        effectiveConn.Contains("mssqllocaldb", StringComparison.OrdinalIgnoreCase))
+    {
+        throw new InvalidOperationException(
+            "MiNet uses Oracle Database (Oracle.EntityFrameworkCore). Configure an Oracle connection string via " +
+            "dotnet user-secrets (ConnectionStrings:DefaultConnection), appsettings.Development.json, or environment variable.");
+    }
     await dbContext.Database.MigrateAsync();
     await DbInitializer.SeedAsync(dbContext);
 

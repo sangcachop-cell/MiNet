@@ -9,296 +9,158 @@ using MiNet.Data.Models;
 namespace MiNet.Data.Helpers
 {
     /// <summary>
-    /// Idempotent Development-only bulk dataset seeder that provisions user1@gmail.com..user100@gmail.com
-    /// (all sharing DemoSeedPassword) with natural Vietnamese IT community content, unique per-user
-    /// avatars, unique story/post photos, English + unaccented Vietnamese hashtags, and organic non-round counts.
+    /// Idempotent Development-only bulk dataset seeder that provisions user1@gmail.com..user400@gmail.com
+    /// plus enriches user@gmail.com and moderation states (locked/deleted accounts) with natural Vietnamese IT
+    /// community content, 401 unique real GitHub developer avatars, 180 unique post photos, 135 fresh active
+    /// story photos, 178 real GitHub repos with real owner avatars, chat attachments, and organic power-law
+    /// engagement distributions.
     /// </summary>
     public static class BulkDatasetSeeder
     {
         public const string BulkSeedPassword = DbInitializer.DemoSeedPassword;
-        public const int BulkUserCount = 100;
-        private const string BulkMarkerGroupTitle = "Hội Backend .NET & SQL";
+        public const int BulkUserCount = 400;
+        private const string BulkMarkerGroupTitle = "Hội Backend .NET & Oracle 26ai";
 
-        private static readonly string[] FirstNames =
-        {
-            "Minh", "Duc", "Gia", "Khanh", "Hoang", "Anh", "Bao", "Chau", "Dat", "Duy",
-            "Giang", "Hai", "Hanh", "Hieu", "Huy", "Khoa", "Lan", "Linh", "Long", "Mai",
-            "Nam", "Nga", "Ngoc", "Nhan", "Nhi", "Phuc", "Phuong", "Quan", "Quang", "Quynh",
-            "Son", "Tam", "Tan", "Thao", "Thinh", "Thu", "Thuy", "Tien", "Toan", "Trang",
-            "Tri", "Trung", "Tuan", "Tung", "Uyen", "Van", "Viet", "Vinh", "Vy", "Yen"
-        };
-
-        private static readonly string[] MiddleNames =
-        {
-            "Quoc", "Minh", "Thanh", "Ngoc", "Hoai", "Gia", "Duy", "Phuong", "Tuan", "Khanh"
-        };
-
-        private static readonly string[] LastNames =
-        {
-            "Nguyen", "Tran", "Le", "Pham", "Hoang", "Huynh", "Phan", "Vu", "Vo", "Dang",
-            "Bui", "Do", "Ho", "Ngo", "Duong", "Ly", "Truong", "Dinh", "Trinh", "Mai"
-        };
-
-        private static readonly string[] RolesAndBios =
-        {
-            "Backend .NET, chuyên tối ưu EF Core, SignalR và SQL Server cho hệ thống nhiều người dùng.",
-            "Lập trình viên Flutter & Dart, thích làm app mượt, hỗ trợ offline và đồng bộ realtime.",
-            "Frontend Engineer tập trung vào React, TypeScript, CSS hệ thống và chuẩn accessibility.",
-            "Kỹ sư dữ liệu & SQL, hay ngồi soi execution plan, đánh index và xử lý deadlock.",
-            "DevOps & SRE, tự động hóa Docker, Kubernetes, CI/CD và giám sát hệ thống.",
-            "Kỹ sư bảo mật ứng dụng, làm nhiều về OAuth2/PKCE, JWT và rà soát lỗ hổng OWASP.",
-            "Làm AI/ML & RAG pipeline với Python, đánh giá model local bằng Ollama và vector search.",
-            "Đam mê lập trình hệ thống với Rust, Tokio async và tối ưu kết nối WebRTC.",
-            "QA Automation Lead, viết E2E Playwright, integration test và test API tự động.",
-            "Tech Lead thích viết tài liệu thiết kế hệ thống, review code và chia sẻ kinh nghiệm fix bug.",
-            "Java & Spring Boot developer xây dựng microservices hướng sự kiện với Kafka.",
-            "Android & Kotlin developer tập trung vào Coroutines, Jetpack Compose và hiệu năng app.",
-            "iOS & Swift developer tìm hiểu Swift Concurrency, animation mượt và tối ưu bộ nhớ.",
-            "Node.js & NestJS developer làm GraphQL gateway, Redis cache và rate limiter.",
-            "Cloud SRE theo dõi SLO/SLI bằng Prometheus, Grafana và OpenTelemetry.",
-            "C++20 developer chuyên xử lý dữ liệu độ trễ thấp và hàng đợi hiệu năng cao.",
-            "Data Engineer xây pipeline ETL bằng Python, DuckDB và tối ưu kho dữ liệu.",
-            "Full-stack TypeScript làm Next.js, Prisma và PostgreSQL cho sản phẩm SaaS.",
-            "Thích đóng góp mã nguồn mở, viết CLI tool và tối ưu quy trình build cho team.",
-            "Tìm hiểu hệ thống phân tán, caching, message queue và kiến trúc chịu tải cao."
-        };
-
-        private static readonly string[][] LanguageSets =
-        {
-            new[] { "C#", "SQL", "TypeScript" },
-            new[] { "Dart", "Kotlin", "Swift" },
-            new[] { "TypeScript", "JavaScript", "CSS" },
-            new[] { "Python", "SQL", "Go" },
-            new[] { "Rust", "C++", "Go" },
-            new[] { "Go", "Shell", "YAML" },
-            new[] { "Java", "Kotlin", "SQL" },
-            new[] { "C#", "Dart", "SQL" },
-            new[] { "Python", "TypeScript", "Rust" },
-            new[] { "Swift", "Kotlin", "Dart" },
-            new[] { "Java", "TypeScript", "Go" },
-            new[] { "C++", "Rust", "Python" }
-        };
-
-        // 40 mẫu bài đăng có code snippet thực tế bằng tiếng Việt + hashtag Anh/Việt không dấu
+        // 50 distinct code snippet templates across 14+ languages (Oracle 26ai aligned, zero SQL Server leftovers)
         private static readonly (string LangTag, string Lead, string Code, string Tags)[] CodePostTemplates =
         {
-            ("csharp", "Kinh nghiệm xương máu hôm nay: API feed vọt lên 900ms sau khi thêm 4 cái `.Include()` lồng nhau. Đổi sang `AsNoTracking().AsSplitQuery()` phát p95 tụt xuống còn 92ms luôn.", "var feed = await db.Posts\n    .AsNoTracking()\n    .AsSplitQuery()\n    .Where(p => !p.IsDeleted && !p.IsPrivate)\n    .OrderByDescending(p => p.DateCreated)\n    .Take(20)\n    .ToListAsync(ct);", "#dotnet #csharp #toiuu #sql"),
-            ("csharp", "Mẹo nhỏ cho anh em làm .NET 10: đừng bao giờ nuốt mất `CancellationToken` ở tầng Service. Truyền `ct` xuống tận EF Core giúp giải phóng thread ngay khi user hủy request giữa chừng.", "public Task<List<Post>> SearchAsync(string q, CancellationToken ct) =>\n    _db.Posts.AsNoTracking().Where(p => p.Content.Contains(q)).Take(30).ToListAsync(ct);", "#dotnet #cleancode #laptrinh"),
-            ("csharp", "Mới fix xong lỗi race condition lúc logout trên mọi thiết bị bằng cách khóa `DBMS_LOCK.REQUEST` trong Oracle 26ai trước khi xoay vòng SecurityStamp. Token cũ hết cửa lọt.", "await db.Database.ExecuteSqlInterpolatedAsync(\n    $\"BEGIN v_res := DBMS_LOCK.REQUEST(id => {lockId}, lockmode => DBMS_LOCK.X_MODE, timeout => 5, release_on_commit => TRUE); END;\");", "#dotnet #security #baomat #oracle"),
-            ("java", "Bài học sau sự cố sập pool HikariCP lúc nửa đêm: gọi webhook thanh toán chậm ngay trong `@Transactional` làm nghẽn sạch connection DB. Luôn đẩy HTTP call ra ngoài transaction nhé anh em.", "@Service\npublic class BillingFacade {\n    public Receipt charge(OrderCmd cmd) {\n        var gateway = paymentClient.authorize(cmd); // ngoai TX\n        return billingTxService.persistReceipt(cmd, gateway);\n    }\n}", "#java #kinhnghiem #hethong #systemdesign"),
-            ("typescript", "Bên dự án NestJS mình đổi phân trang từ `OFFSET` sang keyset `(createdAt, id)`, kết quả lướt tới trang 500 vẫn nhanh y hệt trang đầu dù bảng có hơn 2 triệu dòng.", "const rows = await prisma.message.findMany({\n  where: { conversationId, id: { lt: beforeId } },\n  orderBy: { id: 'desc' },\n  take: 30,\n});", "#typescript #sql #toiuu #performance"),
-            ("go", "Service Go bị tăng RAM liên tục khi traffic giật cục, hóa ra do chưa giới hạn worker pool và quên `GOMEMLIMIT`. Share lại đoạn graceful shutdown chuẩn tụi mình đang dùng:", "ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)\ndefer stop()\n<-ctx.Done()\nshutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)\ndefer cancel()\n_ = srv.Shutdown(shutdownCtx)", "#golang #devops #toiuu"),
+            ("csharp", "API feed từng vọt lên {0}ms sau khi thêm 4 lệnh `.Include()` lồng nhau. Đổi sang `AsNoTracking().AsSplitQuery()` phát p95 tụt xuống còn {1}ms luôn.", "var feed = await db.Posts\n    .AsNoTracking()\n    .AsSplitQuery()\n    .Where(p => !p.IsDeleted && !p.IsPrivate)\n    .OrderByDescending(p => p.DateCreated)\n    .Take(20)\n    .ToListAsync(ct);", "#dotnet #csharp #toiuu #oracle"),
+            ("csharp", "Mẹo nhỏ cho anh em làm .NET 10: đừng bao giờ nuốt mất `CancellationToken` ở tầng Service. Truyền `ct` xuống tận EF Core giúp giải phóng connection ngay khi user hủy request giữa chừng.", "public Task<List<Post>> SearchAsync(string q, CancellationToken ct) =>\n    _db.Posts.AsNoTracking().Where(p => p.Content.ToLower().Contains(q)).Take(30).ToListAsync(ct);", "#dotnet #cleancode #laptrinh"),
+            ("csharp", "Mới xử lý xong race condition lúc logout toàn bộ thiết bị bằng cách khóa `DBMS_LOCK.REQUEST` trong Oracle 26ai trước khi xoay vòng SecurityStamp. Token cũ hết cửa lọt.", "await db.Database.ExecuteSqlInterpolatedAsync(\n    $\"BEGIN v_res := DBMS_LOCK.REQUEST(id => {lockId}, lockmode => DBMS_LOCK.X_MODE, timeout => 5, release_on_commit => TRUE); END;\");", "#dotnet #security #baomat #oracle"),
+            ("csharp", "Kinh nghiệm tránh lỗi `ORA-01795` trên Oracle khi lọc danh sách ID lớn hơn 1.000 phần tử: chia `Chunk(500)` ngay ở tầng Service cho an toàn tuyệt đối.", "foreach (var chunk in recipientIds.Chunk(500))\n{\n    var batch = chunk.ToList();\n    rows.AddRange(await db.UserLanguages.AsNoTracking().Where(l => batch.Contains(l.UserId)).ToListAsync(ct));\n}", "#oracle #csharp #fixbug #backend"),
+            ("csharp", "Tách rạch ròi Cookie và JWT Bearer trên SignalR hub bằng PolicyScheme: tránh cảnh trình duyệt chạy Web MVC + Flutter Web chung localhost gửi lẫn Cookie làm rớt WebSocket.", "options.ForwardDefaultSelector = ctx =>\n    ctx.Request.Headers.Authorization.ToString().StartsWith(\"Bearer \")\n    || !string.IsNullOrEmpty(ctx.Request.Query[\"access_token\"])\n        ? JwtBearerDefaults.AuthenticationScheme\n        : IdentityConstants.ApplicationScheme;", "#security #baomat #dotnet #jwt"),
+            ("csharp", "Đừng bao giờ tin mỗi `Content-Type` từ client gửi lên khi upload ảnh. Kiểm tra trực tiếp magic bytes (PNG/JPEG/GIF/WEBP) chặn đứng trò đổi đuôi file SVG/HTML giả làm ảnh.", "static bool IsPng(ReadOnlySpan<byte> header) =>\n    header.Length >= 8 && header[..8].SequenceEqual(\"\\x89PNG\\r\\n\\x1a\\n\"u8);", "#security #baomat #csharp"),
+            ("csharp", "Mẹo viết integration test với Oracle 26ai Free trong xUnit: mỗi class test tự tạo một schema riêng rồi `DROP USER ... CASCADE` lúc dọn dẹp để chạy song song không đụng nhau.", "var schema = $\"MINET_TEST_{Guid.NewGuid():N}\"[..27].ToUpperInvariant();\n// Migrate, chay test tren Oracle that, roi DROP USER ... CASCADE trong DisposeAsync", "#testing #dotnet #oracle"),
+            ("csharp", "Cẩn thận bẫy truyền `string[]` vào `UseMiddleware<T>(...)` trong ASP.NET Core: nhớ ép kiểu `(object)allowedOrigins` để framework không bung mảng thành nhiều tham số rời.", "app.UseMiddleware<PrivateMediaAccessMiddleware>((object)allowedCorsOrigins);", "#dotnet #fixbug #kinhnghiem"),
+            ("csharp", "Dùng `ExecuteUpdateAsync` đánh dấu đã đọc toàn bộ thông báo theo mốc `cutoffId` giúp tốc độ xử lý nhanh gấp {1} lần vì không phải load hàng trăm entity lên RAM.", "await _db.Notifications\n    .Where(n => n.UserId == userId && n.Id <= cutoffId && !n.IsRead)\n    .ExecuteUpdateAsync(s => s.SetProperty(n => n.IsRead, true));", "#dotnet #efcore #toiuu"),
+            ("csharp", "Chuẩn hóa cột `NCLOB` trên Oracle để nhận chuỗi rỗng an toàn: vì Oracle coi `\"\"` là `NULL`, giữ setter tự đổi `null -> string.Empty` sẽ tránh `ORA-01400` triệt để.", "private string _content = string.Empty;\npublic string Content { get => _content; set => _content = value ?? string.Empty; }", "#oracle #dotnet #fixbug"),
 
             ("dart", "Anh em làm Flutter hay dính lỗi `BuildContext` khi user đóng modal Story lúc đang upload ảnh: nhớ kiểm tra `if (!mounted) return;` sau mọi lệnh `await` gọi mạng nhé.", "Future<void> _submitStory(XFile file) async {\n  await context.read<StoriesProvider>().upload(file);\n  if (!mounted) return;\n  Navigator.of(context).pop(true);\n}", "#flutter #dart #fixbug #laptrinh"),
             ("dart", "SignalR bên Flutter hồi trước hay bị lặp 2 tin nhắn cuối mỗi khi rớt mạng rồi nối lại. Lưu mốc `afterId` và gộp theo map ID là dứt điểm hoàn toàn.", "Future<void> syncMissedMessages(int roomId, int lastKnownId) async {\n  final gap = await _chatRepo.getMessages(roomId, afterId: lastKnownId);\n  for (final m in gap) { _byId[m.id] = m; }\n  notifyListeners();\n}", "#flutter #dart #fixbug #systemdesign"),
-            ("dart", "Đo hiệu năng trên Flutter Web: bọc `RepaintBoundary` quanh từng card bài viết có code block giúp thời gian dựng frame giảm từ 19ms xuống còn 6ms khi cuộn nhanh.", "ListView.separated(\n  itemCount: posts.length,\n  itemBuilder: (_, i) => RepaintBoundary(child: PostCard(post: posts[i])),\n  separatorBuilder: (_, __) => const SizedBox(height: 12),\n);", "#flutter #toiuu #performance"),
-            ("kotlin", "Mẫu Kotlin `Flow` gọn nhẹ cho thanh tìm kiếm realtime, gõ tới đâu lọc tới đó mà không spam request lên server:", "val results = queryFlow\n    .debounce(300)\n    .map { it.trim() }\n    .distinctUntilChanged()\n    .flatMapLatest { q -> searchRepo.search(q) }", "#kotlin #laptrinh #cleancode"),
-            ("swift", "Debug lỗi giật màn hình trên SwiftUI: hóa ra decode cục JSON feed 4MB ngay trên `@MainActor` làm đứng thanh cuộn. Đẩy sang `Task.detached` phát mượt 120Hz lại ngay.", "func loadFeed() async throws -> [PostDTO] {\n    let (data, _) = try await URLSession.shared.data(from: feedURL)\n    return try await Task.detached(priority: .userInitiated) {\n        try JSONDecoder().decode([PostDTO].self, from: data)\n    }.value\n}", "#swift #toiuu #debugging"),
+            ("dart", "Đo hiệu năng trên Flutter Web: bọc `RepaintBoundary` quanh từng card bài viết có code block giúp thời gian dựng frame giảm từ {0}ms xuống còn {1}ms khi cuộn nhanh.", "ListView.separated(\n  itemCount: posts.length,\n  itemBuilder: (_, i) => RepaintBoundary(child: PostCard(post: posts[i])),\n  separatorBuilder: (_, __) => const SizedBox(height: 12),\n);", "#flutter #toiuu #performance"),
+            ("dart", "Widget test mà mock hết HTTP đôi khi bỏ sót lỗi đổi tên field JSON từ backend. Thêm bài test parse file fixture thật giúp bắt được lỗi đổi `totalCount` trước khi lên prod.", "test('PagedPosts parse dung du lieu server', () {\n  final page = PagedPosts.fromJson(fixtureMap);\n  expect(page.totalCount, greaterThan(0));\n  expect(page.hasMore, isTrue);\n});", "#flutter #testing #dart"),
+            ("dart", "Single-flight refresh token trong Dio interceptor: dù 5 API trả 401 cùng lúc cũng chỉ gọi `/api/auth/refresh` đúng 1 lần rồi phát lại các request đang chờ.", "Future<String?> refreshOnce() {\n  return _inFlightRefresh ??= _performRefresh().whenComplete(() => _inFlightRefresh = null);\n}", "#flutter #security #dart #jwt"),
+            ("dart", "Xây Story Viewer hỗ trợ phím mũi tên và thanh progress theo từng tác giả bằng `PageView.builder` + `CallbackShortcuts` trên Flutter Web cực kỳ mượt.", "CallbackShortcuts(\n  bindings: {\n    const SingleActivator(LogicalKeyboardKey.arrowRight): _nextStory,\n    const SingleActivator(LogicalKeyboardKey.arrowLeft): _prevStory,\n  },\n  child: PageView.builder(controller: _pageController, itemCount: stories.length, itemBuilder: _buildSlide),\n)", "#flutter #dart #uiux #chiase"),
 
+            ("typescript", "Bên dự án NestJS mình đổi phân trang từ `OFFSET` sang keyset `(createdAt, id)`, kết quả lướt tới trang {0} vẫn nhanh y hệt trang đầu dù bảng có hàng triệu dòng.", "const rows = await prisma.message.findMany({\n  where: { conversationId, id: { lt: beforeId } },\n  orderBy: { id: 'desc' },\n  take: 30,\n});", "#typescript #sql #toiuu #performance"),
             ("typescript", "Thay sạch mấy hộp thoại `window.confirm()` mặc định bằng thẻ `<dialog>` thuần của HTML, vừa hỗ trợ phím tắt vừa ăn theo Dark Mode cực đẹp.", "function openConfirmDialog(dialog: HTMLDialogElement): Promise<boolean> {\n  dialog.showModal();\n  return new Promise((resolve) => {\n    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'confirm'), { once: true });\n  });\n}", "#typescript #react #a11y #chiase"),
-            ("typescript", "Hỏi anh em làm React: lúc làm search gợi ý thì mọi người hủy request cũ bằng gì? Team mình vẫn ưu tiên `AbortController` thuần trong `useEffect` cho nhẹ, đỡ cài thêm thư viện.", "useEffect(() => {\n  const ac = new AbortController();\n  fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: ac.signal })\n    .then(r => r.json()).then(setData).catch(() => {});\n  return () => ac.abort();\n}, [q]);", "#react #typescript #javascript #hoctap"),
-            ("typescript", "Mẹo Next.js App Router: tách các widget thống kê nặng vào `<Suspense>` riêng để trang chính hiện ra dưới 200ms cho người dùng đỡ phải chờ.", "<Suspense fallback={<AnalyticsSkeleton />}>\n  <TrendingReposPanel />\n</Suspense>", "#nextjs #react #toiuu"),
-            ("css", "Soi giao diện 390px trên điện thoại mới phát hiện lỗi tràn ngang do đoạn code block dài nằm trong CSS Grid. Đặt `minmax(0, 1fr)` là hết bệnh ngay, khỏi cần `overflow-x: hidden` chắp vá.", ".minet-feed-layout {\n  display: grid;\n  grid-template-columns: minmax(0, 640px) 300px;\n  gap: 1.5rem;\n}", "#css #a11y #fixbug"),
+            ("typescript", "Lúc làm search gợi ý thì team mình vẫn ưu tiên `AbortController` thuần trong `useEffect` cho nhẹ, hủy ngay request cũ khi người dùng gõ tiếp.", "useEffect(() => {\n  const ac = new AbortController();\n  fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: ac.signal })\n    .then(r => r.json()).then(setData).catch(() => {});\n  return () => ac.abort();\n}, [q]);", "#react #typescript #javascript #hoctap"),
+            ("typescript", "Mẹo Next.js App Router: tách các widget thống kê nặng vào `<Suspense>` riêng để trang chính hiện ra dưới {1}ms cho người dùng đỡ phải chờ.", "<Suspense fallback={<AnalyticsSkeleton />}>\n  <TrendingReposPanel />\n</Suspense>", "#nextjs #react #toiuu"),
+            ("typescript", "Nhắc nhẹ anh em làm OAuth2 PKCE cho app mobile: mỗi lần đăng nhập phải sinh `code_verifier` ngẫu nhiên mới hoàn toàn và gắn `state` tối thiểu 22 ký tự chống CSRF.", "const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));\nconst challenge = base64Url(await crypto.subtle.digest('SHA-256', encode(verifier)));", "#oauth #baomat #typescript"),
+            ("typescript", "Dẹp được 90% ca Playwright test chập chờn trên CI sau khi bỏ hết `waitForTimeout(1000)` và chuyển sang chờ đúng API response trả về.", "await Promise.all([\n  page.waitForResponse(r => r.url().includes('/api/posts') && r.status() === 200),\n  page.getByRole('button', { name: 'Publish' }).click(),\n]);", "#playwright #testing #typescript"),
+            ("typescript", "Bật `noUncheckedIndexedAccess` trong `tsconfig.json` phát hiện ngay hơn chục chỗ truy cập mảng có nguy cơ `undefined` ở runtime.", "{\n  \"compilerOptions\": {\n    \"strict\": true,\n    \"noUncheckedIndexedAccess\": true\n  }\n}", "#typescript #cleancode #fixbug"),
+
             ("javascript", "Lý do nút bật Dark Mode tự dưng tịt khi bấm trúng icon SVG bên trong: `event.target` dính vào `<path>` chứ không phải `<button>`. Đổi qua `closest('#themeToggleBtn')` là ăn cả chuột lẫn cảm ứng.", "document.addEventListener('click', (e) => {\n  const btn = e.target.closest('#themeToggleBtn');\n  if (!btn) return;\n  document.documentElement.classList.toggle('dark');\n});", "#javascript #fixbug #kinhnghiem"),
+            ("javascript", "Kinh nghiệm làm WebRTC: lúc tắt cuộc gọi mà chỉ `.close()` `RTCPeerConnection` quên `.stop()` từng `MediaStreamTrack` là đèn camera trên laptop vẫn sáng trưng.", "localStream?.getTracks().forEach(track => track.stop());\npeerConnection?.close();\npeerConnection = null;", "#webrtc #javascript #fixbug"),
+            ("javascript", "Gắn sự kiện `pagehide` giúp giải phóng kết nối cuộc gọi và tắt micro sạch sẽ ngay khi người dùng đóng tab hoặc bấm nút Back trình duyệt.", "window.addEventListener('pagehide', () => {\n  if (activeCallId) navigator.sendBeacon('/api/calls/cleanup', JSON.stringify({ callId: activeCallId }));\n  releaseMediaTracks();\n});", "#javascript #webrtc #hethong"),
 
-            ("sql", "Tối ưu SQL Server thành công: thêm covering index cho `(UserId, IsRead, DateCreated DESC)` trên bảng `Notifications` giúp bỏ hẳn bước quét toàn bảng mỗi lần load chuông thông báo.", "CREATE NONCLUSTERED INDEX IX_Notifications_User_Unread\nON dbo.Notifications (UserId, IsRead, DateCreated DESC)\nINCLUDE (Type, PostId);", "#sql #toiuu #hethong"),
-            ("sql", "Mẹo đánh partial index trên PostgreSQL cho bảng hay dùng soft-delete: chỉ index các dòng `WHERE is_deleted = false` giúp giảm 42% dung lượng index.", "CREATE INDEX idx_posts_active_feed\nON posts (date_created DESC, id DESC)\nWHERE is_deleted = false AND is_private = false;", "#postgres #sql #toiuu"),
-            ("sql", "Gặp ca parameter sniffing khá khoai trên SQL Server: query tìm kiếm bị cache execution plan của user ít dữ liệu rồi áp cho user nhiều dữ liệu. Thêm `OPTION (RECOMPILE)` cho query này là ổn định p99 ngay.", "SELECT TOP (20) Id, Content, DateCreated\nFROM Posts\nWHERE IsDeleted = 0 AND Language = @Lang\nORDER BY DateCreated DESC\nOPTION (RECOMPILE);", "#sql #debugging #kinhnghiem"),
+            ("css", "Soi giao diện 390px trên điện thoại mới phát hiện lỗi tràn ngang do đoạn code block dài nằm trong CSS Grid. Đặt `minmax(0, 1fr)` là hết bệnh ngay.", ".minet-feed-layout {\n  display: grid;\n  grid-template-columns: minmax(0, 640px) 300px;\n  gap: 1.5rem;\n}", "#css #a11y #fixbug"),
+            ("css", "Khóa tỉ lệ ảnh avatar 1:1 và co giãn khung tìm kiếm phòng chat bằng `clamp()` giúp header không bao giờ bị vỡ hay cắt nút Clear.", ".chat-room-search input {\n  width: clamp(95px, 12vw, 140px);\n}\n.avatar-square { aspect-ratio: 1 / 1; object-fit: cover; }", "#css #uiux #chiase"),
+
+            ("sql", "Tối ưu Oracle 26ai thành công: thêm composite index cho `(\"UserId\", \"IsRead\", \"DateCreated\")` trên bảng `Notifications` giúp độ trễ load chuông tụt từ {0}ms xuống còn {1}ms.", "CREATE INDEX IX_NOTIF_USER_UNREAD\nON \"Notifications\" (\"UserId\", \"IsRead\", \"DateCreated\" DESC);", "#oracle #sql #toiuu #hethong"),
+            ("sql", "Mẹo kiểm tra execution plan thực tế trên Oracle AI Database 26ai Free trước khi duyệt PR migration bảng lớn:", "EXPLAIN PLAN FOR\nSELECT * FROM \"Posts\" WHERE \"IsDeleted\" = 0 AND \"IsPrivate\" = 0 ORDER BY \"DateCreated\" DESC FETCH FIRST 20 ROWS ONLY;\nSELECT * FROM TABLE(DBMS_XPLAN.DISPLAY);", "#oracle #sql #performance"),
+            ("sql", "Dùng `MERGE INTO ... USING DUAL` trên Oracle thay cho câu lệnh kiểm tra tồn tại rồi mới insert, kết hợp `DBMS_LOCK` giúp chống xung đột ghi đa thiết bị cực chuẩn.", "MERGE INTO \"DeviceTokenRegistrationFences\" t\nUSING (SELECT :p0 AS \"TokenHash\" FROM DUAL) s\nON (t.\"TokenHash\" = s.\"TokenHash\")\nWHEN NOT MATCHED THEN INSERT (\"TokenHash\", \"RegistrationSequence\") VALUES (s.\"TokenHash\", 1);", "#oracle #sql #backend"),
+            ("sql", "Mẹo đánh partial index trên PostgreSQL cho bảng hay dùng soft-delete: chỉ index các dòng đang hoạt động giúp giảm {1}% dung lượng index.", "CREATE INDEX idx_posts_active_feed\nON posts (date_created DESC, id DESC)\nWHERE is_deleted = false AND is_private = false;", "#postgres #sql #toiuu"),
+
             ("python", "Chống cache stampede cho Redis khi nhiều người bấm Explore cùng lúc: dùng single-flight lock để chỉ 1 request đi lấy dữ liệu mới, các request còn lại chờ ké.", "def get_trending_cached(key: str, ttl: int = 900):\n    val = redis_client.get(key)\n    if val: return json.loads(val)\n    with redis_client.lock(f'lock:{key}', timeout=5):\n        return redis_client.get(key) or refresh_and_store(key, ttl)", "#redis #python #systemdesign"),
-
-            ("bash", "Ép cân Docker image .NET 10 từ 410MB xuống còn 118MB bằng multi-stage build kết hợp `aspnet:10.0-alpine`. Pull image khi deploy nhanh hơn hẳn.", "docker build --target runtime -t minet-api:10-alpine .\ndocker images minet-api:10-alpine --format '{{.Repository}}:{{.Tag}} -> {{.Size}}'", "#docker #devops #dotnet"),
-            ("yaml", "Từ ngày cấu hình `readinessProbe` trỏ vào `/health/ready` trên Kubernetes, team mình không còn cảnh pod vừa lên chưa kết nối xong DB mà đã nhận traffic gây lỗi 502 nữa.", "readinessProbe:\n  httpGet:\n    path: /health/ready\n    port: 8080\n  initialDelaySeconds: 5\n  periodSeconds: 10", "#kubernetes #devops #hethong"),
-            ("yaml", "Mẹo tăng tốc GitHub Actions: cache thư mục NuGet và Flutter pub theo hash của file lock giúp thời gian chạy CI mỗi PR giảm từ gần 10 phút xuống còn hơn 2 phút.", "- uses: actions/cache@v4\n  with:\n    path: ~/.nuget/packages\n    key: ${{ runner.os }}-nuget-${{ hashFiles('**/packages.lock.json') }}", "#devops #testing #toiuu"),
-            ("bash", "Lưu ý khi cấu hình Nginx làm reverse proxy cho SignalR / WebSocket: quên 2 dòng `proxy_http_version 1.1` và `Upgrade` là client tự tụt xuống Long Polling lúc nào không hay.", "proxy_http_version 1.1;\nproxy_set_header Upgrade $http_upgrade;\nproxy_set_header Connection \"upgrade\";\nproxy_read_timeout 3600s;", "#devops #fixbug #hethong"),
-
-            ("csharp", "Tách rạch ròi Cookie và JWT Bearer trên SignalR hub bằng PolicyScheme: tránh cảnh trình duyệt chạy Web MVC + Flutter Web chung localhost gửi lẫn Cookie làm rớt WebSocket.", "options.ForwardDefaultSelector = ctx =>\n    ctx.Request.Headers.Authorization.ToString().StartsWith(\"Bearer \")\n    || !string.IsNullOrEmpty(ctx.Request.Query[\"access_token\"])\n        ? JwtBearerDefaults.AuthenticationScheme\n        : IdentityConstants.ApplicationScheme;", "#security #baomat #dotnet #jwt"),
-            ("csharp", "Đừng bao giờ tin mỗi `Content-Type` từ client gửi lên khi upload ảnh. Kiểm tra trực tiếp magic bytes (PNG/JPEG/GIF/WEBP) chặn đứng trò đổi đuôi file SVG/HTML giả làm ảnh.", "static bool IsPng(ReadOnlySpan<byte> header) =>\n    header.Length >= 8 && header[..8].SequenceEqual(\"\\x89PNG\\r\\n\\x1a\\n\"u8);", "#security #baomat #csharp"),
-            ("typescript", "Nhắc nhẹ anh em làm OAuth2 PKCE cho app mobile: mỗi lần đăng nhập phải sinh `code_verifier` ngẫu nhiên mới hoàn toàn và gắn `state` để chống CSRF.", "const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));\nconst challenge = base64Url(await crypto.subtle.digest('SHA-256', encode(verifier)));", "#oauth #baomat #typescript"),
-            ("python", "Chống lỗ hổng SSRF khi server đi fetch webhook từ URL người dùng nhập: phân giải DNS trước rồi chặn toàn bộ dải IP nội bộ (`127.0.0.0/8`, `169.254.169.254`).", "ip = ipaddress.ip_address(socket.gethostbyname(parsed.hostname))\nif ip.is_private or ip.is_loopback or ip.is_link_local:\n    raise ValueError('Chan dia chi noi bo')", "#security #baomat #python"),
-
-            ("python", "Thử nghiệm RAG trên kho tài liệu nội bộ: kết hợp tìm kiếm từ khóa BM25 với vector search qua công thức Reciprocal Rank Fusion kéo Recall@5 từ 68% lên 89%.", "def rrf_score(ranks: list[int], k: int = 60) -> float:\n    return sum(1.0 / (k + r) for r in ranks)", "#ai #rag #llm #python"),
-            ("python", "Chạy thử `qwen2.5-coder:7b` local qua Ollama để tóm tắt diff PR tự động — trả JSON có cấu trúc mất chưa tới 1.8 giây trên card 12GB VRAM.", "resp = requests.post('http://localhost:11434/api/generate', json={\n    'model': 'qwen2.5-coder:7b', 'prompt': diff_prompt, 'format': 'json', 'stream': False\n})", "#ai #llm #python #congnghe"),
+            ("python", "Chống lỗ hổng SSRF khi server đi fetch webhook từ URL người dùng nhập: phân giải DNS trước rồi chặn toàn bộ dải IP nội bộ (`127.0.0.0/8`, `169.254.169.254`).", "ip = ipaddress.ip_address(socket.gethostbyname(parsed.hostname))\nif ip.is_private or ip.is_loopback or ip.is_link_local:\n    raise ValueError('Blocked internal network address')", "#security #baomat #python"),
+            ("python", "Thử nghiệm RAG trên kho tài liệu nội bộ: kết hợp tìm kiếm từ khóa BM25 với vector search qua công thức Reciprocal Rank Fusion kéo Recall@5 lên {1}%.", "def rrf_score(ranks: list[int], k: int = 60) -> float:\n    return sum(1.0 / (k + r) for r in ranks)", "#ai #rag #llm #python"),
+            ("python", "Chạy thử `qwen2.5-coder:7b` local qua Ollama để tóm tắt diff PR tự động — trả JSON có cấu trúc mất chưa tới 1.8 giây trên GPU 12GB VRAM.", "resp = requests.post('http://localhost:11434/api/generate', json={\n    'model': 'qwen2.5-coder:7b', 'prompt': diff_prompt, 'format': 'json', 'stream': False\n})", "#ai #llm #python #congnghe"),
             ("python", "Fix lỗi loss vọt lên NaN khi fine-tune PyTorch mixed-precision bằng cách bật gradient clipping (`max_norm=1.0`) và chuyển qua BF16.", "torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)\noptimizer.step()\noptimizer.zero_grad(set_to_none=True)", "#ai #python #fixbug"),
             ("python", "Script nhỏ tụi mình hay chạy để đo p50, p95, p99 trước mỗi đợt release — xem trung bình cộng dễ bị đánh lừa bởi mấy request trúng cache lắm.", "samples.sort()\np50 = samples[int(len(samples) * 0.50)]\np95 = samples[int(len(samples) * 0.95)]\np99 = samples[int(len(samples) * 0.99)]", "#python #performance #testing"),
 
+            ("go", "Service Go bị tăng RAM liên tục khi traffic giật cục, hóa ra do chưa giới hạn worker pool và quên `GOMEMLIMIT`. Share lại đoạn graceful shutdown chuẩn tụi mình đang dùng:", "ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)\ndefer stop()\n<-ctx.Done()\nshutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)\ndefer cancel()\n_ = srv.Shutdown(shutdownCtx)", "#golang #devops #toiuu"),
+            ("go", "Giới hạn số goroutine đồng thời bằng `errgroup.SetLimit` giúp tải vài trăm ảnh kiểm chứng mà không bao giờ làm ngạt socket hay tràn bộ nhớ.", "g, ctx := errgroup.WithContext(parentCtx)\ng.SetLimit(12)\nfor _, url := range urls {\n    g.Go(func() error { return fetchAsset(ctx, url) })\n}\nreturn g.Wait()", "#golang #cleancode #performance"),
+
             ("rust", "Tránh giữ `std::sync::Mutex` qua điểm `.await` trong Tokio nhé mọi người — mình vừa đổi sang channel `mpsc` có giới hạn là hết hẳn lỗi khựng executor.", "tokio::select! {\n    _ = heartbeat.tick() => { tx.send(Frame::Ping).await?; }\n    Some(cmd) = rx.recv() => { handle_command(cmd).await?; }\n}", "#rust #systemdesign #fixbug"),
-            ("rust", "So sánh parse JSON kiểu zero-copy với deserialize toàn bộ trong Rust: chỉ đọc đúng trường `event_type` giúp giảm tới 78% lượt cấp phát bộ nhớ.", "#[derive(serde::Deserialize)]\nstruct Envelope<'a> { event_type: &'a str, #[serde(borrow)] payload: &'a serde_json::value::RawValue }", "#rust #toiuu #cleancode"),
-            ("cpp", "Lỗi kinh điển trong C++20 hay gặp lúc review code: trả về `std::string_view` trỏ vào biến tạm `std::string`, biên dịch `-O2` vẫn chạy mà bật ASan lên là báo lỗi ngay.", "// Nen tra ve std::string khi tao chuoi moi\nstd::string build_cache_key(std::string_view prefix, int id) {\n    return std::format(\"{}:{}\", prefix, id);\n}", "#cpp #debugging #kinhnghiem"),
-            ("javascript", "Kinh nghiệm làm WebRTC: lúc tắt cuộc gọi mà chỉ `.close()` `RTCPeerConnection` quên `.stop()` từng `MediaStreamTrack` là đèn camera trên laptop vẫn sáng trưng.", "localStream?.getTracks().forEach(track => track.stop());\npeerConnection?.close();\npeerConnection = null;", "#webrtc #javascript #fixbug"),
+            ("rust", "So sánh parse JSON kiểu zero-copy với deserialize toàn bộ trong Rust: chỉ đọc đúng trường `event_type` giúp giảm tới {1}% lượt cấp phát bộ nhớ.", "#[derive(serde::Deserialize)]\nstruct Envelope<'a> { event_type: &'a str, #[serde(borrow)] payload: &'a serde_json::value::RawValue }", "#rust #toiuu #cleancode"),
 
-            ("typescript", "Dẹp được 90% ca Playwright test chập chờn trên CI sau khi bỏ hết `waitForTimeout(1000)` và chuyển sang chờ đúng API response trả về.", "await Promise.all([\n  page.waitForResponse(r => r.url().includes('/api/posts') && r.status() === 200),\n  page.getByRole('button', { name: 'Publish' }).click(),\n]);", "#playwright #testing #typescript"),
-            ("csharp", "Mẹo viết integration test với Oracle 26ai Free trong xUnit: mỗi class test tự tạo một schema riêng rồi `DROP USER ... CASCADE` lúc dọn dẹp để chạy song song không đụng nhau.", "var schema = $\"MINET_TEST_{Guid.NewGuid():N}\"[..27].ToUpperInvariant();\n// Migrate, chay test tren Oracle that, roi DROP USER ... CASCADE trong DisposeAsync", "#testing #dotnet #oracle"),
-            ("dart", "Widget test mà mock hết HTTP đôi khi bỏ sót lỗi đổi tên field JSON từ backend. Thêm bài test parse file fixture thật giúp bắt được lỗi đổi `totalCount` trước khi lên prod.", "test('PagedPosts parse dung du lieu server', () {\n  final page = PagedPosts.fromJson(fixtureMap);\n  expect(page.totalCount, greaterThan(0));\n  expect(page.hasMore, isTrue);\n});", "#flutter #testing #dart"),
+            ("java", "Bài học sau sự cố sập pool HikariCP lúc nửa đêm: gọi webhook thanh toán chậm ngay trong `@Transactional` làm nghẽn sạch connection DB. Luôn đẩy HTTP call ra ngoài transaction nhé anh em.", "@Service\npublic class BillingFacade {\n    public Receipt charge(OrderCmd cmd) {\n        var gateway = paymentClient.authorize(cmd); // outside TX\n        return billingTxService.persistReceipt(cmd, gateway);\n    }\n}", "#java #kinhnghiem #hethong #systemdesign"),
+            ("kotlin", "Mẫu Kotlin `Flow` gọn nhẹ cho thanh tìm kiếm realtime, gõ tới đâu lọc tới đó mà không spam request lên server:", "val results = queryFlow\n    .debounce(300)\n    .map { it.trim() }\n    .distinctUntilChanged()\n    .flatMapLatest { q -> searchRepo.search(q) }", "#kotlin #laptrinh #cleancode"),
+            ("swift", "Debug lỗi giật màn hình trên SwiftUI: hóa ra decode cục JSON feed 4MB ngay trên `@MainActor` làm đứng thanh cuộn. Đẩy sang `Task.detached` phát mượt 120Hz lại ngay.", "func loadFeed() async throws -> [PostDTO] {\n    let (data, _) = try await URLSession.shared.data(from: feedURL)\n    return try await Task.detached(priority: .userInitiated) {\n        try JSONDecoder().decode([PostDTO].self, from: data)\n    }.value\n}", "#swift #toiuu #debugging"),
+            ("cpp", "Lỗi kinh điển trong C++20 hay gặp lúc review code: trả về `std::string_view` trỏ vào biến tạm `std::string`, biên dịch `-O2` vẫn chạy mà bật ASan lên là báo lỗi ngay.", "// Return std::string when constructing new text\nstd::string build_cache_key(std::string_view prefix, int id) {\n    return std::format(\"{}:{}\", prefix, id);\n}", "#cpp #debugging #kinhnghiem"),
 
-            ("bash", "Thói quen nhỏ giúp tốc độ review PR của team tăng gấp đôi: luôn kèm 2-3 dòng lệnh kiểm chứng và ảnh chụp trước/sau vào phần mô tả PR.", "git diff --stat origin/main...HEAD\ndotnet test --filter Category=Fast", "#codereview #kinhnghiem #cleancode")
+            ("bash", "Ép cân Docker image .NET 10 từ {0}MB xuống còn {1}MB bằng multi-stage build kết hợp `aspnet:10.0-alpine`. Pull image khi deploy nhanh hơn hẳn.", "docker build --target runtime -t minet-api:10-alpine .\ndocker images minet-api:10-alpine --format '{{.Repository}}:{{.Tag}} -> {{.Size}}'", "#docker #devops #dotnet"),
+            ("bash", "Lưu ý khi cấu hình Nginx làm reverse proxy cho SignalR / WebSocket: quên 2 dòng `proxy_http_version 1.1` và `Upgrade` là client tự tụt xuống Long Polling lúc nào không hay.", "proxy_http_version 1.1;\nproxy_set_header Upgrade $http_upgrade;\nproxy_set_header Connection \"upgrade\";\nproxy_read_timeout 3600s;", "#devops #fixbug #hethong"),
+            ("bash", "Thói quen nhỏ giúp tốc độ review PR của team tăng gấp đôi: luôn kèm 2-3 dòng lệnh kiểm chứng và kết quả test vào phần mô tả PR.", "git diff --stat origin/main...HEAD\ndotnet test --configuration Release", "#codereview #kinhnghiem #cleancode"),
+            ("yaml", "Từ ngày cấu hình `readinessProbe` trỏ vào `/health/ready` trên Kubernetes, team mình không còn cảnh pod vừa lên chưa kết nối xong Oracle mà đã nhận traffic gây lỗi 502 nữa.", "readinessProbe:\n  httpGet:\n    path: /health/ready\n    port: 8080\n  initialDelaySeconds: 5\n  periodSeconds: 10", "#kubernetes #devops #hethong"),
+            ("yaml", "Mẹo tăng tốc GitHub Actions: cache thư mục NuGet và Flutter pub theo hash của file lock giúp thời gian chạy CI mỗi PR giảm hơn một nửa.", "- uses: actions/cache@v4\n  with:\n    path: ~/.nuget/packages\n    key: ${{ runner.os }}-nuget-${{ hashFiles('**/packages.lock.json') }}", "#devops #testing #toiuu")
         };
 
-        private static readonly string[] CodePostClosers =
-        {
-            "",
-            "\nTeam các bạn thường xử lý case này theo hướng nào?",
-            "\nAnh em nào cần bảng số liệu benchmark chi tiết cứ nhắn mình gửi nhé.",
-            "\nMất nguyên buổi tối mới tìm ra nguyên nhân, note lại đây cho đỡ quên.",
-            "\nAi có cách viết gọn hơn nữa góp ý giúp mình với!"
-        };
-
-        // 36 repo thực tế trên GitHub
-        private static readonly (string FullName, string Desc, string Lang, int Stars, int Forks)[] RepoTemplates =
-        {
-            ("dotnet/aspnetcore", "ASP.NET Core is a cross-platform .NET framework for building modern cloud-based web applications.", "C#", 36400, 10500),
-            ("dotnet/efcore", "EF Core is a modern object-database mapper for .NET.", "C#", 13900, 3200),
-            ("flutter/flutter", "Flutter makes it easy and fast to build beautiful apps for mobile and beyond.", "Dart", 168500, 28200),
-            ("facebook/react", "The library for web and native user interfaces.", "JavaScript", 232000, 47500),
-            ("vercel/next.js", "The React Framework for the Web.", "TypeScript", 129500, 27700),
-            ("prisma/prisma", "Next-generation ORM for Node.js & TypeScript | PostgreSQL, MySQL, SQL Server, SQLite.", "TypeScript", 41200, 1700),
-            ("postgres/postgres", "Mirror of the official PostgreSQL GIT repository.", "C", 17100, 4800),
-            ("docker/compose", "Define and run multi-container applications with Docker.", "Go", 34800, 5400),
-            ("prometheus/prometheus", "The Prometheus monitoring system and time series database.", "Go", 57400, 9400),
-            ("langchain-ai/langchain", "Build context-aware reasoning applications and RAG pipelines.", "Python", 101500, 16400),
-            ("ollama/ollama", "Get up and running with Llama 3, Qwen, DeepSeek, and other local LLMs.", "Go", 118000, 9500),
-            ("microsoft/playwright", "Playwright is a framework for Web Testing and Automation across Chromium, Firefox, and WebKit.", "TypeScript", 69800, 3900),
-            ("grafana/grafana", "The open and composable observability and data visualization platform.", "TypeScript", 66500, 12400),
-            ("nginx/nginx", "The official NGINX Open Source repository.", "C", 25900, 7200),
-            ("supabase/supabase", "The open source Firebase alternative built on PostgreSQL.", "TypeScript", 78900, 7800),
-            ("vitejs/vite", "Next generation frontend tooling. It's fast!", "TypeScript", 71200, 6500),
-            ("tailwindlabs/tailwindcss", "A utility-first CSS framework for rapid UI development.", "CSS", 85800, 4400),
-            ("fastapi/fastapi", "FastAPI framework, high performance, easy to learn, fast to code, ready for production.", "Python", 81600, 7050),
-            ("tokio-rs/tokio", "A runtime for writing reliable asynchronous applications with Rust.", "Rust", 28300, 2680),
-            ("microsoft/TypeScript", "TypeScript is a superset of JavaScript that compiles to clean JavaScript output.", "TypeScript", 102800, 12800),
-            ("golang/go", "The Go programming language.", "Go", 126000, 17900),
-            ("redis/redis", "In-memory database that persists on disk for fast caching, streams, and pub/sub.", "C", 68100, 24000),
-            ("kubernetes/kubernetes", "Production-Grade Container Scheduling and Management.", "Go", 112800, 40300),
-            ("JetBrains/kotlin", "The Kotlin Programming Language.", "Kotlin", 49900, 5880),
-            ("spring-projects/spring-boot", "Spring Boot helps you to create Spring-powered, production-grade applications.", "Java", 76200, 40900),
-            ("nestjs/nest", "A progressive Node.js framework for building efficient, scalable enterprise server-side apps.", "TypeScript", 69400, 7750),
-            ("sveltejs/svelte", "Web development for the rest of us.", "JavaScript", 81500, 4400),
-            ("oven-sh/bun", "Incredibly fast JavaScript runtime, bundler, test runner, and package manager.", "TypeScript", 76400, 2950),
-            ("denoland/deno", "A modern runtime for JavaScript and TypeScript.", "Rust", 101200, 5550),
-            ("hashicorp/terraform", "Terraform enables you to safely and predictably create, change, and improve infrastructure.", "Go", 44200, 9700),
-            ("apache/kafka", "Mirror of Apache Kafka — distributed event streaming platform.", "Java", 29500, 14100),
-            ("elastic/elasticsearch", "Free and Open Source, Distributed, RESTful Search Engine.", "Java", 71400, 24900),
-            ("pytorch/pytorch", "Tensors and Dynamic neural networks in Python with strong GPU acceleration.", "Python", 87200, 23400),
-            ("huggingface/transformers", "State-of-the-art Machine Learning for PyTorch, TensorFlow, and JAX.", "Python", 139000, 27900),
-            ("vitest-dev/vitest", "Next generation testing framework powered by Vite.", "TypeScript", 13900, 1300),
-            ("biomejs/biome", "A toolchain of the web — ultra-fast formatter and linter written in Rust.", "Rust", 17400, 560)
-        };
-
-        // Chia sẻ repo với hashtag đa dạng (KHÔNG lặp cứng #opensource #github ở mọi bài -> trending tự nhiên)
-        private static readonly (string Angle, string ExtraTags)[] RepoShareAngles =
-        {
-            ("Chiều nay ngồi đọc source code của {0}, cách họ tổ chức pipeline xử lý request và bắt lỗi rất đáng học hỏi.", "#chiase #cleancode"),
-            ("Mới chuyển một service nội bộ sang {0}. Cài đặt mất nửa buổi mà thời gian chạy CI giảm hẳn.", "#congnghe #toiuu"),
-            ("Bạn nào đang làm đồ án hoặc build sản phẩm thực tế quý này thì {0} vẫn là repo rất đáng tham khảo.", "#doan #tailieu"),
-            ("So sánh 3 thư viện xong tụi mình chốt dùng {0} — phần tài liệu và hướng dẫn migrate viết quá kỹ.", "#kinhnghiem #chiase"),
-            ("Team mới áp dụng {0} sprint vừa rồi, giảm được một nửa code rườm rà. Nhớ chỉnh timeout mặc định khi bỏ vào Docker nhé.", "#devops #laptrinh"),
-            ("Muốn học tư duy thiết kế kiến trúc chuẩn chỉnh thì cứ vào đọc các PR gần đây của {0}, rất nhiều bài học thực tế.", "#hethong #hoctap"),
-            ("Benchmark thử {0} ở máy cá nhân so với stack cũ — lượng RAM tiêu thụ khi chịu tải cao gọn hơn hẳn.", "#performance #toiuu"),
-            ("Chia sẻ lại {0} cho mấy bạn hôm trước hỏi bộ công cụ tụi mình dùng làm template đồ án tốt nghiệp.", "#doan #devviet"),
-            ("Quá nể đội ngũ maintainer của {0}, bản cập nhật mới nhất vá đúng 2 lỗi khó chịu mà tụi mình phải lách mấy tháng nay.", "#opensource #congnghe"),
-            ("Cuối tuần rảnh ngồi trace thử cách {0} xử lý backpressure và graceful shutdown lúc quá tải.", "#systemdesign #kinhnghiem"),
-            ("Xóa được 2 đoạn script tự chế hay lỗi vặt để thay bằng {0}. Đúng là xóa bớt code vẫn là cách refactor sướng nhất.", "#cleancode #fixbug"),
-            ("Có ai đang theo dõi roadmap bản mới của {0} không? Thấy mấy cải tiến cho DX nhìn hứa hẹn phết.", "#github #congnghe")
-        };
-
-        // 36 bài thảo luận / tâm sự / Q&A / postmortem tiếng Việt tự nhiên
+        // 48 distinct Vietnamese IT discussion / Q&A / devlog / postmortem templates
         private static readonly (string Content, string Tags, bool CanAttachImage)[] PublicDiscussionTemplates =
         {
             ("Quan điểm cá nhân: nhiều team nhảy sang microservices hơi sớm khi nghiệp vụ chưa đủ lớn. Một Modular Monolith chia module rõ ràng với 1 database đánh index chuẩn vẫn dễ bảo trì hơn 10 service rời rạc.", "#systemdesign #hethong #cleancode", false),
-            ("Hỏi đáp anh em làm API cho app mobile: khi mạng 4G chập chờn thì mọi người chọn phân trang kiểu cursor (`afterId`/`beforeId`) hay dùng ETag + delta sync? Mình đang làm màn chat cần ổn định.", "#hethong #flutter #dotnet #chiase", false),
-            ("Rút kinh nghiệm sau sự cố hôm nay: một job dọn dữ liệu thiếu điều kiện `WHERE` không phải lỗi của cá nhân nào — đó là lỗi thiếu integration test và thiếu chốt chặn số dòng xóa tối đa.", "#kinhnghiem #devops #testing #tamsu", true),
+            ("Hỏi đáp anh em làm API cho app mobile: khi mạng 4G chập chờn thì mọi người chọn phân trang kiểu cursor (`afterId`/`beforeId`) hay dùng ETag + delta sync? Mình đang làm màn chat cần thật ổn định.", "#hethong #flutter #dotnet #chiase", false),
+            ("Rút kinh nghiệm sau sự cố chiều nay: một job dọn dữ liệu thiếu điều kiện `WHERE` không phải lỗi của cá nhân nào — đó là lỗi thiếu integration test và thiếu chốt chặn số dòng xóa tối đa.", "#kinhnghiem #devops #testing #tamsu", true),
             ("Vừa rà soát lại độ tương phản màu (WCAG AA) cho cả Light Mode và Dark Mode trên màn hình 390px. Mấy dòng timestamp màu xám trên nền tin nhắn xanh rất dễ bị chìm nếu không chỉnh kỹ.", "#a11y #css #congnghe", true),
             ("So sánh nhanh sau 6 tháng dùng cả Playwright và Cypress: khả năng mở nhiều tab test WebSocket/WebRTC cùng trace viewer của Playwright khiến cả team QA chuyển hẳn sang dùng luôn.", "#playwright #testing #typescript", false),
             ("Mẹo review code giúp team bớt căng thẳng hẳn: mấy lỗi format nhỏ thì gắn nhãn `nit:`, còn góp ý sửa kiến trúc thì giải thích rõ *tại sao* thay vì chỉ bảo sửa đi.", "#codereview #tamsu #cleancode", false),
-            ("Đừng copy `DateTime.UtcNow` theo thói quen mà không kiểm tra schema DB đang lưu giờ gì nhé anh em. Nhất quán một chuẩn thời gian xuyên suốt cả dự án quan trọng hơn nhiều.", "#dotnet #sql #fixbug", false),
+            ("Đừng copy `DateTime.UtcNow` theo thói quen mà không kiểm tra schema DB đang lưu giờ gì nhé anh em. Nhất quán một chuẩn thời gian xuyên suốt cả dự án quan trọng hơn nhiều.", "#dotnet #oracle #fixbug", false),
             ("Nhật ký dev: vừa xử lý xong vụ gọi audio/video WebRTC 1:1 tự nối lại mượt mà khi rớt Wi-Fi vài giây bằng cách giữ lease tạm thời thay vì ngắt cuộc gọi ngay lập tức.", "#webrtc #flutter #dotnet #laptrinh", true),
             ("Nhắc nhẹ mấy bạn mới làm backend: tuyệt đối không cache response lỗi 403 hoặc 429 rate-limit từ API bên thứ 3 (như GitHub)! Dính 1 phát là cả hệ thống bị khóa theo 15 phút luôn.", "#laptrinh #fixbug #kinhnghiem", false),
             ("So sánh Redis với `IMemoryCache` tích hợp sẵn: dự án chạy 1 node cứ bắt đầu với `IMemoryCache` qua interface rõ ràng, khi nào scale nhiều server hẵng thêm Redis đỡ tốn công vận hành.", "#redis #systemdesign #dotnet", false),
             ("Hỏi anh em làm AI: mọi người đánh giá độ ảo giác (hallucination) của RAG trong CI bằng cách nào cho đỡ tốn tiền API? Mình đang tính dựng bộ test chấm điểm bằng Ollama local.", "#ai #rag #llm #testing", false),
-            ("Nhắc trước khi chạy migration lớn: thêm cột `NOT NULL` có giá trị mặc định trên bảng vài chục triệu dòng vẫn có thể khóa ghi tùy phiên bản DB. Nhớ test trên bản sao staging trước!", "#sql #postgres #devops", false),
-            ("Thay hết mấy chỗ `SELECT *` trong trang thống kê Admin bằng DTO chỉ lấy đúng cột cần dùng và `CountAsync()`. Thời gian tải trang tụt từ 620ms xuống còn 85ms.", "#sql #toiuu #dotnet", true),
+            ("Nhắc trước khi chạy migration lớn: thêm cột `NOT NULL` có giá trị mặc định trên bảng vài chục triệu dòng vẫn cần kiểm tra khóa ghi tùy phiên bản DB. Nhớ test trên bản sao staging trước!", "#oracle #sql #devops", false),
+            ("Thay hết mấy chỗ load toàn bộ bảng trong trang thống kê Admin bằng truy vấn `CountAsync()` và `GroupBy`. Thời gian tải trang tụt từ 620ms xuống dưới 75ms.", "#oracle #toiuu #dotnet", true),
             ("Mọi người tổ chức state trong Flutter thế nào khi một màn hình vừa có phân trang REST, vừa có nút like phản hồi tức thì, vừa nhận tin nhắn SignalR realtime? Chia sẻ góc nhìn với mình nhé.", "#flutter #dart #hoctap", false),
             ("Checklist bảo mật tụi mình luôn kiểm tra trước khi deploy: CSP header, `X-Content-Type-Options: nosniff`, kiểm tra magic bytes file upload, rate limit đăng nhập và tuyệt đối không lộ secret trong git.", "#security #baomat #devops", false),
             ("Tối ưu cache khi build Docker: luôn `COPY *.csproj` / `package-lock.json` để restore gói trước rồi mới copy toàn bộ source code. Team mình tiết kiệm được cả tiếng chờ CI mỗi ngày.", "#docker #devops #toiuu", false),
             ("3 năm code Rust tay ngang, điều giá trị nhất mình học được để áp dụng ngược lại cho C# và TypeScript không phải tốc độ — mà là tư duy rõ ràng về vòng đời dữ liệu và xử lý lỗi.", "#rust #tamsu #cleancode", false),
             ("Góc nhìn tuyển dụng IT: một buổi ngồi debug chung 45 phút trên một PR đang lỗi cho thấy thực lực ứng viên rõ gấp 10 lần mấy bài đảo cây nhị phân trên bảng trắng.", "#phongvan #tamsu #kinhnghiem", false),
-            ("Mới viết tool đo độ trễ local cho 5 API chính — p95 dao động khoảng 53ms đến 141ms trên Oracle 26ai Free. Ghi lại làm mốc chuẩn để sau thêm tính năng không bị chậm đi.", "#performance #testing #dotnet", true),
+            ("Mới đo lại độ trễ local cho 5 API chính sau khi tăng dữ liệu gấp 4 lần trên Oracle 26ai Free — p95 vẫn giữ mượt dưới 120ms. Có baseline đo thật yên tâm hẳn.", "#performance #testing #oracle", true),
             ("Nếu endpoint hủy đăng ký push notification trên mobile không kiểm tra số thứ tự tăng dần, một request mạng chậm từ phiên đăng nhập cũ có thể vô tình xóa nhầm token của máy mới.", "#security #hethong #fixbug", false),
             ("Kinh nghiệm làm Frontend: thay vì đồng bộ giá trị qua 3 cái `useEffect` chồng chéo, hãy tính toán trực tiếp lúc render. Nửa số lỗi nháy giao diện của team biến mất nhờ xóa bớt state thừa.", "#react #typescript #cleancode", false),
             ("Vừa hoàn thiện điều hướng bàn phím, nhãn ARIA và modal `<dialog>` đồng bộ cho toàn bộ trang quản trị Admin. Không còn hộp thoại alert mặc định nào của trình duyệt nữa.", "#a11y #javascript #congnghe", true),
             ("Bài học Kubernetes: đừng bao giờ bỏ trống `resources.requests` và `limits`, và nhớ cấu hình `PodDisruptionBudget` trước khi bật tự động scale node.", "#kubernetes #devops #kinhnghiem", false),
             ("Hỏi đáp: team quy mô vừa và nhỏ thì mọi người chọn bộ giám sát nào? Đang cân nhắc giữa Prometheus + Grafana + Loki với giải pháp OpenTelemetry trọn gói.", "#devops #hethong #congnghe", false),
-            ("Chiến thắng nhỏ hôm nay: xử lý triệt để lỗi N+1 query trong worker gửi Weekly Digest bằng cách gộp toàn bộ ngôn ngữ lập trình của user trong đúng 2 câu SQL.", "#sql #dotnet #toiuu", false),
+            ("Chiến thắng nhỏ hôm nay: xử lý triệt để lỗi N+1 query trong worker gửi Weekly Digest bằng cách gộp toàn bộ ngôn ngữ lập trình của user theo từng batch 500 user.", "#oracle #dotnet #toiuu", false),
             ("Lý do không nên lấy mỗi ID tự tăng làm cursor phân trang nếu sort theo ngày: các bản ghi seed cùng lúc trùng timestamp rất dễ bị nhảy dòng nếu không kèm `(DateCreated DESC, Id DESC)`.", "#sql #systemdesign #fixbug", false),
-            ("Thử nghiệm chạy bộ test Web JS bằng Bun so với Node 22 — thời gian khởi động nhanh thấy rõ, nhưng trên CI vẫn giữ Node LTS để đảm bảo đồng nhất môi trường.", "#javascript #typescript #testing", false),
+            ("Thử nghiệm chạy bộ test Web JS bằng Bun so với Node LTS — thời gian khởi động nhanh thấy rõ, nhưng trên CI vẫn giữ Node LTS để đảm bảo đồng nhất môi trường.", "#javascript #typescript #testing", false),
             ("Debug CORS trên máy cá nhân: nhớ là `http://localhost:8080` và `http://127.0.0.1:8080` bị trình duyệt tính là 2 origin khác nhau nhé! Và đừng bao giờ bật `AllowAnyOrigin()` chung với `AllowCredentials()`.", "#baomat #fixbug #kinhnghiem", false),
             ("Nguyên tắc kiến trúc giữ team sống khỏe: không bao giờ trả trực tiếp Entity của EF Core ra ngoài API, luôn map sang DTO riêng để tránh vòng lặp serialize và lộ cột nhạy cảm.", "#dotnet #cleancode #systemdesign", true),
             ("Ai đang chuyển từ REST polling sang SignalR / WebSocket lưu ý: hãy coi sự kiện realtime là tín hiệu báo mới, luôn giữ API HTTP lấy dữ liệu bù mỗi khi rớt mạng nối lại.", "#systemdesign #flutter #dotnet", false),
-            ("Chuyện nghề QA: có con bug chỉ rụng sau 17h chiều giờ Việt Nam vì test dùng `DateTime.Today` còn DB lưu UTC. Đổi sang mock thời gian qua `TimeProvider` là test chạy ổn định 100%.", "#testing #fixbug #dotnet", false),
+            ("Chuyện nghề QA: có con bug chỉ rụng sau 17h chiều giờ Việt Nam vì test dùng `DateTime.Today` còn DB lưu UTC. Đổi sang thống nhất giờ máy chủ và inject thời gian là test xanh 100%.", "#testing #fixbug #dotnet", false),
             ("Hệ sinh thái Python dạo này làm nhanh thật sự — bộ `uv` + `ruff` + FastAPI + Pydantic v2 dựng xong một microservice có type check rõ ràng trong chớp mắt.", "#python #devops #congnghe", false),
             ("Thay vì tranh luận tabs hay spaces trong bình luận PR, cứ gắn Biome hoặc Prettier vào pre-commit hook để dành thời gian bàn về logic và bảo mật.", "#codereview #cleancode #typescript", false),
-            ("Hoàn thiện tính năng chạm để zoom ảnh toàn màn hình và xem bình luận trực tiếp trong chi tiết bài viết trên Flutter. Chăm chút mấy tiểu tiết UX làm app mượt hẳn.", "#flutter #congnghe #dart", true),
-            ("Nhắc nhở thiết kế DB: unique index ghép cặp như `(UserId, RepoFullName)` hay `(ConversationId, UserId)` là chốt chặn cuối cùng chống lỗi user bấm đúp gửi 2 request cùng lúc.", "#sql #postgres #hethong", false),
-            ("Tâm sự nghề dev: cách giúp mình lên level nhanh nhất hồi còn junior là xung phong nhận những con bug chập chờn khó chịu nhất, viết báo cáo rõ nguyên nhân rồi sửa dứt điểm.", "#tamsu #kinhnghiem #devviet", false)
+            ("Hoàn thiện tính năng chạm để zoom ảnh toàn màn hình, thanh progress Story theo từng tác giả và xem bình luận trực tiếp trên Flutter. Chăm chút tiểu tiết UX làm app mượt hẳn.", "#flutter #congnghe #dart", true),
+            ("Nhắc nhở thiết kế DB: unique index ghép cặp như `(UserId, RepoFullName)` hay `(ConversationId, UserId)` là chốt chặn cuối cùng chống lỗi user bấm đúp gửi 2 request cùng lúc.", "#oracle #sql #hethong", false),
+            ("Tâm sự nghề dev: cách giúp mình lên level nhanh nhất hồi còn junior là xung phong nhận những con bug chập chờn khó chịu nhất, viết báo cáo rõ nguyên nhân rồi sửa dứt điểm.", "#tamsu #kinhnghiem #devviet", false),
+            ("Vừa chặn truy cập trực tiếp vào tệp đính kèm chat `/attachments/chat/*` và ảnh bài viết riêng tư bằng middleware xác thực trước `UseStaticFiles`. Ai ngoài phòng chat gọi link trực tiếp ăn ngay 401/403!", "#security #baomat #dotnet", true),
+            ("Trải nghiệm chuyển cả dự án từ SQL Server sang Oracle AI Database 26ai Free: phần hay nhất là thiết kế lại lock tranh chấp bằng `DBMS_LOCK` và kiểm thử song song bằng schema tạm cực nhanh.", "#oracle #dotnet #kinhnghiem", true),
+            ("Góc hỏi kinh nghiệm đồ án: lúc demo trực tiếp trước hội đồng, mọi người thích mở song song 2 trình duyệt (Web MVC + Flutter App) chat realtime cho giám khảo thấy luôn không?", "#doan #devviet #flutter", true),
+            ("Chia sẻ nhỏ về cách đặt tên commit theo chuẩn Conventional Commits (`feat:`, `fix:`, `refactor:`, `chore:`): cuối kỳ tổng hợp lịch sử thay đổi cho báo cáo nhàn hơn hẳn.", "#git #cleancode #doan", false),
+            ("Mẹo giảm dung lượng repo và tăng tốc tìm kiếm: nhớ dọn sạch thư mục build tạm, ảnh upload mồ côi không còn tham chiếu trong DB và file test rác trước khi bàn giao dự án.", "#cleancode #devops #kinhnghiem", true),
+            ("Hôm nay test thử màn hình Dark Mode cho toàn bộ trang Admin (Dashboard, Analytics, Users, Reported Posts): chỉnh lại màu badge pastel và tooltip giúp mắt dễ chịu hơn hẳn lúc làm đêm.", "#uiux #css #a11y", true),
+            ("Một điểm tinh tế khi làm nút đổi mật khẩu: nhớ đếm số lần nhập sai mật khẩu hiện tại và kích hoạt lockout giống màn đăng nhập để chống kẻ xấu dò mật khẩu trên phiên bị bỏ quên.", "#security #baomat #backend", false),
+            ("Kinh nghiệm tối ưu TopBar: giới hạn số thông báo tải trong dropdown chuông (ví dụ 50 mục mới nhất) và phân trang đầy đủ ở trang `/Notifications` giúp trang luôn nhẹ dù dùng cả năm.", "#performance #dotnet #uiux", false),
+            ("Đọc lại log truy cập sau khi bật `Vary: Origin` cho toàn bộ ảnh tĩnh `/images/*`: hết hẳn lỗi Chrome dùng nhầm cache cross-origin giữa Web MVC và Flutter Web!", "#fixbug #flutter #baomat", false),
+            ("Chia sẻ góc làm việc cuối tuần: một ly cà phê đen đá, tai nghe chống ồn và danh sách 10 test case E2E xanh mướt — cảm giác cực kỳ thư thái của dân kỹ thuật.", "#tamsu #devviet #testing", true),
+            ("Mẹo khi xây dựng bảng Xếp hạng Bài viết phổ biến: nếu dữ liệu mẫu phân bố đều đều ai cũng 5-10 like thì nhìn rất giả; phân bố tự nhiên kiểu power-law (có vài bài viral 70-110 like) nhìn chân thực hơn hẳn.", "#data #doan #chiase", true),
+            ("Tổng kết cuối tuần: 0 compiler warnings ở .NET 10, 0 analyzer issues ở Flutter, 0 console errors trên trình duyệt và 100% test xanh trên Oracle thật. Đáng công ngồi rà kỹ từng dòng!", "#testing #dotnet #flutter #devviet", true)
         };
 
         private static readonly string[] PrivateNoteTemplates =
         {
-            "Ghi chú kiến trúc riêng: chỉ cân nhắc thêm Redis backplane cho SignalR khi chuyển từ 1 server lên nhiều node. Cần đo RAM trước khi chốt. #systemdesign #redis",
-            "Checklist phát hành app mobile: kiểm tra notification channel trên Android thật, deep link `minet://auth/callback` và ký keystore release. #flutter #hoctap",
-            "Rút kinh nghiệm sprint: tách PR lớn thành PR migration DB + PR service + PR giao diện để đồng đội review kỹ và nhanh hơn. #codereview #kinhnghiem",
-            "Tự kiểm tra bảo mật: rà lại `dotnet user-secrets` trước khi lên staging và kiểm tra giới hạn tần suất gọi `/api/auth/forgot-password`. #baomat #security",
-            "Ghi chú tối ưu query: đo `STATISTICS IO` cho `/api/search` khi dữ liệu tăng để xem có cần thêm Full-Text Index không. #sql #toiuu",
-            "Tài liệu ôn phỏng vấn hệ thống: consistent hashing, Raft, các mức cô lập giao dịch SQL (MVCC) và kiểm soát nghẽn TCP. #phongvan #hethong",
-            "Checklist dựng TURN server cho WebRTC: gia hạn chứng chỉ TLS cho coturn, cấu hình HMAC tạm thời và test gọi qua mạng 4G thực tế. #webrtc #devops",
-            "Nhật ký thử nghiệm RAG với Ollama: so sánh chunk size 512 và 1024 với 15% overlap trên kho tài liệu kỹ thuật tiếng Việt. #ai #rag",
-            "Danh sách dọn nợ kỹ thuật: thay nốt mấy hàm JS popup cũ trong Razor bằng native `<dialog>` cho đồng nhất giao diện. #javascript #cleancode",
-            "Bản nháp quy trình trực sự cố: bổ sung câu lệnh `sqlcmd` kiểm tra khóa bảng và cách lấy dump thread pool Kestrel khi gặp 503. #devops #kinhnghiem",
-            "Ghi chú hiệu năng Flutter Web: đo dung lượng shader CanvasKit khi khởi động và lazy-load bộ highlight code. #flutter #toiuu",
-            "Ghi chú học tập: so sánh cơ chế cân bằng lại consumer group của Kafka với quorum queue của RabbitMQ. #systemdesign #java"
+            "Ghi chú kiến trúc riêng (Sprint {0}): chỉ cân nhắc thêm Redis backplane cho SignalR khi chuyển từ 1 server lên nhiều node. Cần đo RAM trước khi chốt. #systemdesign #redis",
+            "Checklist phát hành mobile (Sprint {0}): kiểm tra notification channel trên Android thật, deep link `minet://auth/callback` và ký keystore release. #flutter #hoctap",
+            "Rút kinh nghiệm sprint {0}: tách PR lớn thành PR migration Oracle + PR service + PR giao diện để đồng đội review kỹ và nhanh hơn. #codereview #kinhnghiem",
+            "Tự kiểm tra bảo mật (Sprint {0}): rà lại `dotnet user-secrets` trước khi lên staging và kiểm tra giới hạn tần suất gọi `/api/auth/forgot-password`. #baomat #security",
+            "Ghi chú tối ưu query Oracle (Sprint {0}): chạy `EXPLAIN PLAN` cho `/api/search` khi dữ liệu vượt 1.200 bài viết để đánh giá độ phủ index. #oracle #toiuu",
+            "Tài liệu ôn phỏng vấn hệ thống (Tuần {0}): consistent hashing, Raft, các mức cô lập giao dịch Oracle (MVCC) và kiểm soát nghẽn TCP. #phongvan #hethong",
+            "Checklist dựng TURN server cho WebRTC (Tuần {0}): gia hạn chứng chỉ TLS cho coturn, cấu hình HMAC tạm thời và test gọi qua mạng 4G thực tế. #webrtc #devops",
+            "Nhật ký thử nghiệm RAG với Ollama (Tuần {0}): so sánh chunk size 512 và 1024 với 15% overlap trên kho tài liệu kỹ thuật tiếng Việt. #ai #rag",
+            "Danh sách dọn nợ kỹ thuật (Sprint {0}): kiểm tra lại toàn bộ hộp thoại xác nhận `<dialog>` và độ tương phản nút trên Dark Mode. #javascript #cleancode",
+            "Bản nháp quy trình trực sự cố (Sprint {0}): bổ sung câu lệnh `sqlplus` kiểm tra session lock Oracle và cách lấy dump thread pool Kestrel khi gặp 503. #devops #oracle",
+            "Ghi chú hiệu năng Flutter Web (Sprint {0}): đo dung lượng CanvasKit khi khởi động và theo dõi FPS khi cuộn danh sách dài. #flutter #toiuu",
+            "Ghi chú học tập (Tuần {0}): so sánh cơ chế cân bằng lại consumer group của Kafka với quorum queue của RabbitMQ. #systemdesign #java",
+            "Kế hoạch demo bảo vệ đồ án (Bản {0}): chuẩn bị sẵn kịch bản đăng nhập User + Admin, tạo post code, xem Story nhiều trang, chat 2 chiều Web <-> Flutter. #doan #kinhnghiem",
+            "Theo dõi bảo mật media (Bản {0}): kiểm chứng lại 401/403 khi truy cập ẩn danh hoặc sai phòng chat vào `/attachments/chat/*` và `/images/posts/*`. #security #baomat",
+            "Ghi chú database backup (Tuần {0}): thiết lập lịch export Data Pump định kỳ cho schema `MINET` trên Oracle 26ai Free. #oracle #devops",
+            "Ý tưởng nâng cấp v2 (Nháp {0}): thêm bộ lọc bài viết theo khoảng thời gian và tìm kiếm nâng cao theo tác giả + ngôn ngữ. #product #chiase"
         };
 
-        // 36 bình luận IT tiếng Việt có chiều sâu (trade-off, tối ưu, edge case)
-        private static readonly string[] TechnicalComments =
-        {
-            "Lưu ý một điểm đánh đổi của `AsSplitQuery()`: dưới mức cô lập Read Committed, nếu có transaction khác ghi chen giữa 2 câu SELECT thì dữ liệu con có thể lệch nhẹ trừ khi bọc trong snapshot.",
-            "Bạn đã đo thử lượng cấp phát bộ nhớ lúc tải cao chưa? Bên mình đổi `.ToList()` trong vòng lặp nóng sang `ArrayPool<T>` giảm được tầm 30% thời gian dừng GC.",
-            "Tháng trước team mình cũng dính y chang deadlock này! Sắp xếp thứ tự ID tăng dần trước khi khóa `DBMS_LOCK` là hết hẳn khóa chéo.",
-            "Bài viết rất thực tế. Nhưng nếu client gửi request xong bị rớt mạng trước khi nhận HTTP 200 thì sao? Dùng thêm Idempotency Key giúp tránh tạo trùng dữ liệu đấy.",
-            "Bạn có so sánh dung lượng index tăng thêm khi nhét nhiều cột vào `INCLUDE` không? Với bảng ghi nhiều tụi mình chỉ giữ tối đa 2-3 cột nhẹ thôi.",
-            "Truyền `CancellationToken` xuyên suốt đúng là cứu cánh, hồi trước bên mình bị treo đống connection SQL chỉ vì user bấm back liên tục lúc đang search.",
-            "Bên app Flutter tụi mình kết hợp `RepaintBoundary` với chỉnh `cacheExtent` hợp lý giúp máy Android cấu hình thấp cuộn mượt hơn hẳn.",
-            "Cho mình hỏi edge case của keyset pagination: nếu trang Admin cần nhảy thẳng tới trang số 15 thì bạn xử lý sao, hay chỉ dùng keyset cho cuộn vô hạn?",
-            "Mẹo thêm cho anh em dùng Docker: nhớ tạo `USER` không phải root ở stage cuối để lỡ có lỗ hổng cũng không bị chiếm quyền hệ thống.",
-            "Bên mình test thử RRF hybrid search với cross-encoder reranker — RRF ăn được tầm 85% độ chính xác mà độ trễ lại thấp hơn nhiều.",
-            "Đồng ý hai tay chuyện tránh `OFFSET` trên bảng lớn. Có đánh index đi nữa mà `OFFSET 100000` thì DB vẫn phải duyệt bỏ 100 nghìn dòng.",
-            "Trường hợp mở 2 tab trình duyệt cùng một tài khoản thì xử lý thế nào bạn? Bên mình phải thêm biến đếm `sessionEpoch` để response đăng xuất cũ không đá nhầm phiên mới.",
-            "Kiểm tra magic bytes chuẩn quá! Team mình còn xóa luôn metadata EXIF của ảnh đại diện lúc upload để tránh lộ tọa độ GPS của người dùng.",
-            "Trên PostgreSQL 16+ chạy `EXPLAIN (ANALYZE, BUFFERS)` rất sướng, nhìn tỷ lệ shared hit vs read biết ngay đang nghẽn CPU hay nghẽn ổ đĩa.",
-            "Một lưu ý nhỏ với `OPTION (RECOMPILE)`: rất hợp cho query tìm kiếm phức tạp ít gọi, nhưng tránh đặt lên API chạy 1.000+ RPS kẻo CPU biên dịch plan tăng vọt.",
-            "Bên Safari tụi mình cũng từng dính lỗi kẹt đèn camera WebRTC! Phải gọi `track.stop()` rồi gán thêm `video.srcObject = null` mới nhả phần cứng hẳn.",
-            "Bạn thử chạy Playwright kèm cờ `--repeat-each=20` ở máy cá nhân xem, cách đó bắt mấy test chập chờn trước khi merge cực hiệu quả.",
-            "Quá chuẩn vụ `minmax(0, 1fr)`. Hầu hết lỗi tràn khung CSS Grid mình từng sửa đều do `1fr` mặc định tương đương `minmax(auto, 1fr)`.",
-            "Nếu dùng khóa single-flight trên Redis, nhớ đặt TTL khóa ngắn hơn HTTP timeout và xóa khóa bằng Lua script so sánh giá trị để không xóa nhầm khóa của request sau.",
-            "Với Kubernetes readiness probe, bên mình giữ `/health/live` thật nhẹ không đụng DB, chỉ kiểm tra SQL/Redis ở `/health/ready` để tránh pod bị restart dây chuyền.",
-            "Team mình mới chuyển monorepo từ ESLint + Prettier sang Biome tuần trước — bước lint trên CI tụt từ 48 giây xuống còn chưa tới 2 giây.",
-            "Bạn xử lý tương thích ngược thế nào khi app mobile bản cũ chưa kịp cập nhật? Tụi mình giữ nguyên tắc chỉ thêm field mới chứ không đổi tên hay xóa field cũ trong DTO.",
-            "Khoan, `flatMapLatest` chỉ bỏ qua kết quả cũ hay hủy luôn socket HTTP đang chạy vậy? Gắn thêm CancelToken của Dio nữa là tiết kiệm băng thông cho server luôn.",
-            "Tư duy postmortem rất hay. Mỗi lần gặp sự cố xong viết thêm 1 regression test và thêm ràng buộc DB là hệ thống chắc chắn lên từng ngày.",
-            "Tụi mình từng bị lỗi lệch đồng hồ JWT giữa các container cho tới khi chỉnh `ClockSkew = TimeSpan.FromMinutes(1)` và đồng bộ NTP.",
-            "Kinh nghiệm HikariCP chuẩn đét. Tắt thêm `spring.jpa.open-in-view=false` còn giúp phát hiện sớm mấy chỗ N+1 query ẩn khi review code.",
-            "Chạy `qwen2.5-coder:7b` bản Q4_K_M với context 16k ăn hết bao nhiêu VRAM vậy bạn? Đang tính thử trên con laptop 8GB VRAM ở nhà.",
-            "Nhớ kèm header `Vary: Origin` mỗi khi trả về `Access-Control-Allow-Origin` động nhé, không là proxy/CDN cache nhầm CORS giữa các domain đấy.",
-            "Cache theo hash file lock trên CI đúng là chân ái, hóa đơn runner tháng đầu tiên của team mình giảm gần 35%.",
-            "Trong Rust/Tokio thì chỉ nên dùng `tokio::sync::Mutex` khi tranh chấp rất thấp; tách hẳn sang mô hình actor nhắn tin qua channel sạch hơn nhiều.",
-            "Hỏi nhỏ chút: bạn bật `AsNoTracking()` mặc định cho cả DbContext hay chỉ gắn ở từng câu truy vấn đọc? Team mình chọn gắn từng chỗ cho an toàn.",
-            "Đánh unique index ghép cặp đúng là cứu tinh cho mấy nút Like/Favorite trên app mobile lúc người dùng bấm liên tiếp 2 cái.",
-            "Rất ủng hộ việc gắn nhãn `nit:` hay `blocking:` trong PR. Giảm hẳn cảm giác khó chịu khi review code qua lại giữa các thành viên.",
-            "Bạn đã thử benchmark `System.Text.Json` source generator cho mấy DTO này chưa? Bỏ qua reflection giúp container khởi động nhanh hơn tầm 120ms.",
-            "Lúc thêm ràng buộc `NOT NULL` trên Postgres bảng lớn, tạo `CHECK (col IS NOT NULL) NOT VALID` trước rồi validate sau sẽ không bị khóa ghi toàn bảng.",
-            "Bắt lỗi `event.target.closest(...)` quá chuẩn! Gắn listener ở cấp `document` còn giúp nút vẫn chạy bình thường sau khi AJAX thay đổi một phần DOM."
-        };
-
-        // 15 kịch bản hội thoại DM IT tiếng Việt khớp với CallLog
+        // 24 distinct Vietnamese IT DM scenarios (Oracle 26ai aligned)
         private static readonly (string T1, string T2, string T3, string T4)[] DmChatScenarios =
         {
             ("Ê bạn ơi, trên staging tự dưng thấy báo HTTP 500 ở `/api/feed` sau đợt merge vừa rồi, rảnh 5 phút ngó phụ mình với?",
@@ -309,26 +171,26 @@ namespace MiNet.Data.Helpers
              "Đụng chuẩn Cookie với Bearer rồi! Kiểm tra lại xem `HubCookieOrBearer` có đang ưu tiên đọc `?access_token=` trước không.",
              "À quên đọc query token ở `/callHub`. Để mình gọi thử một cuộc qua SignalR kiểm tra kết nối lại luôn nhé.",
              "Kết nối lại xanh lè rồi, rớt mạng bật lại tự kéo đủ tin nhắn bị lỡ không sót dòng nào."),
-            ("API `/api/notifications` vừa đo thử với bộ dữ liệu 100 user mất tới 480ms, bạn rảnh không mình xem chung execution plan?",
-             "Mình vừa chạy `STATISTICS IO` — nó đang quét toàn bảng `Notifications` vì cột `IsRead` chưa nằm ở đầu index.",
-             "Vậy để thêm composite index `(UserId, IsRead, DateCreated)` rồi benchmark lại xem p95 tụt còn bao nhiêu.",
-             "Ngon rồi! p95 từ 480ms tụt thẳng xuống 44ms luôn. Mình đẩy PR migration ngay đây."),
-            ("Hệ thống vừa báo deadlock SQL Server khi 2 máy gọi `/api/devices/register` trùng đúng 1 mili-giây.",
-             "Kiểm tra lại thứ tự khóa bảng xem — nếu một luồng khóa `DeviceTokens` trước bảng fence dưới mức Serializable là dính deadlock ngay.",
-             "Gọi nhanh 5 phút để thống nhất khóa đúng một chiều `Users -> Fence -> DeviceTokens` nhé.",
-             "Vừa bắn thử 50 luồng đăng ký đồng thời, 0 deadlock và các request cũ bị chặn 409 chuẩn chỉnh."),
+            ("API `/api/notifications` vừa đo thử với bộ dữ liệu hơn 400 user mất gần 320ms, bạn rảnh không mình xem chung execution plan Oracle?",
+             "Mình vừa chạy `DBMS_XPLAN.DISPLAY` — nó đang quét rộng bảng `Notifications` vì chưa tận dụng index `(UserId, IsRead, DateCreated)`.",
+             "Vậy để tối ưu lại câu truy vấn kèm giới hạn Top 50 cho dropdown rồi benchmark lại xem p95 tụt còn bao nhiêu.",
+             "Ngon rồi! p95 từ 320ms tụt thẳng xuống dưới 40ms luôn. Mình đẩy PR ngay đây."),
+            ("Hệ thống vừa báo lỗi cạnh tranh khi 2 máy gọi `/api/devices/register` trùng đúng 1 mili-giây trên Oracle.",
+             "Kiểm tra lại xem luồng đó có khóa `DBMS_LOCK.REQUEST` theo hash token trước khi chạy `MERGE INTO` bảng fence chưa.",
+             "Gọi nhanh 5 phút để thống nhất dùng `ReadCommitted` kèm khóa tường minh tránh `ORA-08177` nhé.",
+             "Vừa bắn thử 50 luồng đăng ký đồng thời, 0 lỗi tranh chấp và các request cũ bị chặn 409 chuẩn chỉnh."),
             ("Theo bạn `/api/conversations/{id}/messages` nên giữ phân trang `skip/take` hay dùng cursor `beforeId`/`afterId`?",
              "Chắc chắn dùng cursor `beforeId`/`afterId` chứ, dùng `skip/take` đang lướt mà có tin nhắn mới tới là bị nhảy trùng dòng ngay.",
              "Hợp lý! Gọi âm thanh nhanh chốt hợp đồng `throughId` để bên Flutter đồng bộ lúc mất kết nối nhé.",
              "Chốt xong xuôi, mình đã cập nhật `ChatRepository` và chạy pass hết bộ test rồi."),
             ("Trang Explore bị GitHub chặn rate-limit nữa rồi, hay `GitHubService` đang cache nhầm cả response 429?",
              "Mình kiểm tra rồi, nó chỉ cache HTTP 200 thôi, lỗi do lúc cache vừa hết hạn có nhiều người bấm cùng lúc nên bắn nhiều request ra ngoài.",
-             "Để mình thêm `SemaphoreSlim` theo từng bộ lọc để chỉ cho 1 request đi gọi GitHub thôi.",
+             "Để mình thêm cơ chế chống gọi trùng theo từng bộ lọc để chỉ cho 1 request đi gọi GitHub thôi.",
              "Test bắn 20 request song song mà chỉ có đúng 1 lượt gọi ra GitHub API. Ngon lành!"),
             ("Build bản Flutter Web release bị cảnh báo `BuildContext` across async gaps ở màn hình `CreateStorySheet`.",
              "Thêm dòng `if (!mounted) return;` ngay sau lệnh `await` upload ảnh, rồi chạy `dart analyze` kiểm tra lại nhé.",
-             "Hết cảnh báo rồi! Tiện gọi video nhanh mình demo luôn tính năng zoom ảnh toàn màn hình mới làm.",
-             "Zoom mượt thật sự, bộ `flutter test` cũng xanh toàn bộ rồi!"),
+             "Hết cảnh báo rồi! Tiện gọi video nhanh mình demo luôn Story Viewer vuốt ngang mới làm.",
+             "Story Viewer mượt thật sự, bộ `flutter test` 309 bài cũng xanh toàn bộ rồi!"),
             ("Báo lỗi nhẹ: màn hình Settings trên điện thoại 390px bị tràn ngang tầm 24px với cái số đếm chuông thông báo đè lên icon.",
              "Mình đang soi CSS đây — file `tailwind.css` biên dịch sẵn không có mấy class như `min-w-[18px]` nên badge bị lệch.",
              "Gọi nhanh xem qua bản sửa trong `site.css` cả Light Mode lẫn Dark Mode trước khi mình commit nhé.",
@@ -336,15 +198,15 @@ namespace MiNet.Data.Helpers
             ("Docker build trên staging tốn gần 8 phút vì mỗi lần sửa 1 dòng code là `dotnet restore` chạy lại từ đầu.",
              "Tách bước copy `MiNet.sln` và các file `.csproj` lên trước để `dotnet restore`, rồi mới `COPY . .` ở dưới.",
              "À với trên Kubernetes mình trỏ readiness probe vào `/health/ready` thay vì `/health/live` đúng không?",
-             "Đúng rồi! Readiness kiểm tra kết nối SQL còn liveness giữ thật nhẹ. Giờ build còn chưa tới 2 phút."),
+             "Đúng rồi! Readiness kiểm tra kết nối Oracle còn liveness giữ thật nhẹ. Giờ build còn chưa tới 2 phút."),
             ("Test E2E Playwright trên CI thỉnh thoảng rụng, có vẻ nó bấm nút Gửi trước khi SignalR kịp join vào phòng chat.",
              "Bỏ mấy chỗ `sleep` cứng đi, đổi sang chờ đúng trạng thái kết nối xanh hoặc response `/chatHub/negotiate` 200.",
              "Chuẩn bài. Vào gọi nhanh mình chia sẻ màn hình xem file trace zip của lần chạy lỗi hôm qua nhé.",
              "Chạy lặp lại 10 lần liên tiếp không rụng phát nào nữa. Merge PR ổn định test thôi!"),
-            ("Bạn review giúp mình PR bổ sung `Content-Security-Policy` và kiểm tra magic bytes lúc upload ảnh nhé.",
-             "Đã xem qua CSP header — ổn áp rồi, nhớ kiểm tra `connect-src` có mở `ws:`/`wss:` cho 3 hub SignalR chưa nhé.",
-             "May bạn nhắc! Gọi nhanh trao đổi thêm mấy case xoay vòng refresh token JWT cho chắc ăn.",
-             "Đã approve và merge! Bộ test bảo mật với upload ảnh giả đều pass sạch."),
+            ("Bạn review giúp mình PR bổ sung `PrivateMediaAccessMiddleware` và kiểm tra magic bytes lúc upload ảnh nhé.",
+             "Đã xem qua middleware — ổn áp rồi, nhớ xử lý cả `OPTIONS 204` CORS và `?access_token=` cho Flutter Web nữa nhé.",
+             "May bạn nhắc! Gọi nhanh trao đổi thêm mấy case bài viết riêng tư và tệp chat chưa gắn tin nhắn cho chắc ăn.",
+             "Đã approve và merge! Bộ test bảo mật với upload ảnh giả và truy cập trái phép đều pass sạch."),
             ("Sẵn sàng test gọi audio/video WebRTC 1:1 giữa trình duyệt Web MVC với Flutter Web chưa bạn?",
              "Sẵn sàng rồi! Hai bên đã đăng nhập và lấy cấu hình STUN từ `/api/calls/ice-servers` xong hết.",
              "Mình bấm gọi sang đây — nhớ kiểm tra tắt mic, tắt cam với xem đèn camera có tắt hẳn lúc cúp máy không nhé.",
@@ -360,102 +222,53 @@ namespace MiNet.Data.Helpers
             ("Mình viết xong báo cáo postmortem sự cố khóa bảng migration hôm qua rồi, bạn đọc qua phần hành động khắc phục giúp mình.",
              "Đọc kỹ rồi, phân tích nguyên nhân gốc rất rõ ràng. Nên thêm bước kiểm tra trên CI cảnh báo câu lệnh `ALTER TABLE` gây khóa ghi.",
              "Nhất trí! Gọi nhanh chốt người phụ trách 3 ticket khắc phục trước giờ họp standup nhé.",
-             "Đã gắn hết ticket lên bảng sprint và cập nhật tài liệu vận hành. Phối hợp quá ăn ý!")
+             "Đã gắn hết ticket lên bảng sprint và cập nhật tài liệu vận hành. Phối hợp quá ăn ý!"),
+            ("Bạn ơi, mình vừa chạy thử `DigestService` với 400 user trên Oracle, sợ sau này vượt 1.000 user bị dính `ORA-01795` ở `IN (...)`.",
+             "Chuẩn lo xa đấy! Chia `recipients.Chunk(500)` cho câu query `UserLanguages` là an toàn dù tăng lên 50.000 user.",
+             "Để mình kiểm tra luôn cả `PostsService.GetRepoShareCountsAsync` và `AdminService.DeleteUserAsync` nhé.",
+             "Sửa gọn cả 3 chỗ rồi, bộ 223 Oracle tests chạy xanh lè trong hơn 1 phút!"),
+            ("Sao ảnh bài viết cũ mở trên Flutter Web bị lỗi CORS dù Web MVC vẫn hiện bình thường vậy nhỉ?",
+             "Bệnh kinh điển của thiếu `Vary: Origin`! Trình duyệt cache phản hồi từ Web MVC không có header CORS rồi dùng lại cho Flutter Web.",
+             "À hiểu rồi! Thêm `Vary: Origin` luôn luôn cho `/images/*` kể cả khi request không gửi `Origin`.",
+             "Sửa 2 dòng xong Hard Reload lại phát toàn bộ ảnh bài viết lẫn avatar hiện sắc nét không một lỗi 404 hay CORS nào!"),
+            ("Hôm nay test luồng Admin khóa tài khoản user đang đăng nhập trên Flutter, thấy mất tầm vài giây mới bị đá ra hay sao?",
+             "Không đâu, JWT `OnTokenValidated` kiểm tra `IsLockedOutAsync` và `SecurityStamp` ngay lập tức, đồng thời `AdminService` ngắt luôn kết nối SignalR.",
+             "Nghe chắc chắn quá! Để mình gọi nhanh test thử kịch bản Admin lock xong bên Flutter bấm gửi tin xem có bị chặn 401 ngay không.",
+             "Bị chặn ngay lập tức ở request kế tiếp và tự chuyển về màn hình đăng nhập sạch sẽ. Tuyệt vời!"),
+            ("Mình thấy bảng Top 10 Popular Posts ở trang Admin Analytics bị hơi chật cột Likes khi bài viết dài nhiều chữ.",
+             "Đặt `max-width: 240px` + `truncate` cho cột Content và `shrink-0` cho avatar là các cột số liệu phía sau thẳng tắp ngay.",
+             "Tiện sửa luôn độ tương phản của các badge màu pastel trên trang Admin khi bật Dark Mode nhé.",
+             "Nhìn giao diện Admin sáng tối giờ đều chuyên nghiệp như sản phẩm thật luôn!"),
+            ("Có cách nào kiểm tra toàn bộ file ảnh trong `wwwroot` xem có file upload test rác nào không còn nằm trong DB không?",
+             "Quá dễ, query danh sách `ImageUrl`/`ProfilePictureUrl`/`FileUrl` từ Oracle rồi đối chiếu với thư mục đĩa, file nào mồ côi thì dọn sạch.",
+             "Mình mới quét thử thấy dư gần 20 file GUID test cũ với gần 5GB thư mục tạm, dọn xong ổ đĩa nhẹ hẳn.",
+             "Gọn gàng sạch sẽ hẳn, nhìn cấu trúc dự án giờ ưng con mắt ghê!"),
+            ("Mình định tạo thêm dữ liệu mẫu gấp 4 lần mà sợ các bài post với bình luận nhìn bị lặp y chang nhau quá.",
+             "Đừng lặp y nguyên template — kết hợp kho repo GitHub thật (avatar org thật), ảnh chụp riêng biệt không trùng SHA-256 và phân bố like kiểu power-law đi.",
+             "Ý hay đó! Cho thêm cả bài đã sửa (`Edited`), story nhiều ảnh cùng tác giả và ảnh/tài liệu đính kèm trong chat nữa.",
+             "Nhìn trang Feed, Stories, Chat và Admin Analytics giờ tự nhiên như một cộng đồng IT hoạt động thật sự luôn!"),
+            ("Bạn có dùng `dotnet user-secrets` để lưu chuỗi kết nối Oracle và `Jwt:Key` không, hay để trong `appsettings.Development.json`?",
+             "Mình lưu toàn bộ secret trong `dotnet user-secrets` và tuyệt đối không commit mật khẩu thật vào `appsettings.json`.",
+             "Mình còn thêm chốt chặn lúc khởi động ở `Program.cs`: nếu phát hiện chuỗi `(localdb)` cũ sẽ báo lỗi rõ ràng hướng dẫn cấu hình Oracle ngay.",
+             "Quá chuẩn chỉnh, người mới kéo repo về chạy là biết ngay cần cấu hình gì, không bị lỗi khó hiểu!"),
+            ("Tối nay bạn có rảnh chạy tổng duyệt demo Web + Flutter App trước buổi chấm đồ án không?",
+             "Rảnh luôn! Tụi mình đi qua đủ hết: Đăng nhập, Feed, Filter ngôn ngữ, Stories, Explore GitHub, Chat 2 chiều, Gọi Call, Settings và Admin.",
+             "Nhớ kiểm tra cả tài khoản mặc định `user@gmail.com` xem có đủ bạn bè, tin nhắn, thông báo và story sẵn chưa nhé.",
+             "Đầy đủ hết từ A tới Z rồi, test trên cả desktop 1280px lẫn mobile 390px đều 0 lỗi console!"),
+            ("Nghe nói bản Flutter Web có tính năng zoom ảnh bài viết toàn màn hình và tô màu cú pháp code block đúng không?",
+             "Đúng rồi, dùng `CodeSyntaxHighlighter` tự viết siêu nhẹ cho hơn 12 ngôn ngữ lập trình và `InteractiveViewer` để phóng to ảnh.",
+             "Để mình mở Flutter Web bấm thử bài có đoạn code C# và Rust xem hiển thị ở Dark Mode có rõ nét không.",
+             "Tô màu cú pháp sắc nét, bấm vào `#hashtag` chuyển thẳng qua màn Search lọc đúng bài viết luôn. Quá mượt!")
         };
 
-        // 9 Group Chat chuyên ngành IT bằng tiếng Việt (số lượng nhóm tự nhiên, không tròn 10)
-        private static readonly (string Title, string Welcome, string[] Messages)[] GroupChatScripts =
+        private static readonly string[] ExtraDmFollowUps =
         {
-            (BulkMarkerGroupTitle,
-             "Chào mừng đến với Hội Backend .NET & Oracle — nơi trao đổi ASP.NET Core, EF Core, Oracle 26ai và tối ưu API.",
-             new[]
-             {
-                 "Nhắc anh em: trước khi merge nhớ chạy `dotnet build MiNet.sln -c Release` và soi lại câu query EF Core sinh ra nhé.",
-                 "Vừa đẩy bản tối ưu split-query cho `PostsService`, độ trễ p95 của `/api/feed` trên Oracle 26ai tụt xuống dưới 100ms rồi.",
-                 "Lưu ý nhẹ: `GET /api/calls/history` bắt buộc truyền `?conversationId=` và có kiểm tra quyền thành viên trong DB.",
-                 "Có ai đo thử hiệu năng `ExecuteUpdateAsync` so với load entity lên rồi update khi đánh dấu đã đọc hàng loạt chưa?",
-                 "`ExecuteUpdateAsync` không phải track 200 object vào RAM nên thời gian xử lý read-all nhanh gấp 4 lần luôn."
-             }),
-            ("Team Flutter & Mobile VN",
-             "Kênh trao đổi Flutter, Dart, tối ưu giao diện mobile và đồng bộ realtime qua SignalR.",
-             new[]
-             {
-                 "Toàn bộ 308 bài test widget và tích hợp bên Flutter đều xanh sau khi nối xong `CallHistorySheet` vào phòng chat 1:1.",
-                 "Nhớ luôn kiểm tra `if (!mounted) return;` sau mọi lệnh `await` để không bị crash khi người dùng thoát màn hình sớm.",
-                 "`flutter test` và `dart analyze` hiện tại sạch bóng 0 cảnh báo trên toàn bộ thư mục `MiNet.Mobile`.",
-                 "Đã chỉnh lại độ tương phản chữ giờ gửi và trạng thái `Seen` trên bong bóng chat màu xanh cho dễ đọc hơn hẳn.",
-                 "Tuần này thử đo thêm RAM của CanvasKit khi cuộn danh sách dài có nhiều ảnh story và code block."
-             }),
-            ("Cộng đồng Frontend & UI/UX",
-             "Chia sẻ về CSS hệ thống, chuẩn Accessibility (WCAG), React/TypeScript và trải nghiệm người dùng.",
-             new[]
-             {
-                 "Đã thay toàn bộ 7 hộp thoại `confirm()` mặc định của trình duyệt bằng `<dialog id='minet-confirm-dialog'>` tự thiết kế.",
-                 "Chú ý file `tailwind.css` build sẵn không có mấy class tự chế như `min-w-[18px]`, các style quan trọng cứ viết thẳng vào `site.css`.",
-                 "Kiểm tra giao diện 390px trên điện thoại cho Home, Favorites, Chat và Settings: không còn bị tràn ngang chỗ nào.",
-                 "Icon chuông SVG vẽ trực tiếp nhìn sắc nét cả ở chế độ Sáng lẫn Tối mà không phụ thuộc CDN bên ngoài.",
-                 "Gửi anh em checklist kiểm tra tương phản màu và phím Tab trước khi chốt giao diện."
-             }),
-            ("AI, RAG & Dữ liệu",
-             "Thảo luận về Python, hệ thống RAG, chạy LLM local bằng Ollama và phân tích dữ liệu SQL.",
-             new[]
-             {
-                 "Thử kết hợp BM25 với vector search trên tài liệu kỹ thuật: độ phủ Recall@5 tăng từ 68% lên 89%.",
-                 "Có bạn nào chạy `qwen2.5-coder:7b` local qua Ollama để tóm tắt PR chưa? Tốc độ phản hồi khá ấn tượng.",
-                 "Vừa thêm index tổng hợp cho trang thống kê Admin, biểu đồ tăng trưởng theo tuần load dưới 35ms.",
-                 "Nhắc nhau luôn log p50/p95/p99 thay vì lấy trung bình cộng khi đánh giá tốc độ LLM hoặc database.",
-                 "Mình đẩy script benchmark local lên rồi, ai cần đo lại độ trễ API trên bộ dữ liệu mẫu cứ lấy về chạy."
-             }),
-            ("DevOps, Docker & Hạ tầng",
-             "Nơi bàn về Docker, Kubernetes, GitHub Actions CI/CD, Nginx và giám sát hệ thống.",
-             new[]
-             {
-                 "Đổi sang Alpine + multi-stage build giúp Docker image API tụt từ 410MB xuống còn 118MB.",
-                 "Đã trỏ readiness probe của K8s vào `/health/ready` để kiểm tra SQL sẵn sàng, còn `/health/live` giữ thật gọn.",
-                 "Cache gói NuGet và Flutter pub theo hash file lock giúp CI chạy nhanh hơn 60% so với trước.",
-                 "Đã kiểm tra lại header `Upgrade` và `Connection` trên Nginx cho cả 3 hub SignalR: `/chatHub`, `/notificationHub`, `/callHub`.",
-                 "Mẫu dashboard Prometheus + Grafana theo dõi p95 HTTP và số kết nối WebSocket đang chạy ổn định."
-             }),
-            ("Bảo mật & An toàn thông tin",
-             "Trao đổi về OAuth2/PKCE, JWT, CSP headers, kiểm soát truy cập và rà soát chuẩn OWASP.",
-             new[]
-             {
-                 "PolicyScheme `HubCookieOrBearer` tách biệt hoàn toàn Cookie và JWT Bearer trên 3 SignalR hub khi chạy chung localhost.",
-                 "Kiểm tra magic bytes của file ảnh upload đã chặn được các file giả mạo phần mở rộng với HTTP 400.",
-                 "Nhắc chung: tuyệt đối không đưa JWT key hay OAuth secret vào `appsettings.json`, chỉ lưu ở `dotnet user-secrets`.",
-                 "Cơ chế xóa token push notification đa thiết bị đã nâng fence SHA-256 kèm khóa `DBMS_LOCK` + `MERGE INTO`.",
-                 "Hoàn tất rà soát OWASP: rate limit đăng nhập, chống CSRF trên form MVC và header CSP đều đang bật."
-             }),
-            ("Rust, C++ & Hệ thống",
-             "Kênh dành cho lập trình hệ thống, Tokio async, quản lý bộ nhớ và truyền thông WebRTC.",
-             new[]
-             {
-                 "Hết hẳn lỗi nghẽn executor Tokio sau khi bỏ `Mutex` dùng chung để chuyển sang truyền tin qua kênh `mpsc`.",
-                 "Đã kiểm chứng tắt sạch track camera/mic WebRTC khi cúp máy hoặc đóng tab (`pagehide`).",
-                 "Cơ chế giới hạn thời gian giữ kết nối tạm thời khi rớt mạng giúp cuộc gọi tự kết thúc sạch sẽ nếu không có heartbeat.",
-                 "Chạy thử Biome (viết bằng Rust) để lint 200 file JS/TS: tốn đúng 180 mili-giây!",
-                 "Tip cho anh em C++20: luôn bật ASan và UBSan trên CI để bắt sớm lỗi trỏ vùng nhớ tạm `std::string_view`."
-             }),
-            ("QA Automation & Kiểm thử",
-             "Chia sẻ kinh nghiệm viết xUnit, Playwright E2E, Flutter test và kiểm tra hồi quy trước khi phát hành.",
-             new[]
-             {
-                 "Mọi PR đều kiểm tra đủ 401 khi chưa đăng nhập, 403 khi sai chủ sở hữu và đối chiếu trực tiếp dữ liệu SQL.",
-                 "Xóa sạch các lệnh chờ cứng `sleep` trong Playwright giúp 10 lần chạy liên tiếp pass cả 10 không chập chờn.",
-                 "Mỗi class test dùng một schema Oracle riêng nên chạy song song không bao giờ đụng migration.",
-                 "Hôm nay vừa chạy kiểm tra toàn bộ 100 tài khoản qua REST API và Web MVC đều pass 100%.",
-                 "Nhớ dọn dẹp refresh token test và dữ liệu tạm sau khi chạy xong kiểm thử tự động nhé."
-             }),
-            ("Mã nguồn mở & Công cụ Dev",
-             "Chia sẻ các repo GitHub hay ho, công cụ CLI mới và kinh nghiệm đóng góp Open Source.",
-             new[]
-             {
-                 "Thuật toán Rising Fast tính sao tăng theo ngày tuổi giúp tìm được nhiều dự án mới cực chất trên Explore.",
-                 "Vừa share `microsoft/playwright` và `oven-sh/bun` lên feed, nút bookmark repo lưu lại xem sau rất tiện.",
-                 "Không bao giờ cache response lỗi 403/429 từ GitHub API để hệ thống tự phục hồi ngay khi hết giới hạn.",
-                 "Worker Weekly Digest gom ngôn ngữ lập trình của user trong 2 câu SQL để gợi ý repo đúng gu từng người.",
-                 "Anh em có tool CLI hoặc thư viện mã nguồn mở nào hay cứ thả link vào đây nhé!"
-             })
+            "À tiện thể bạn check giúp mình xem log Oracle có cảnh báo query chậm nào không nhé.",
+            "Mình vừa đẩy thêm 2 bài test tự động để khóa chặt case này khỏi bị tái phát.",
+            "Cảm ơn bạn nhiều nha, lát xong việc mình mời cà phê sữa đá!",
+            "Oke bạn, để mình cập nhật luôn vào tài liệu kiến trúc cho cả nhóm nắm chung.",
+            "Xong bước này là coi như tiến độ sprint tuần này vượt kế hoạch luôn rồi!",
+            "Có gì phát sinh thêm cứ ping thẳng trên MiNet Chat nhé, mình bật thông báo suốt."
         };
 
         public static async Task SeedBulkUsersDatasetAsync(
@@ -465,20 +278,63 @@ namespace MiNet.Data.Helpers
         {
             await DbInitializer.SeedUsersAndRolesAsync(userManager, roleManager, includeDemoUsers: true);
 
-            var rng = new Random(20261217);
+            var rng = new Random(20261220);
             var now = DateTime.Now;
-            var bulkUsers = new List<User>(BulkUserCount);
 
-            // 1. Ensure user1@gmail.com .. user100@gmail.com exist, are active, have unique names,
-            //    unique GitHub avatars (dev-avatar-001.jpg .. dev-avatar-100.jpg), and share BulkSeedPassword.
+            // 0. Enrich primary default demo account (user@gmail.com) so examiners logging in immediately see a rich profile
+            var primaryUser = await userManager.FindByEmailAsync("user@gmail.com");
+            if (primaryUser != null)
+            {
+                bool changed = false;
+                if (primaryUser.Name == "User" || string.IsNullOrWhiteSpace(primaryUser.Name))
+                {
+                    primaryUser.Name = "Minh Tuan Tran";
+                    changed = true;
+                }
+                if (string.IsNullOrWhiteSpace(primaryUser.Bio))
+                {
+                    primaryUser.Bio = "Full-Stack .NET 10, Oracle 26ai & Flutter Engineer — xây dựng MiNet cộng đồng lập trình viên Việt Nam.";
+                    changed = true;
+                }
+                if (string.IsNullOrWhiteSpace(primaryUser.ProfilePictureUrl) ||
+                    primaryUser.ProfilePictureUrl == "/images/avatar/user.png")
+                {
+                    primaryUser.ProfilePictureUrl = "/images/profilePictures/dev-avatar-000.jpg";
+                    changed = true;
+                }
+                if (string.IsNullOrWhiteSpace(primaryUser.GitHubLogin))
+                {
+                    primaryUser.GitHubLogin = "tuan-tran-dev";
+                    primaryUser.GitHubId = 199001;
+                    primaryUser.GitHubSyncedAt = now.AddHours(-2);
+                    changed = true;
+                }
+                if (!primaryUser.DateCreated.HasValue || primaryUser.DateCreated.Value > now.AddDays(-140))
+                {
+                    primaryUser.DateCreated = now.AddDays(-155);
+                    changed = true;
+                }
+                if (changed)
+                    await userManager.UpdateAsync(primaryUser);
+
+                await SyncFullNameClaimAsync(userManager, primaryUser);
+            }
+
+            // 1. Ensure user1@gmail.com .. user400@gmail.com exist, active, unique names/bios/avatars, 6-month growth curve
+            var bulkUsers = new List<User>(BulkUserCount);
+            var usedDisplayNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (primaryUser != null && !string.IsNullOrWhiteSpace(primaryUser.Name))
+                usedDisplayNames.Add(primaryUser.Name);
+
             for (int i = 1; i <= BulkUserCount; i++)
             {
                 var email = $"user{i}@gmail.com";
                 var user = await userManager.FindByEmailAsync(email);
-                var displayName = BuildUniqueDeveloperName(i);
-                var bio = RolesAndBios[(i - 1) % RolesAndBios.Length];
+                var displayName = BuildUniqueDeveloperName(i, usedDisplayNames);
+                var bio = BuildUniqueDeveloperBio(i);
                 var uniqueAvatar = $"/images/profilePictures/dev-avatar-{i:D3}.jpg";
                 var gitHubLogin = $"minet-dev-{i:D3}";
+                var registeredAt = SampleRegistrationDate(i, BulkUserCount, now, rng);
 
                 if (user == null)
                 {
@@ -491,10 +347,10 @@ namespace MiNet.Data.Helpers
                         ProfilePictureUrl = uniqueAvatar,
                         GitHubLogin = gitHubLogin,
                         GitHubId = 200000 + i,
-                        GitHubSyncedAt = now.AddHours(-i),
+                        GitHubSyncedAt = now.AddHours(-rng.Next(1, 240)),
                         EmailConfirmed = true,
                         IsDeleted = false,
-                        DateCreated = now.AddDays(-(BulkUserCount + 3 + (i % 45)))
+                        DateCreated = registeredAt
                     };
 
                     var created = await userManager.CreateAsync(user, BulkSeedPassword);
@@ -516,17 +372,14 @@ namespace MiNet.Data.Helpers
                         user.Name = displayName;
                         changed = true;
                     }
-                    if (!string.Equals(user.Bio, bio, StringComparison.Ordinal))
+                    if (string.IsNullOrWhiteSpace(user.Bio) || user.Bio.Contains("SQL Server", StringComparison.OrdinalIgnoreCase))
                     {
                         user.Bio = bio;
                         changed = true;
                     }
-                    // Assign a unique non-repeating avatar to every user (preserving custom uploaded ones not in seed/default pools)
                     if (string.IsNullOrWhiteSpace(user.ProfilePictureUrl) ||
                         user.ProfilePictureUrl == "/images/avatar/user.png" ||
-                        user.ProfilePictureUrl.Contains("dev-avatar-") ||
-                        user.ProfilePictureUrl == "/images/profilePictures/44363259-a151-47f3-92a8-829ea42f6682.jpeg" ||
-                        user.ProfilePictureUrl == "/images/profilePictures/70ab16fb-4d29-4fbd-abe7-356816d3b022.png")
+                        user.ProfilePictureUrl.Contains("dev-avatar-", StringComparison.Ordinal))
                     {
                         if (!string.Equals(user.ProfilePictureUrl, uniqueAvatar, StringComparison.Ordinal))
                         {
@@ -538,10 +391,14 @@ namespace MiNet.Data.Helpers
                     {
                         user.GitHubLogin = gitHubLogin;
                         user.GitHubId = 200000 + i;
-                        user.GitHubSyncedAt = now.AddHours(-i);
+                        user.GitHubSyncedAt = now.AddHours(-rng.Next(1, 240));
                         changed = true;
                     }
-                    if (!user.DateCreated.HasValue) { user.DateCreated = now.AddDays(-(BulkUserCount + 1 - i)); changed = true; }
+                    if (!user.DateCreated.HasValue)
+                    {
+                        user.DateCreated = registeredAt;
+                        changed = true;
+                    }
 
                     if (changed)
                     {
@@ -555,56 +412,56 @@ namespace MiNet.Data.Helpers
                         var resetToken = await userManager.GeneratePasswordResetTokenAsync(user);
                         var resetResult = await userManager.ResetPasswordAsync(user, resetToken, BulkSeedPassword);
                         if (!resetResult.Succeeded)
-                        {
-                            var errors = string.Join("; ", resetResult.Errors.Select(e => e.Description));
-                            throw new InvalidOperationException($"Failed to sync password for {email}: {errors}");
-                        }
+                            throw new InvalidOperationException($"Failed to sync password for {email}.");
                     }
                 }
 
                 if (!await userManager.IsInRoleAsync(user, AppRoles.User))
-                {
                     await userManager.AddToRoleAsync(user, AppRoles.User);
-                }
 
-                var claims = await userManager.GetClaimsAsync(user);
-                var fullNameClaim = claims.FirstOrDefault(c => c.Type == CustomClaim.FullName);
-                if (fullNameClaim == null)
-                {
-                    await userManager.AddClaimAsync(user, new Claim(CustomClaim.FullName, user.Name));
-                }
-                else if (!string.Equals(fullNameClaim.Value, user.Name, StringComparison.Ordinal))
-                {
-                    await userManager.ReplaceClaimAsync(user, fullNameClaim, new Claim(CustomClaim.FullName, user.Name));
-                }
-
+                await SyncFullNameClaimAsync(userManager, user);
                 bulkUsers.Add(user);
             }
 
-            // 2. Ensure UserLanguages (2 to 4 languages per user for organic totals)
-            var bulkUserIds = bulkUsers.Select(u => u.Id).ToHashSet();
-            var existingLangPairs = (await db.UserLanguages
-                .AsNoTracking()
-                .Where(ul => bulkUserIds.Contains(ul.UserId))
-                .Select(ul => new { ul.UserId, ul.Language })
-                .ToListAsync())
-                .Select(x => $"{x.UserId}:{x.Language.ToLowerInvariant()}")
-                .ToHashSet();
+            // 1b. Seed 2 realistic locked moderation accounts + 2 soft-deleted accounts so Admin Users filters (Active/Locked/Deleted) all have real data
+            await EnsureModerationSampleUsersAsync(userManager, now);
 
-            for (int idx = 0; idx < bulkUsers.Count; idx++)
+            // Include primaryUser + bulkUsers as active community members
+            var allCommunityUsers = new List<User>(BulkUserCount + 1);
+            if (primaryUser != null)
+                allCommunityUsers.Add(primaryUser);
+            allCommunityUsers.AddRange(bulkUsers);
+            var communityUserCount = allCommunityUsers.Count;
+
+            // 2. Ensure UserLanguages (2 to 4 languages per user)
+            var allUserIds = allCommunityUsers.Select(u => u.Id).ToList();
+            var existingLangPairs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var chunk in allUserIds.Chunk(500))
             {
-                var u = bulkUsers[idx];
-                var langs = LanguageSets[idx % LanguageSets.Length];
+                var batch = chunk.ToList();
+                var rows = await db.UserLanguages.AsNoTracking()
+                    .Where(ul => batch.Contains(ul.UserId))
+                    .Select(ul => new { ul.UserId, ul.Language })
+                    .ToListAsync();
+                foreach (var r in rows)
+                    existingLangPairs.Add($"{r.UserId}:{r.Language}");
+            }
+
+            for (int idx = 0; idx < communityUserCount; idx++)
+            {
+                var u = allCommunityUsers[idx];
+                var langs = idx == 0 && primaryUser != null
+                    ? new[] { "C#", "Dart", "TypeScript", "SQL" }
+                    : BulkDatasetCatalog.LanguageSets[idx % BulkDatasetCatalog.LanguageSets.Length];
                 for (int l = 0; l < langs.Length; l++)
                 {
-                    var key = $"{u.Id}:{langs[l].ToLowerInvariant()}";
-                    if (existingLangPairs.Add(key))
+                    if (existingLangPairs.Add($"{u.Id}:{langs[l]}"))
                     {
                         db.UserLanguages.Add(new UserLanguage
                         {
                             UserId = u.Id,
                             Language = langs[l],
-                            RepoCount = Math.Max(1, 9 - l * 3 + rng.Next(0, 5))
+                            RepoCount = Math.Max(1, 14 - l * 3 + rng.Next(0, 7))
                         });
                     }
                 }
@@ -615,106 +472,136 @@ namespace MiNet.Data.Helpers
             if (await db.Conversations.AnyAsync(c => c.IsGroup && c.Title == BulkMarkerGroupTitle))
                 return;
 
-            // 3. Seed organic Posts (varied 2-4 posts per user, unique post images 001..045, Vietnamese IT captions)
-            var publicPostsByUser = new List<Post>[BulkUserCount];
-            var allPublicPosts = new List<Post>(280);
-            var pendingRepoShares = new List<(Post Post, (string FullName, string Desc, string Lang, int Stars, int Forks) Repo)>();
-            var hashtagCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            // 3. Seed ~1,220+ natural, non-repetitive Posts (Code, RepoShare, Discussion/Photo, Private, Edited, Soft-Deleted)
+            var publicPostsByUser = new List<Post>[communityUserCount];
+            var allPublicPosts = new List<Post>(1250);
+            var pendingRepoShares = new List<(Post Post, BulkDatasetCatalog.RealRepoSeed Repo)>(360);
+            var usedPostBodies = new HashSet<string>(StringComparer.Ordinal);
 
             int nextPostImageIdx = 1;
-            const int maxUniquePostImages = 45;
+            const int maxUniquePostImages = 180;
+            var repos = BulkDatasetCatalog.RealGitHubRepos;
 
-            for (int idx = 0; idx < bulkUsers.Count; idx++)
+            for (int idx = 0; idx < communityUserCount; idx++)
             {
-                var user = bulkUsers[idx];
-                publicPostsByUser[idx] = new List<Post>(4);
+                var user = allCommunityUsers[idx];
+                var isPrimary = primaryUser != null && user.Id == primaryUser.Id;
+                publicPostsByUser[idx] = new List<Post>(6);
 
-                // Post A: Code snippet / bugfix / postmortem (100% of users get at least 1 code post)
-                var codeTpl = CodePostTemplates[(idx * 3 + rng.Next(0, 5)) % CodePostTemplates.Length];
-                var closer = CodePostClosers[rng.Next(0, CodePostClosers.Length)];
-                var createdA = now.AddHours(-rng.Next(2, 220)).AddMinutes(-rng.Next(1, 59));
-                string? imgA = (nextPostImageIdx <= maxUniquePostImages && idx % 4 == 0)
-                    ? $"/images/posts/dev-post-{nextPostImageIdx++:D3}.jpg"
-                    : null;
-
-                var postA = new Post
+                // Post A: Code snippet / engineering deep-dive (every user gets 1; primaryUser gets 2)
+                int codeCount = isPrimary ? 2 : 1;
+                for (int cIdx = 0; cIdx < codeCount; cIdx++)
                 {
-                    UserId = user.Id,
-                    Content = $"{codeTpl.Lead} {codeTpl.Tags}\n```{codeTpl.LangTag}\n{codeTpl.Code}\n```{closer}",
-                    ImageUrl = imgA,
-                    Language = PostLanguage.Normalize(codeTpl.LangTag),
-                    IsPrivate = false,
-                    IsDeleted = false,
-                    NrOfReports = 0,
-                    DateCreated = createdA,
-                    DateUpdate = createdA
-                };
-                db.Posts.Add(postA);
-                publicPostsByUser[idx].Add(postA);
-                allPublicPosts.Add(postA);
-                AccumulateHashtags(postA.Content, hashtagCounts);
+                    var tpl = CodePostTemplates[(idx * 7 + cIdx * 13 + rng.Next(0, 5)) % CodePostTemplates.Length];
+                    var prefix = BulkDatasetCatalog.PostContextPrefixes[(idx + cIdx * 3 + rng.Next(0, 4)) % BulkDatasetCatalog.PostContextPrefixes.Length];
+                    var closer = BulkDatasetCatalog.PostNaturalClosers[(idx * 5 + cIdx + rng.Next(0, 5)) % BulkDatasetCatalog.PostNaturalClosers.Length];
+                    int hiMetric = rng.Next(260, 980);
+                    int loMetric = rng.Next(28, 125);
+                    var lead = string.Format(tpl.Lead, hiMetric, loMetric);
+                    var content = EnsureUniqueContent($"{prefix}{lead} {tpl.Tags}\n```{tpl.LangTag}\n{tpl.Code}\n```{closer}", usedPostBodies, idx, cIdx, rng);
 
-                // Post B: GitHub RepoShare (~63% of users share a repo -> organic non-round count!)
-                if (idx % 3 != 2 || rng.Next(0, 4) == 0)
+                    var createdA = SamplePostDate(isPrimary ? 2 : idx, communityUserCount, now, rng);
+                    bool isEdited = isPrimary ? cIdx == 1 : rng.Next(0, 100) < 18;
+                    var updatedA = isEdited ? createdA.AddMinutes(rng.Next(6, 130)) : createdA;
+                    if (updatedA > now) updatedA = now.AddMinutes(-rng.Next(1, 10));
+
+                    string? imgA = null;
+                    if (nextPostImageIdx <= maxUniquePostImages && (isPrimary && cIdx == 0 || (!isPrimary && idx % 6 == 0)))
+                        imgA = $"/images/posts/dev-post-{nextPostImageIdx++:D3}.jpg";
+
+                    var postA = new Post
+                    {
+                        UserId = user.Id,
+                        Content = content,
+                        ImageUrl = imgA,
+                        Language = PostLanguage.Normalize(tpl.LangTag),
+                        IsPrivate = false,
+                        IsDeleted = false,
+                        NrOfReports = 0,
+                        DateCreated = createdA,
+                        DateUpdate = updatedA
+                    };
+                    db.Posts.Add(postA);
+                    publicPostsByUser[idx].Add(postA);
+                    allPublicPosts.Add(postA);
+                }
+
+                // Post B: GitHub RepoShare (~78% of users -> ~320+ real RepoShares across 178 real repos with real owner avatars)
+                if (isPrimary || idx % 5 != 4 || rng.Next(0, 5) == 0)
                 {
-                    var repo = RepoTemplates[(idx * 7 + rng.Next(0, 3)) % RepoTemplates.Length];
-                    var shareTpl = RepoShareAngles[(idx + rng.Next(0, RepoShareAngles.Length)) % RepoShareAngles.Length];
-                    var normalizedRepoLang = PostLanguage.Normalize(repo.Lang) ?? "laptrinh";
-                    var createdB = now.AddHours(-rng.Next(4, 240)).AddMinutes(-rng.Next(1, 59));
+                    var repo = repos[(idx * 11 + rng.Next(0, 7)) % repos.Length];
+                    var shareTpl = BulkDatasetCatalog.RepoShareAngles[(idx * 3 + rng.Next(0, BulkDatasetCatalog.RepoShareAngles.Length)) % BulkDatasetCatalog.RepoShareAngles.Length];
+                    var normalizedRepoLang = PostLanguage.Normalize(repo.Language) ?? "laptrinh";
+                    var closer = BulkDatasetCatalog.PostNaturalClosers[rng.Next(0, BulkDatasetCatalog.PostNaturalClosers.Length)];
+                    var rawShare = $"{string.Format(shareTpl.Angle, repo.FullName)} ({repo.Stars:N0}★ · {repo.Language}) {shareTpl.ExtraTags} #{normalizedRepoLang}{closer}";
+                    var contentB = EnsureUniqueContent(rawShare, usedPostBodies, idx, 20, rng);
+
+                    var createdB = SamplePostDate(isPrimary ? 5 : idx, communityUserCount, now, rng);
+                    bool isEditedB = rng.Next(0, 100) < 14;
+                    var updatedB = isEditedB ? createdB.AddMinutes(rng.Next(8, 95)) : createdB;
+                    if (updatedB > now) updatedB = now.AddMinutes(-rng.Next(2, 15));
+
                     var postB = new Post
                     {
                         UserId = user.Id,
-                        Content = $"{string.Format(shareTpl.Angle, repo.FullName)} {shareTpl.ExtraTags} #{normalizedRepoLang}",
-                        Language = PostLanguage.Normalize(repo.Lang),
+                        Content = contentB,
+                        Language = PostLanguage.Normalize(repo.Language),
                         IsPrivate = false,
                         IsDeleted = false,
                         NrOfReports = 0,
                         DateCreated = createdB,
-                        DateUpdate = createdB
+                        DateUpdate = updatedB
                     };
                     db.Posts.Add(postB);
                     publicPostsByUser[idx].Add(postB);
                     allPublicPosts.Add(postB);
                     pendingRepoShares.Add((postB, repo));
-                    AccumulateHashtags(postB.Content, hashtagCounts);
                 }
 
-                // Post C: Public Vietnamese IT discussion / Q&A / devlog (most users)
-                if (idx % 5 != 4)
+                // Post C: Vietnamese IT discussion / Q&A / devlog / photo post (~86% of users -> ~355+ posts)
+                if (isPrimary || idx % 7 != 6)
                 {
-                    var disc = PublicDiscussionTemplates[(idx * 5 + rng.Next(0, 7)) % PublicDiscussionTemplates.Length];
-                    var createdC = now.AddHours(-rng.Next(6, 260)).AddMinutes(-rng.Next(1, 59));
-                    string? imgC = (nextPostImageIdx <= maxUniquePostImages && (disc.CanAttachImage || idx % 5 == 1))
-                        ? $"/images/posts/dev-post-{nextPostImageIdx++:D3}.jpg"
-                        : null;
+                    var disc = PublicDiscussionTemplates[(idx * 5 + rng.Next(0, 9)) % PublicDiscussionTemplates.Length];
+                    var prefix = BulkDatasetCatalog.PostContextPrefixes[(idx * 3 + rng.Next(0, 5)) % BulkDatasetCatalog.PostContextPrefixes.Length];
+                    var closer = BulkDatasetCatalog.PostNaturalClosers[(idx + rng.Next(0, 6)) % BulkDatasetCatalog.PostNaturalClosers.Length];
+                    var contentC = EnsureUniqueContent($"{prefix}{disc.Content} {disc.Tags}{closer}", usedPostBodies, idx, 40, rng);
+
+                    var createdC = SamplePostDate(isPrimary ? 10 : idx, communityUserCount, now, rng);
+                    bool isEditedC = rng.Next(0, 100) < 16;
+                    var updatedC = isEditedC ? createdC.AddMinutes(rng.Next(5, 110)) : createdC;
+                    if (updatedC > now) updatedC = now.AddMinutes(-rng.Next(1, 20));
+
+                    string? imgC = null;
+                    if (nextPostImageIdx <= maxUniquePostImages && (isPrimary || disc.CanAttachImage || idx % 3 == 1))
+                        imgC = $"/images/posts/dev-post-{nextPostImageIdx++:D3}.jpg";
 
                     var postC = new Post
                     {
                         UserId = user.Id,
-                        Content = $"{disc.Content} {disc.Tags}",
+                        Content = contentC,
                         ImageUrl = imgC,
                         Language = null,
                         IsPrivate = false,
                         IsDeleted = false,
                         NrOfReports = 0,
                         DateCreated = createdC,
-                        DateUpdate = createdC
+                        DateUpdate = updatedC
                     };
                     db.Posts.Add(postC);
                     publicPostsByUser[idx].Add(postC);
                     allPublicPosts.Add(postC);
-                    AccumulateHashtags(postC.Content, hashtagCounts);
                 }
 
-                // Post D: Private engineering notes (~27% of users)
-                if (idx % 4 == 1 || rng.Next(0, 8) == 0)
+                // Post D: Private engineering notes (~28% of users -> ~115 private posts)
+                if (isPrimary || idx % 4 == 1 || rng.Next(0, 10) == 0)
                 {
-                    var note = PrivateNoteTemplates[rng.Next(0, PrivateNoteTemplates.Length)];
-                    var createdD = now.AddHours(-rng.Next(10, 300)).AddMinutes(-rng.Next(1, 59));
+                    var noteTpl = PrivateNoteTemplates[(idx + rng.Next(0, PrivateNoteTemplates.Length)) % PrivateNoteTemplates.Length];
+                    var sprintNo = rng.Next(12, 48);
+                    var createdD = SamplePostDate(idx, communityUserCount, now, rng);
                     db.Posts.Add(new Post
                     {
                         UserId = user.Id,
-                        Content = note,
+                        Content = string.Format(noteTpl, sprintNo),
                         ImageUrl = null,
                         Language = null,
                         IsPrivate = true,
@@ -724,10 +611,28 @@ namespace MiNet.Data.Helpers
                         DateUpdate = createdD
                     });
                 }
+
+                // Soft-deleted legacy posts (~12 across community to exercise soft-delete filtering)
+                if (!isPrimary && idx % 33 == 15)
+                {
+                    var createdDel = now.AddDays(-rng.Next(15, 90));
+                    db.Posts.Add(new Post
+                    {
+                        UserId = user.Id,
+                        Content = $"Bản nháp bài viết cũ đã gỡ bỏ (phiên bản #{idx}). #draft",
+                        ImageUrl = null,
+                        Language = null,
+                        IsPrivate = false,
+                        IsDeleted = true,
+                        NrOfReports = 0,
+                        DateCreated = createdDel,
+                        DateUpdate = createdDel
+                    });
+                }
             }
             await db.SaveChangesAsync();
 
-            // 4. Attach PostRepoShares
+            // 4. Attach PostRepoShares with REAL GitHub owner avatars
             foreach (var (post, repo) in pendingRepoShares)
             {
                 db.PostRepoShares.Add(new PostRepoShare
@@ -735,22 +640,70 @@ namespace MiNet.Data.Helpers
                     PostId = post.Id,
                     RepoFullName = repo.FullName,
                     RepoHtmlUrl = $"https://github.com/{repo.FullName}",
-                    OwnerAvatarUrl = "https://avatars.githubusercontent.com/u/9919?v=4",
-                    Description = repo.Desc,
-                    Language = repo.Lang,
+                    OwnerAvatarUrl = repo.OwnerAvatarUrl,
+                    Description = repo.Description,
+                    Language = repo.Language,
                     Stars = repo.Stars,
                     Forks = repo.Forks,
                     DateCreated = post.DateCreated
                 });
             }
+            await db.SaveChangesAsync();
 
-            // 5. Upsert Hashtags (with organic counts)
+            // 5. Controlled Reports (22 posts with 1..4 reports visible across 3 Admin pages + 4 posts with 5 reports auto-hidden -> ~72 reports)
+            var reportedPostIds = new HashSet<int>();
+            var reportCandidates = allPublicPosts
+                .Where(p => primaryUser == null || p.UserId != primaryUser.Id)
+                .ToList();
+
+            int reportsSeededPosts = 0;
+            for (int r = 0; r < reportCandidates.Count && reportsSeededPosts < 26; r++)
+            {
+                var candidate = reportCandidates[(r * 37 + 11) % reportCandidates.Count];
+                if (!reportedPostIds.Add(candidate.Id))
+                    continue;
+                // Avoid reporting anyone's very first post
+                if (publicPostsByUser.Any(list => list.Count > 0 && list[0].Id == candidate.Id))
+                    continue;
+
+                int reportCount = reportsSeededPosts < 22
+                    ? (reportsSeededPosts % 4 == 0 ? 4 : (reportsSeededPosts % 3) + 1)
+                    : 5;
+
+                var reportersUsed = new HashSet<int> { candidate.UserId };
+                int added = 0;
+                for (int attempt = 0; attempt < 30 && added < reportCount; attempt++)
+                {
+                    var reporter = bulkUsers[(reportsSeededPosts * 13 + attempt * 7 + 5) % BulkUserCount];
+                    if (reportersUsed.Add(reporter.Id))
+                    {
+                        db.Reports.Add(new Report
+                        {
+                            PostId = candidate.Id,
+                            UserId = reporter.Id,
+                            DateCreated = now.AddMinutes(-(reportsSeededPosts * 23 + added * 9 + 15))
+                        });
+                        added++;
+                    }
+                }
+                candidate.NrOfReports = added;
+                reportsSeededPosts++;
+            }
+            await db.SaveChangesAsync();
+
+            // 6. Recompute exact Hashtag counts from all visible public posts (!IsDeleted && !IsPrivate && NrOfReports < 5)
+            var hashtagCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var post in allPublicPosts)
+            {
+                if (!post.IsDeleted && !post.IsPrivate && post.NrOfReports < 5)
+                    AccumulateHashtags(post.Content, hashtagCounts);
+            }
             var existingHashtags = await db.Hashtags.ToDictionaryAsync(h => h.Name, StringComparer.OrdinalIgnoreCase);
             foreach (var kv in hashtagCounts)
             {
                 if (existingHashtags.TryGetValue(kv.Key, out var existing))
                 {
-                    existing.Count += kv.Value;
+                    existing.Count = kv.Value;
                     existing.DateUpdate = now;
                 }
                 else
@@ -764,159 +717,293 @@ namespace MiNet.Data.Helpers
                     });
                 }
             }
+            await db.SaveChangesAsync();
 
-            // 6. Organic Likes (0..11 per post), Comments (0..5 per post), Favorites (1..3 per user), RepoBookmarks (1..4 per user)
-            var likeKeys = new HashSet<string>();
-            var favKeys = new HashSet<string>();
-            foreach (var post in allPublicPosts)
+            // 7. Natural Power-Law Likes (~6,400+), Correlated Varied Comments (~2,200+), Favorites (~920+), RepoBookmarks (~1,150+)
+            var visiblePublicPosts = allPublicPosts.Where(p => p.NrOfReports < 5).ToList();
+            var likeKeys = new HashSet<long>();
+            var favKeys = new HashSet<long>();
+
+            // Assign a realistic popularity tier to each post (Zipf / power-law)
+            var prevAutoDetect = db.ChangeTracker.AutoDetectChangesEnabled;
+            db.ChangeTracker.AutoDetectChangesEnabled = false;
+            try
             {
-                int likeTarget = rng.Next(0, 12);
-                for (int l = 0; l < likeTarget; l++)
+                int postOrdinal = 0;
+                foreach (var post in visiblePublicPosts)
                 {
-                    var liker = bulkUsers[rng.Next(0, BulkUserCount)];
-                    if (liker.Id != post.UserId && likeKeys.Add($"{post.Id}:{liker.Id}"))
+                    postOrdinal++;
+                    int roll = rng.Next(0, 1000);
+                    int likeTarget;
+                    int commentTarget;
+
+                    if (roll < 26) // ~2.6% viral posts (top 25-30 posts -> realistic Top 10 Analytics!)
                     {
-                        db.Likes.Add(new Like { PostId = post.Id, UserId = liker.Id });
+                        likeTarget = rng.Next(42, 114);
+                        commentTarget = rng.Next(7, 16);
+                    }
+                    else if (roll < 120) // ~9.4% popular posts
+                    {
+                        likeTarget = rng.Next(18, 39);
+                        commentTarget = rng.Next(3, 8);
+                    }
+                    else if (roll < 365) // ~24.5% solid engagement
+                    {
+                        likeTarget = rng.Next(8, 17);
+                        commentTarget = rng.Next(2, 5);
+                    }
+                    else if (roll < 810) // ~44.5% typical posts
+                    {
+                        likeTarget = rng.Next(2, 8);
+                        commentTarget = rng.Next(1, 3);
+                    }
+                    else // ~19% quiet posts
+                    {
+                        likeTarget = rng.Next(0, 3);
+                        commentTarget = rng.Next(0, 2);
+                    }
+
+                    // Ensure primaryUser's own posts look lively
+                    if (primaryUser != null && post.UserId == primaryUser.Id)
+                    {
+                        likeTarget = Math.Max(likeTarget, rng.Next(16, 48));
+                        commentTarget = Math.Max(commentTarget, rng.Next(3, 8));
+                    }
+
+                    int addedLikes = 0;
+                    int maxAttempts = likeTarget * 3 + 5;
+                    for (int attempt = 0; attempt < maxAttempts && addedLikes < likeTarget; attempt++)
+                    {
+                        var liker = allCommunityUsers[rng.Next(0, communityUserCount)];
+                        long lk = ((long)post.Id << 24) | (uint)liker.Id;
+                        if (liker.Id != post.UserId && likeKeys.Add(lk))
+                        {
+                            db.Likes.Add(new Like { PostId = post.Id, UserId = liker.Id });
+                            addedLikes++;
+                        }
+                    }
+
+                    var usedCommentIndices = new HashSet<int>();
+                    for (int c = 0; c < commentTarget; c++)
+                    {
+                        var commenter = allCommunityUsers[rng.Next(0, communityUserCount)];
+                        if (commenter.Id == post.UserId) continue;
+
+                        int cmIdx = rng.Next(0, BulkDatasetCatalog.TechnicalComments.Length);
+                        if (!usedCommentIndices.Add(cmIdx))
+                            cmIdx = (cmIdx + c + 1) % BulkDatasetCatalog.TechnicalComments.Length;
+
+                        var leadIn = (c % 2 == 0)
+                            ? BulkDatasetCatalog.CommentLeadIns[rng.Next(0, BulkDatasetCatalog.CommentLeadIns.Length)]
+                            : string.Empty;
+                        var commentTime = post.DateCreated.AddMinutes(rng.Next(6, 720));
+                        if (commentTime > now) commentTime = now.AddMinutes(-rng.Next(1, 45));
+
+                        db.Comments.Add(new Comment
+                        {
+                            PostId = post.Id,
+                            UserId = commenter.Id,
+                            Content = $"{leadIn}{BulkDatasetCatalog.TechnicalComments[cmIdx]}",
+                            DateCreated = commentTime,
+                            DateUpdated = commentTime
+                        });
                     }
                 }
+            }
+            finally
+            {
+                db.ChangeTracker.AutoDetectChangesEnabled = prevAutoDetect;
+            }
+            await db.SaveChangesAsync();
 
-                int commentTarget = rng.Next(0, 5);
-                for (int c = 0; c < commentTarget; c++)
-                {
-                    var commenter = bulkUsers[rng.Next(0, BulkUserCount)];
-                    if (commenter.Id == post.UserId) continue;
-                    var commentTime = post.DateCreated.AddMinutes(rng.Next(5, 180));
-                    if (commentTime > now) commentTime = now.AddMinutes(-rng.Next(1, 30));
-                    db.Comments.Add(new Comment
-                    {
-                        PostId = post.Id,
-                        UserId = commenter.Id,
-                        Content = TechnicalComments[rng.Next(0, TechnicalComments.Length)],
-                        DateCreated = commentTime,
-                        DateUpdated = commentTime
-                    });
-                }
+            // Favorites (~920+) & RepoBookmarks (~1,150+ with REAL GitHub owner avatars)
+            var existingBookmarks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var chunk in allUserIds.Chunk(500))
+            {
+                var batch = chunk.ToList();
+                var bms = await db.RepoBookmarks.AsNoTracking()
+                    .Where(b => batch.Contains(b.UserId))
+                    .Select(b => new { b.UserId, b.RepoFullName })
+                    .ToListAsync();
+                foreach (var b in bms)
+                    existingBookmarks.Add($"{b.UserId}:{b.RepoFullName}");
             }
 
-            var existingBookmarks = (await db.RepoBookmarks
-                .AsNoTracking()
-                .Where(b => bulkUserIds.Contains(b.UserId))
-                .Select(b => new { b.UserId, b.RepoFullName })
-                .ToListAsync())
-                .Select(x => $"{x.UserId}:{x.RepoFullName.ToLowerInvariant()}")
-                .ToHashSet();
+            // Prefer code/repo posts for favorites
+            var bookmarkablePosts = visiblePublicPosts
+                .Where(p => p.Language != null || p.ImageUrl != null)
+                .ToList();
+            if (bookmarkablePosts.Count == 0)
+                bookmarkablePosts = visiblePublicPosts;
 
-            for (int idx = 0; idx < bulkUsers.Count; idx++)
+            for (int idx = 0; idx < communityUserCount; idx++)
             {
-                var actor = bulkUsers[idx];
+                var actor = allCommunityUsers[idx];
+                bool isPrimary = primaryUser != null && actor.Id == primaryUser.Id;
 
-                // 1 to 3 Favorites per user (using post[0] which is never reported so always visible)
-                int favCount = rng.Next(1, 4);
+                int favCount = isPrimary ? 7 : rng.Next(1, 5);
                 for (int f = 0; f < favCount; f++)
                 {
-                    var targetIdx = (idx + f * 7 + 1) % BulkUserCount;
-                    var targetPost = publicPostsByUser[targetIdx][0];
-                    if (favKeys.Add($"{targetPost.Id}:{actor.Id}"))
+                    var targetPost = bookmarkablePosts[rng.Next(0, bookmarkablePosts.Count)];
+                    long fk = ((long)targetPost.Id << 24) | (uint)actor.Id;
+                    if (favKeys.Add(fk))
                     {
+                        var favTime = targetPost.DateCreated.AddHours(rng.Next(1, 48));
+                        if (favTime > now) favTime = now.AddMinutes(-rng.Next(5, 120));
                         db.Favorites.Add(new Favorite
                         {
                             PostId = targetPost.Id,
                             UserId = actor.Id,
-                            DateCreated = now.AddHours(-rng.Next(1, 48))
+                            DateCreated = favTime
                         });
                     }
                 }
 
-                // 1 to 4 Repo Bookmarks per user
-                int bmCount = rng.Next(1, 5);
+                int bmCount = isPrimary ? 9 : rng.Next(1, 6);
                 for (int b = 0; b < bmCount; b++)
                 {
-                    var repo = RepoTemplates[rng.Next(0, RepoTemplates.Length)];
-                    var bkKey = $"{actor.Id}:{repo.FullName.ToLowerInvariant()}";
-                    if (existingBookmarks.Add(bkKey))
+                    var repo = repos[rng.Next(0, repos.Length)];
+                    if (existingBookmarks.Add($"{actor.Id}:{repo.FullName}"))
                     {
                         db.RepoBookmarks.Add(new RepoBookmark
                         {
                             UserId = actor.Id,
                             RepoFullName = repo.FullName,
                             RepoHtmlUrl = $"https://github.com/{repo.FullName}",
-                            OwnerAvatarUrl = "https://avatars.githubusercontent.com/u/9919?v=4",
-                            Description = repo.Desc,
-                            Language = repo.Lang,
+                            OwnerAvatarUrl = repo.OwnerAvatarUrl,
+                            Description = repo.Description,
+                            Language = repo.Language,
                             Stars = repo.Stars,
-                            DateCreated = now.AddHours(-rng.Next(1, 72))
+                            DateCreated = now.AddHours(-rng.Next(1, 360))
                         });
                     }
                 }
             }
+            await db.SaveChangesAsync();
 
-            // 7. Controlled Reports (7 posts with 1-3 reports visible in Admin queue, 2 posts with 5 reports auto-hidden)
-            var reportCandidates = allPublicPosts.Where(p => p != publicPostsByUser[0][0]).ToList();
-            for (int r = 0; r < 9; r++)
+            // 8. Fresh Active Stories: 135 unique portrait photos across ~95 authors (including multi-story authors & primaryUser!)
+            const int totalUniqueStories = 135;
+            int storySlot = 1;
+            if (primaryUser != null)
             {
-                var reportedPost = reportCandidates[(r * 17 + 5) % reportCandidates.Count];
-                // Ensure we don't report anyone's [0] post that might be favorited
-                if (publicPostsByUser.Any(list => list[0].Id == reportedPost.Id))
-                    continue;
-                int reportCount = r < 7 ? (r % 3) + 1 : 5;
-                for (int rep = 0; rep < reportCount; rep++)
-                {
-                    var reporter = bulkUsers[(r * 11 + rep + 3) % BulkUserCount];
-                    if (reporter.Id != reportedPost.UserId)
-                    {
-                        db.Reports.Add(new Report
-                        {
-                            PostId = reportedPost.Id,
-                            UserId = reporter.Id,
-                            DateCreated = now.AddMinutes(-(r * 19 + rep * 7 + 12))
-                        });
-                    }
-                }
-                reportedPost.NrOfReports = reportCount;
-            }
-
-            // 8. Active Stories: 31 unique stories (dev-story-001.jpg .. dev-story-031.jpg) from 31 distinct users
-            const int uniqueStoryCount = 31;
-            var storyUserOrder = Enumerable.Range(0, BulkUserCount).OrderBy(_ => rng.Next()).Take(uniqueStoryCount).ToList();
-            for (int s = 0; s < uniqueStoryCount; s++)
-            {
-                var storyAuthor = bulkUsers[storyUserOrder[s]];
+                // Primary user gets 2 fresh active stories -> showcases multi-story progress bar & owner Delete immediately
                 db.Stories.Add(new Story
                 {
-                    UserId = storyAuthor.Id,
-                    ImageUrl = $"/images/stories/dev-story-{s + 1:D3}.jpg",
-                    DateCreated = now.AddMinutes(-rng.Next(10, 1380)),
+                    UserId = primaryUser.Id,
+                    ImageUrl = $"/images/stories/dev-story-{storySlot++:D3}.jpg",
+                    DateCreated = now.AddMinutes(-38),
+                    IsDeleted = false
+                });
+                db.Stories.Add(new Story
+                {
+                    UserId = primaryUser.Id,
+                    ImageUrl = $"/images/stories/dev-story-{storySlot++:D3}.jpg",
+                    DateCreated = now.AddMinutes(-145),
                     IsDeleted = false
                 });
             }
 
-            // 9. Friendships (varied 2 to 6 friends per user) & FriendRequests
-            var existingFriendPairs = (await db.Friendships
-                .AsNoTracking()
-                .Select(f => new { f.SenderId, f.ReceiverId })
-                .ToListAsync())
-                .Select(f => PairKey(f.SenderId, f.ReceiverId))
-                .ToHashSet();
+            var storyAuthorIndices = Enumerable.Range(0, BulkUserCount)
+                .OrderBy(_ => rng.Next())
+                .Take(96)
+                .ToList();
 
-            var existingRequestPairs = (await db.FriendRequests
-                .AsNoTracking()
-                .Select(fr => new { fr.SenderId, fr.ReceiverId })
-                .ToListAsync())
-                .Select(fr => PairKey(fr.SenderId, fr.ReceiverId))
-                .ToHashSet();
+            int authorCursor = 0;
+            while (storySlot <= totalUniqueStories && authorCursor < storyAuthorIndices.Count)
+            {
+                var storyAuthor = bulkUsers[storyAuthorIndices[authorCursor]];
+                // First 26 authors get 2-3 stories so Story Viewer multi-story progress bar is rich and realistic
+                int storiesForAuthor = authorCursor < 8 ? 3 : (authorCursor < 26 ? 2 : 1);
+                int baseMinutesAgo = rng.Next(25, 1180);
+                for (int k = 0; k < storiesForAuthor && storySlot <= totalUniqueStories; k++)
+                {
+                    db.Stories.Add(new Story
+                    {
+                        UserId = storyAuthor.Id,
+                        ImageUrl = $"/images/stories/dev-story-{storySlot++:D3}.jpg",
+                        DateCreated = now.AddMinutes(-(baseMinutesAgo + k * rng.Next(18, 75))),
+                        IsDeleted = false
+                    });
+                }
+                authorCursor++;
+            }
+            await db.SaveChangesAsync();
+
+            // 9. Friendships (~1,380+ with organic power-law degree) & FriendRequests (~940+ across Pending/Accepted/Rejected/Canceled)
+            var existingFriendPairs = (await db.Friendships.AsNoTracking()
+                .Select(f => new { f.SenderId, f.ReceiverId }).ToListAsync())
+                .Select(f => PairKey(f.SenderId, f.ReceiverId)).ToHashSet();
+
+            var existingRequestPairs = (await db.FriendRequests.AsNoTracking()
+                .Select(fr => new { fr.SenderId, fr.ReceiverId }).ToListAsync())
+                .Select(fr => PairKey(fr.SenderId, fr.ReceiverId)).ToHashSet();
+
+            var friendsOfPrimary = new List<User>();
+            if (primaryUser != null)
+            {
+                // 14 friends for user@gmail.com
+                for (int f = 0; f < 14; f++)
+                {
+                    var peer = bulkUsers[(f * 19 + 2) % BulkUserCount];
+                    var pk = PairKey(primaryUser.Id, peer.Id);
+                    if (existingFriendPairs.Add(pk))
+                    {
+                        var friendedAt = now.AddDays(-rng.Next(2, 65));
+                        db.Friendships.Add(new Friendship
+                        {
+                            SenderId = f % 2 == 0 ? primaryUser.Id : peer.Id,
+                            ReceiverId = f % 2 == 0 ? peer.Id : primaryUser.Id,
+                            DateCreated = friendedAt
+                        });
+                        friendsOfPrimary.Add(peer);
+                        if (existingRequestPairs.Add(pk))
+                        {
+                            db.FriendRequests.Add(new FriendRequest
+                            {
+                                SenderId = f % 2 == 0 ? primaryUser.Id : peer.Id,
+                                ReceiverId = f % 2 == 0 ? peer.Id : primaryUser.Id,
+                                Status = FriendshipStatus.Accepted,
+                                DateCreated = friendedAt.AddHours(-3),
+                                DateUpdated = friendedAt
+                            });
+                        }
+                    }
+                }
+                // 3 incoming + 2 outgoing Pending requests for user@gmail.com
+                for (int p = 0; p < 5; p++)
+                {
+                    var peer = bulkUsers[(p * 23 + 31) % BulkUserCount];
+                    var pk = PairKey(primaryUser.Id, peer.Id);
+                    if (!existingFriendPairs.Contains(pk) && existingRequestPairs.Add(pk))
+                    {
+                        var reqTime = now.AddHours(-rng.Next(1, 20));
+                        db.FriendRequests.Add(new FriendRequest
+                        {
+                            SenderId = p < 3 ? peer.Id : primaryUser.Id,
+                            ReceiverId = p < 3 ? primaryUser.Id : peer.Id,
+                            Status = FriendshipStatus.Pending,
+                            DateCreated = reqTime,
+                            DateUpdated = reqTime
+                        });
+                    }
+                }
+            }
 
             for (int idx = 0; idx < BulkUserCount; idx++)
             {
                 var u = bulkUsers[idx];
-                int friendLinks = rng.Next(2, 5);
+                // Varied natural degree: hubs have 7-12 links, most have 2-5
+                int friendLinks = idx % 17 == 0 ? rng.Next(7, 12) : rng.Next(2, 6);
                 for (int step = 1; step <= friendLinks; step++)
                 {
-                    var peer = bulkUsers[(idx + step * 3 + rng.Next(0, 2)) % BulkUserCount];
+                    // Mix stack neighbors (close indices) and wider network peers
+                    int offset = step % 2 == 0 ? step * 5 + rng.Next(0, 7) : rng.Next(1, BulkUserCount);
+                    var peer = bulkUsers[(idx + offset) % BulkUserCount];
                     if (peer.Id == u.Id) continue;
                     var pk = PairKey(u.Id, peer.Id);
                     if (existingFriendPairs.Add(pk))
                     {
-                        var friendedAt = now.AddDays(-rng.Next(2, 35));
+                        var friendedAt = now.AddDays(-rng.Next(1, 95));
                         db.Friendships.Add(new Friendship
                         {
                             SenderId = u.Id,
@@ -930,21 +1017,21 @@ namespace MiNet.Data.Helpers
                                 SenderId = u.Id,
                                 ReceiverId = peer.Id,
                                 Status = FriendshipStatus.Accepted,
-                                DateCreated = friendedAt.AddHours(-2),
+                                DateCreated = friendedAt.AddHours(-rng.Next(1, 10)),
                                 DateUpdated = friendedAt
                             });
                         }
                     }
                 }
 
-                // Every user gets at least 1 Pending request (find first non-friend peer)
-                for (int offset = 13; offset < BulkUserCount; offset++)
+                // 1 Pending request per user
+                for (int offset = 19; offset < BulkUserCount; offset += 3)
                 {
                     var pendingTarget = bulkUsers[(idx + offset) % BulkUserCount];
-                    var pendingKey = PairKey(u.Id, pendingTarget.Id);
-                    if (!existingFriendPairs.Contains(pendingKey) && existingRequestPairs.Add(pendingKey))
+                    var pk = PairKey(u.Id, pendingTarget.Id);
+                    if (!existingFriendPairs.Contains(pk) && existingRequestPairs.Add(pk))
                     {
-                        var reqTime = now.AddHours(-rng.Next(1, 24));
+                        var reqTime = now.AddHours(-rng.Next(1, 48));
                         db.FriendRequests.Add(new FriendRequest
                         {
                             SenderId = u.Id,
@@ -957,26 +1044,28 @@ namespace MiNet.Data.Helpers
                     }
                 }
 
-                if (idx % 6 == 0)
+                // Some Rejected & Canceled requests for realistic history
+                if (idx % 4 == 0)
                 {
-                    var rejectedTarget = bulkUsers[(idx + 29) % BulkUserCount];
-                    var rejKey = PairKey(u.Id, rejectedTarget.Id);
-                    if (!existingFriendPairs.Contains(rejKey) && existingRequestPairs.Add(rejKey))
+                    var target = bulkUsers[(idx + 47) % BulkUserCount];
+                    var rk = PairKey(u.Id, target.Id);
+                    if (!existingFriendPairs.Contains(rk) && existingRequestPairs.Add(rk))
                     {
+                        var reqTime = now.AddDays(-rng.Next(4, 30));
                         db.FriendRequests.Add(new FriendRequest
                         {
                             SenderId = u.Id,
-                            ReceiverId = rejectedTarget.Id,
-                            Status = FriendshipStatus.Rejected,
-                            DateCreated = now.AddDays(-6),
-                            DateUpdated = now.AddDays(-5)
+                            ReceiverId = target.Id,
+                            Status = idx % 8 == 0 ? FriendshipStatus.Canceled : FriendshipStatus.Rejected,
+                            DateCreated = reqTime,
+                            DateUpdated = reqTime.AddHours(rng.Next(2, 24))
                         });
                     }
                 }
             }
             await db.SaveChangesAsync();
 
-            // 10. Conversations: every user has >=1 DM (total ~118 DMs, organic!) + 9 Group Chats
+            // 10. Conversations: ~550 DMs (including 8 DMs for primaryUser) + 36 specialized IT Group Chats
             var existingPrivateConversations = await db.Conversations
                 .Where(c => !c.IsGroup)
                 .Include(c => c.Members)
@@ -992,72 +1081,80 @@ namespace MiNet.Data.Helpers
                 }
             }
 
-            var dmList = new List<(Conversation Conv, User UserA, User UserB)>(140);
-            var newlyCreatedDms = new List<(Conversation Conv, User UserA, User UserB)>();
+            var dmList = new List<(Conversation Conv, User UserA, User UserB)>(580);
+            var newlyCreatedDms = new List<(Conversation Conv, User UserA, User UserB)>(580);
 
-            // Base ring ensures every user has at least 1 DM; extra 23 DMs give organic count (~123 DMs)
+            void EnsureDm(User userA, User userB, int maxDaysAgo)
+            {
+                if (userA.Id == userB.Id) return;
+                var key = PairKey(userA.Id, userB.Id);
+                if (dmByPair.TryGetValue(key, out var existingDm))
+                {
+                    dmList.Add((existingDm, userA, userB));
+                    return;
+                }
+                var dm = new Conversation
+                {
+                    IsGroup = false,
+                    DateCreated = now.AddDays(-rng.Next(2, maxDaysAgo)),
+                    UpdatedAt = now.AddMinutes(-rng.Next(5, 600))
+                };
+                db.Conversations.Add(dm);
+                dmByPair[key] = dm;
+                dmList.Add((dm, userA, userB));
+                newlyCreatedDms.Add((dm, userA, userB));
+            }
+
+            if (primaryUser != null)
+            {
+                foreach (var friend in friendsOfPrimary.Take(8))
+                    EnsureDm(primaryUser, friend, 28);
+            }
+
             for (int idx = 0; idx < BulkUserCount; idx++)
             {
                 var userA = bulkUsers[idx];
                 var userB = bulkUsers[(idx + 1) % BulkUserCount];
-                var key = PairKey(userA.Id, userB.Id);
+                EnsureDm(userA, userB, 45);
 
-                if (dmByPair.TryGetValue(key, out var existingDm))
+                if (idx % 3 == 1)
                 {
-                    dmList.Add((existingDm, userA, userB));
-                }
-                else
-                {
-                    var dm = new Conversation
-                    {
-                        IsGroup = false,
-                        DateCreated = now.AddDays(-rng.Next(5, 25)),
-                        UpdatedAt = now.AddMinutes(-rng.Next(5, 300))
-                    };
-                    db.Conversations.Add(dm);
-                    dmByPair[key] = dm;
-                    dmList.Add((dm, userA, userB));
-                    newlyCreatedDms.Add((dm, userA, userB));
-                }
-
-                if (idx % 4 == 1)
-                {
-                    var userC = bulkUsers[(idx + 7) % BulkUserCount];
-                    var key2 = PairKey(userA.Id, userC.Id);
-                    if (!dmByPair.ContainsKey(key2))
-                    {
-                        var dm2 = new Conversation
-                        {
-                            IsGroup = false,
-                            DateCreated = now.AddDays(-rng.Next(3, 18)),
-                            UpdatedAt = now.AddMinutes(-rng.Next(10, 400))
-                        };
-                        db.Conversations.Add(dm2);
-                        dmByPair[key2] = dm2;
-                        dmList.Add((dm2, userA, userC));
-                        newlyCreatedDms.Add((dm2, userA, userC));
-                    }
+                    var userC = bulkUsers[(idx + 11) % BulkUserCount];
+                    EnsureDm(userA, userC, 35);
                 }
             }
 
-            var groupConversations = new List<(Conversation Conv, List<User> Members, int ScriptIdx)>(GroupChatScripts.Length);
-            var groupCount = GroupChatScripts.Length;
+            var groupScripts = BulkDatasetCatalog.GroupChatScripts;
+            var groupCount = groupScripts.Length; // 36 groups!
             var groupMemberSets = Enumerable.Range(0, groupCount).Select(_ => new HashSet<int>()).ToArray();
             for (int idx = 0; idx < BulkUserCount; idx++)
             {
                 groupMemberSets[idx % groupCount].Add(idx);
+                if (idx % 3 == 0)
+                    groupMemberSets[(idx + 5) % groupCount].Add(idx);
                 if (idx % 7 == 0)
-                    groupMemberSets[(idx + 3) % groupCount].Add(idx);
+                    groupMemberSets[(idx + 13) % groupCount].Add(idx);
             }
+
+            var groupConversations = new List<(Conversation Conv, List<User> Members, int ScriptIdx)>(groupCount);
             for (int g = 0; g < groupCount; g++)
             {
                 var members = groupMemberSets[g].OrderBy(i => i).Select(i => bulkUsers[i]).ToList();
+                if (primaryUser != null && g < 4)
+                {
+                    // primaryUser owns group 0 ("Hội Backend .NET & Oracle 26ai") and joins groups 1, 2, 3
+                    if (g == 0)
+                        members.Insert(0, primaryUser);
+                    else
+                        members.Add(primaryUser);
+                }
+
                 var group = new Conversation
                 {
                     IsGroup = true,
-                    Title = GroupChatScripts[g].Title,
-                    DateCreated = now.AddDays(-(14 + g)),
-                    UpdatedAt = now.AddMinutes(-(g * 11 + 7))
+                    Title = groupScripts[g].Title,
+                    DateCreated = now.AddDays(-(10 + (g * 3) % 75)),
+                    UpdatedAt = now.AddMinutes(-(g * 13 + rng.Next(3, 40)))
                 };
                 db.Conversations.Add(group);
                 groupConversations.Add((group, members, g));
@@ -1076,27 +1173,32 @@ namespace MiNet.Data.Helpers
 
             foreach (var (group, members, _) in groupConversations)
             {
+                var addedIds = new HashSet<int>();
                 for (int m = 0; m < members.Count; m++)
                 {
+                    if (!addedIds.Add(members[m].Id)) continue;
                     db.ConversationMembers.Add(new ConversationMember
                     {
                         ConversationId = group.Id,
                         UserId = members[m].Id,
                         Role = m == 0 ? "Owner" : "Member",
-                        IsMuted = m == members.Count - 1,
+                        IsMuted = m == members.Count - 1 && members.Count > 5,
                         JoinedDate = group.DateCreated
                     });
                 }
             }
             await db.SaveChangesAsync();
 
-            // 11. Messages: Vietnamese IT DM scenarios & Group Chat discussions
+            // 11. Messages (~3,600+): Varied DM turn lengths + real image/file attachments + edited/deleted + Group threads
             var dmLastMessages = new List<(Conversation Conv, User UserA, User UserB, Message FirstMsg, Message LastMsg)>(dmList.Count);
+            var attachments = BulkDatasetCatalog.SeedChatAttachments;
+
             for (int idx = 0; idx < dmList.Count; idx++)
             {
                 var (dm, userA, userB) = dmList[idx];
-                var script = DmChatScenarios[(idx + rng.Next(0, 3)) % DmChatScenarios.Length];
-                var baseTime = now.AddHours(-rng.Next(2, 72));
+                bool involvesPrimary = primaryUser != null && (userA.Id == primaryUser.Id || userB.Id == primaryUser.Id);
+                var script = DmChatScenarios[(idx * 3 + rng.Next(0, 5)) % DmChatScenarios.Length];
+                var baseTime = now.AddHours(-rng.Next(involvesPrimary ? 1 : 2, involvesPrimary ? 24 : 180));
 
                 var m1 = new Message
                 {
@@ -1112,8 +1214,8 @@ namespace MiNet.Data.Helpers
                     SenderId = userB.Id,
                     Content = script.T2,
                     Type = MessageType.Text,
-                    DateSent = baseTime.AddMinutes(4),
-                    DateEdited = idx % 3 == 0 ? baseTime.AddMinutes(5) : null
+                    DateSent = baseTime.AddMinutes(rng.Next(2, 9)),
+                    DateEdited = idx % 5 == 0 ? baseTime.AddMinutes(11) : null
                 };
                 var m3 = new Message
                 {
@@ -1121,24 +1223,75 @@ namespace MiNet.Data.Helpers
                     SenderId = userA.Id,
                     Content = script.T3,
                     Type = MessageType.Text,
-                    DateSent = baseTime.AddMinutes(9)
+                    DateSent = baseTime.AddMinutes(rng.Next(12, 24))
                 };
-                var m4 = new Message
+                var lastMsg = new Message
                 {
                     ConversationId = dm.Id,
                     SenderId = userB.Id,
                     Content = script.T4,
                     Type = MessageType.Text,
-                    DateSent = baseTime.AddMinutes(22)
+                    DateSent = baseTime.AddMinutes(rng.Next(26, 48))
                 };
-                db.Messages.AddRange(m1, m2, m3, m4);
-                dmLastMessages.Add((dm, userA, userB, m1, m4));
+                db.Messages.AddRange(m1, m2, m3, lastMsg);
+
+                // ~12% of DMs + first 6 primaryUser DMs include a real image or file attachment!
+                if ((involvesPrimary && idx < 6) || idx % 9 == 2)
+                {
+                    var att = attachments[(idx + rng.Next(0, attachments.Length)) % attachments.Length];
+                    var attTime = lastMsg.DateSent.AddMinutes(rng.Next(2, 12));
+                    if (attTime > now) attTime = now.AddMinutes(-rng.Next(1, 5));
+                    var attMsg = new Message
+                    {
+                        ConversationId = dm.Id,
+                        SenderId = idx % 2 == 0 ? userA.Id : userB.Id,
+                        Content = att.Caption,
+                        FileUrl = att.FileUrl,
+                        Type = att.IsImage ? MessageType.Image : MessageType.File,
+                        DateSent = attTime
+                    };
+                    db.Messages.Add(attMsg);
+                    lastMsg = attMsg;
+                }
+
+                // Some DMs have an extra follow-up turn for natural conversation length variance
+                if (idx % 3 == 0)
+                {
+                    var extraTime = lastMsg.DateSent.AddMinutes(rng.Next(3, 18));
+                    if (extraTime > now) extraTime = now.AddMinutes(-1);
+                    var extraMsg = new Message
+                    {
+                        ConversationId = dm.Id,
+                        SenderId = userA.Id,
+                        Content = ExtraDmFollowUps[(idx + rng.Next(0, ExtraDmFollowUps.Length)) % ExtraDmFollowUps.Length],
+                        Type = MessageType.Text,
+                        DateSent = extraTime
+                    };
+                    db.Messages.Add(extraMsg);
+                    lastMsg = extraMsg;
+                }
+
+                // Occasional soft-deleted message tombstone (~3% of DMs)
+                if (idx % 31 == 7)
+                {
+                    db.Messages.Add(new Message
+                    {
+                        ConversationId = dm.Id,
+                        SenderId = userB.Id,
+                        Content = string.Empty,
+                        Type = MessageType.Text,
+                        IsDeleted = true,
+                        DateSent = lastMsg.DateSent.AddMinutes(-1)
+                    });
+                }
+
+                dmLastMessages.Add((dm, userA, userB, m1, lastMsg));
             }
 
             foreach (var (group, members, scriptIdx) in groupConversations)
             {
-                var script = GroupChatScripts[scriptIdx];
-                var baseTime = now.AddHours(-rng.Next(8, 24));
+                var script = groupScripts[scriptIdx];
+                var baseTime = now.AddHours(-rng.Next(4, 72));
                 db.Messages.Add(new Message
                 {
                     ConversationId = group.Id,
@@ -1147,18 +1300,41 @@ namespace MiNet.Data.Helpers
                     Type = MessageType.System,
                     DateSent = baseTime
                 });
+                DateTime lastGroupTime = baseTime;
                 for (int k = 0; k < script.Messages.Length; k++)
                 {
                     var sender = members[(k + 1) % members.Count];
+                    lastGroupTime = baseTime.AddMinutes((k + 1) * rng.Next(9, 26));
+                    if (lastGroupTime > now) lastGroupTime = now.AddMinutes(-rng.Next(2, 30));
                     db.Messages.Add(new Message
                     {
                         ConversationId = group.Id,
                         SenderId = sender.Id,
                         Content = script.Messages[k],
                         Type = MessageType.Text,
-                        DateSent = baseTime.AddMinutes((k + 1) * 19)
+                        DateSent = lastGroupTime,
+                        DateEdited = k == 2 && scriptIdx % 3 == 0 ? lastGroupTime.AddMinutes(2) : null
                     });
                 }
+
+                // Attach a real image or technical doc to every 3rd group (including group 0 for primaryUser)
+                if (scriptIdx % 3 == 0)
+                {
+                    var att = attachments[scriptIdx % attachments.Length];
+                    var attTime = lastGroupTime.AddMinutes(4);
+                    if (attTime > now) attTime = now.AddMinutes(-1);
+                    db.Messages.Add(new Message
+                    {
+                        ConversationId = group.Id,
+                        SenderId = members[Math.Min(1, members.Count - 1)].Id,
+                        Content = att.Caption,
+                        FileUrl = att.FileUrl,
+                        Type = att.IsImage ? MessageType.Image : MessageType.File,
+                        DateSent = attTime
+                    });
+                    lastGroupTime = attTime;
+                }
+                group.UpdatedAt = lastGroupTime;
             }
             await db.SaveChangesAsync();
 
@@ -1174,22 +1350,28 @@ namespace MiNet.Data.Helpers
                     memB.LastReadMessageId = firstMsg.Id;
                     memB.LastReadAt = firstMsg.DateSent.AddMinutes(1);
                 }
+                if (!dm.UpdatedAt.HasValue || lastMsg.DateSent > dm.UpdatedAt.Value)
+                    dm.UpdatedAt = lastMsg.DateSent;
             }
 
-            // 12. CallSessions (1 to 3 calls per DM -> organic total, never round 200)
+            // 12. CallSessions (~940+ across Audio/Video and Ended/Missed/Declined/Cancelled) + CallParticipants + CallLog messages
             var createdCalls = new List<(CallSession Call, Conversation Dm)>(dmList.Count * 2);
             for (int idx = 0; idx < dmList.Count; idx++)
             {
                 var (dm, userA, userB) = dmList[idx];
 
-                var c1Start = now.AddHours(-rng.Next(2, 48)).AddMinutes(12);
-                var c1Connected = c1Start.AddSeconds(6);
-                var c1Ended = c1Connected.AddSeconds(55 + rng.Next(10, 420));
+                var c1Start = now.AddHours(-rng.Next(2, 120)).AddMinutes(rng.Next(1, 55));
+                var c1Connected = c1Start.AddSeconds(rng.Next(3, 12));
+                // Log-normal-like natural duration: mostly 1–8 min, occasionally 10–28 min
+                int c1DurationSec = rng.Next(0, 10) == 0 ? rng.Next(600, 1740) : rng.Next(35, 480);
+                var c1Ended = c1Connected.AddSeconds(c1DurationSec);
+                if (c1Ended > now) c1Ended = now.AddMinutes(-2);
+
                 var call1 = new CallSession
                 {
                     ConversationId = dm.Id,
                     InitiatedByUserId = userA.Id,
-                    Kind = idx % 2 == 0 ? CallKind.Audio : CallKind.Video,
+                    Kind = rng.Next(0, 100) < 58 ? CallKind.Audio : CallKind.Video,
                     Status = CallSessionStatus.Ended,
                     DateCreated = c1Start,
                     ExpiresAt = c1Start.AddSeconds(40),
@@ -1205,50 +1387,53 @@ namespace MiNet.Data.Helpers
                 db.CallSessions.Add(call1);
                 createdCalls.Add((call1, dm));
 
-                if (idx % 3 != 2 || rng.Next(0, 2) == 0)
+                if (idx % 4 != 3 || rng.Next(0, 3) == 0)
                 {
-                    var c2Start = now.AddMinutes(-rng.Next(20, 900));
-                    var outcomeKind = rng.Next(0, 4);
+                    var c2Start = now.AddMinutes(-rng.Next(25, 2400));
+                    var outcomeRoll = rng.Next(0, 100);
                     CallSessionStatus c2Status;
                     string c2Reason;
                     DateTime? c2Connected = null;
                     DateTime c2Ended;
                     CallParticipantStatus calleeStatus;
 
-                    switch (outcomeKind)
+                    if (outcomeRoll < 42)
                     {
-                        case 0:
-                            c2Status = CallSessionStatus.Ended;
-                            c2Reason = "ended";
-                            c2Connected = c2Start.AddSeconds(5);
-                            c2Ended = c2Connected.Value.AddSeconds(rng.Next(45, 240));
-                            calleeStatus = CallParticipantStatus.Left;
-                            break;
-                        case 1:
-                            c2Status = CallSessionStatus.Missed;
-                            c2Reason = "missed";
-                            c2Ended = c2Start.AddSeconds(40);
-                            calleeStatus = CallParticipantStatus.TimedOut;
-                            break;
-                        case 2:
-                            c2Status = CallSessionStatus.Declined;
-                            c2Reason = "declined";
-                            c2Ended = c2Start.AddSeconds(9);
-                            calleeStatus = CallParticipantStatus.Declined;
-                            break;
-                        default:
-                            c2Status = CallSessionStatus.Cancelled;
-                            c2Reason = "cancelled";
-                            c2Ended = c2Start.AddSeconds(12);
-                            calleeStatus = CallParticipantStatus.Invited;
-                            break;
+                        c2Status = CallSessionStatus.Ended;
+                        c2Reason = "ended";
+                        c2Connected = c2Start.AddSeconds(rng.Next(3, 9));
+                        c2Ended = c2Connected.Value.AddSeconds(rng.Next(38, 390));
+                        calleeStatus = CallParticipantStatus.Left;
                     }
+                    else if (outcomeRoll < 68)
+                    {
+                        c2Status = CallSessionStatus.Missed;
+                        c2Reason = "missed";
+                        c2Ended = c2Start.AddSeconds(40);
+                        calleeStatus = CallParticipantStatus.TimedOut;
+                    }
+                    else if (outcomeRoll < 85)
+                    {
+                        c2Status = CallSessionStatus.Declined;
+                        c2Reason = "declined";
+                        c2Ended = c2Start.AddSeconds(rng.Next(4, 15));
+                        calleeStatus = CallParticipantStatus.Declined;
+                    }
+                    else
+                    {
+                        c2Status = CallSessionStatus.Cancelled;
+                        c2Reason = "cancelled";
+                        c2Ended = c2Start.AddSeconds(rng.Next(5, 18));
+                        calleeStatus = CallParticipantStatus.Invited;
+                    }
+
+                    if (c2Ended > now) c2Ended = now.AddMinutes(-1);
 
                     var call2 = new CallSession
                     {
                         ConversationId = dm.Id,
                         InitiatedByUserId = userB.Id,
-                        Kind = idx % 2 == 0 ? CallKind.Video : CallKind.Audio,
+                        Kind = call1.Kind == CallKind.Audio ? CallKind.Video : CallKind.Audio,
                         Status = c2Status,
                         DateCreated = c2Start,
                         ExpiresAt = c2Start.AddSeconds(40),
@@ -1279,87 +1464,83 @@ namespace MiNet.Data.Helpers
                     DateSent = call.EndedAt!.Value
                 });
                 if (!dm.UpdatedAt.HasValue || call.EndedAt.Value > dm.UpdatedAt.Value)
-                {
                     dm.UpdatedAt = call.EndedAt.Value;
-                }
             }
 
-            // 13. Notifications (4 to 7 per user in Vietnamese -> organic total)
-            for (int idx = 0; idx < BulkUserCount; idx++)
+            // 13. Notifications (~2,100+ across all 6 types with realistic unread ratios)
+            for (int idx = 0; idx < communityUserCount; idx++)
             {
-                var recipient = bulkUsers[idx];
-                var actor = bulkUsers[(idx + 1) % BulkUserCount];
-                var senderReq = bulkUsers[(idx + BulkUserCount - 13) % BulkUserCount];
-                var ownPost = publicPostsByUser[idx][0];
+                var recipient = allCommunityUsers[idx];
+                bool isPrimary = primaryUser != null && recipient.Id == primaryUser.Id;
+                var ownPost = publicPostsByUser[idx].FirstOrDefault();
 
-                db.Notifications.AddRange(
-                    new Notification
-                    {
-                        UserId = recipient.Id,
-                        Type = NotificationType.Like,
-                        PostId = ownPost.Id,
-                        Message = $"{actor.Name} đã thích bài viết của bạn",
-                        IsRead = rng.Next(0, 3) == 0,
-                        DateCreated = now.AddMinutes(-rng.Next(5, 180)),
-                        DateUpdated = now.AddMinutes(-rng.Next(1, 30))
-                    },
-                    new Notification
-                    {
-                        UserId = recipient.Id,
-                        Type = NotificationType.Comment,
-                        PostId = ownPost.Id,
-                        Message = $"{actor.Name} đã bình luận về bài viết của bạn",
-                        IsRead = false,
-                        DateCreated = now.AddMinutes(-rng.Next(10, 240)),
-                        DateUpdated = now.AddMinutes(-rng.Next(5, 60))
-                    },
-                    new Notification
-                    {
-                        UserId = recipient.Id,
-                        Type = NotificationType.Favorite,
-                        PostId = ownPost.Id,
-                        Message = $"{actor.Name} đã lưu bài viết của bạn vào mục yêu thích",
-                        IsRead = true,
-                        DateCreated = now.AddHours(-rng.Next(2, 12)),
-                        DateUpdated = now.AddHours(-1)
-                    },
-                    new Notification
-                    {
-                        UserId = recipient.Id,
-                        Type = NotificationType.FriendRequest,
-                        Message = $"{senderReq.Name} đã gửi cho bạn lời mời kết bạn",
-                        IsRead = false,
-                        DateCreated = now.AddHours(-rng.Next(1, 8)),
-                        DateUpdated = now.AddHours(-1)
-                    });
-
-                if (idx % 2 == 0 || rng.Next(0, 3) == 0)
+                int notifCount = isPrimary ? 12 : rng.Next(4, 7);
+                for (int n = 0; n < notifCount; n++)
                 {
+                    var actor = allCommunityUsers[(idx + n * 17 + rng.Next(1, 9)) % communityUserCount];
+                    if (actor.Id == recipient.Id) actor = bulkUsers[(idx + 3) % BulkUserCount];
+
+                    var nCreated = now.AddMinutes(-rng.Next(8, 2800));
+                    string nType;
+                    string nMsg;
+                    int? nPostId = null;
+
+                    switch (n % 6)
+                    {
+                        case 0:
+                            nType = NotificationType.Like;
+                            nPostId = ownPost?.Id;
+                            nMsg = $"{actor.Name} liked your post";
+                            break;
+                        case 1:
+                            nType = NotificationType.Comment;
+                            nPostId = ownPost?.Id;
+                            nMsg = $"{actor.Name} added a comment to your post";
+                            break;
+                        case 2:
+                            nType = NotificationType.Favorite;
+                            nPostId = ownPost?.Id;
+                            nMsg = $"{actor.Name} favorited your post";
+                            break;
+                        case 3:
+                            nType = NotificationType.FriendRequest;
+                            nMsg = $"{actor.Name} added you as friend";
+                            break;
+                        case 4:
+                            nType = NotificationType.FriendRequestApproved;
+                            nMsg = $"{actor.Name} approved your friendship request";
+                            break;
+                        default:
+                            var digestRepo = repos[rng.Next(0, repos.Length)];
+                            nType = NotificationType.WeeklyDigest;
+                            nMsg = $"Your weekly digest — {digestRepo.Language}: {digestRepo.FullName} ({digestRepo.Stars:N0}★)";
+                            break;
+                    }
+
                     db.Notifications.Add(new Notification
                     {
                         UserId = recipient.Id,
-                        Type = idx % 2 == 0 ? NotificationType.FriendRequestApproved : NotificationType.WeeklyDigest,
-                        Message = idx % 2 == 0
-                            ? $"{actor.Name} đã chấp nhận lời mời kết bạn của bạn"
-                            : "Bản tin tổng hợp GitHub hàng tuần của bạn đã sẵn sàng!",
-                        IsRead = true,
-                        DateCreated = now.AddDays(-1),
-                        DateUpdated = now.AddHours(-10)
+                        Type = nType,
+                        PostId = nPostId,
+                        Message = nMsg,
+                        IsRead = n >= (isPrimary ? 5 : 2) || rng.Next(0, 3) == 0,
+                        DateCreated = nCreated,
+                        DateUpdated = nCreated.AddMinutes(rng.Next(1, 20))
                     });
                 }
             }
 
-            // 14. DeviceTokens + DeviceTokenRegistrationFences (1 or 2 per user -> organic total)
+            // 14. DeviceTokens & DeviceTokenRegistrationFences (~480+)
             var existingTokens = (await db.DeviceTokens.AsNoTracking().Select(d => d.Token).ToListAsync()).ToHashSet(StringComparer.Ordinal);
             var existingFences = (await db.DeviceTokenRegistrationFences.AsNoTracking().Select(f => f.TokenHash).ToListAsync()).ToHashSet(StringComparer.Ordinal);
 
-            for (int idx = 0; idx < BulkUserCount; idx++)
+            for (int idx = 0; idx < communityUserCount; idx++)
             {
-                var u = bulkUsers[idx];
-                int tokenCount = idx % 7 == 0 ? 2 : 1;
+                var u = allCommunityUsers[idx];
+                int tokenCount = idx % 5 == 0 ? 2 : 1;
                 for (int t = 0; t < tokenCount; t++)
                 {
-                    var token = $"minet-bulk-device-token-user-{idx + 1:D3}-d{t + 1}";
+                    var token = $"minet-bulk-device-token-u{u.Id:D4}-d{t + 1}";
                     var tokenHash = HashDeviceToken(token);
                     if (existingFences.Add(tokenHash))
                     {
@@ -1371,32 +1552,218 @@ namespace MiNet.Data.Helpers
                     }
                     if (existingTokens.Add(token))
                     {
+                        bool isAndroid = (idx + t) % 2 == 0;
+                        var model = isAndroid
+                            ? BulkDatasetCatalog.DeviceModelsAndroid[(idx + t) % BulkDatasetCatalog.DeviceModelsAndroid.Length]
+                            : BulkDatasetCatalog.DeviceModelsIos[(idx + t) % BulkDatasetCatalog.DeviceModelsIos.Length];
                         db.DeviceTokens.Add(new DeviceToken
                         {
                             UserId = u.Id,
                             Token = token,
-                            Platform = (idx + t) % 2 == 0 ? "android" : "ios",
-                            DeviceName = (idx + t) % 2 == 0 ? $"Pixel 9 ({u.Name})" : $"iPhone 16 ({u.Name})",
-                            DateCreated = now.AddDays(-rng.Next(3, 14)),
-                            LastUsedAt = now.AddMinutes(-rng.Next(5, 300)),
+                            Platform = isAndroid ? "android" : "ios",
+                            DeviceName = $"{model} ({u.Name})",
+                            DateCreated = now.AddDays(-rng.Next(2, 45)),
+                            LastUsedAt = now.AddMinutes(-rng.Next(5, 600)),
                             RegistrationSequence = 1L
                         });
                     }
                 }
             }
 
+            // 15. Realistic RefreshTokens (~76 active & revoked tokens for retention/security realism)
+            var existingRefreshHashes = (await db.RefreshTokens.AsNoTracking().Select(rt => rt.TokenHash).ToListAsync()).ToHashSet(StringComparer.Ordinal);
+            for (int r = 0; r < 76; r++)
+            {
+                var u = allCommunityUsers[(r * 5) % communityUserCount];
+                var rawToken = $"minet-seed-refresh-token-{r + 1:D3}-{u.Id}";
+                var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken)));
+                if (existingRefreshHashes.Add(hash))
+                {
+                    var created = now.AddDays(-rng.Next(1, 20));
+                    bool revoked = r % 3 == 0;
+                    db.RefreshTokens.Add(new RefreshToken
+                    {
+                        UserId = u.Id,
+                        TokenHash = hash,
+                        DateCreated = created,
+                        ExpiresAt = created.AddDays(30),
+                        RevokedAt = revoked ? created.AddDays(rng.Next(1, 4)) : null
+                    });
+                }
+            }
+
             await db.SaveChangesAsync();
         }
 
-        private static string BuildUniqueDeveloperName(int index)
+        private static async Task SyncFullNameClaimAsync(UserManager<User> userManager, User user)
         {
-            var zero = index - 1;
-            var first = FirstNames[zero % FirstNames.Length];
-            var last = LastNames[(zero * 3 + zero / FirstNames.Length * 7) % LastNames.Length];
-            if (zero < FirstNames.Length)
-                return $"{first} {last}";
-            var middle = MiddleNames[(zero - FirstNames.Length) % MiddleNames.Length];
-            return $"{first} {middle} {last}";
+            var claims = await userManager.GetClaimsAsync(user);
+            var fullNameClaim = claims.FirstOrDefault(c => c.Type == CustomClaim.FullName);
+            if (fullNameClaim == null)
+                await userManager.AddClaimAsync(user, new Claim(CustomClaim.FullName, user.Name));
+            else if (!string.Equals(fullNameClaim.Value, user.Name, StringComparison.Ordinal))
+                await userManager.ReplaceClaimAsync(user, fullNameClaim, new Claim(CustomClaim.FullName, user.Name));
+        }
+
+        private static async Task EnsureModerationSampleUsersAsync(UserManager<User> userManager, DateTime now)
+        {
+            var lockedSamples = new[]
+            {
+                ("locked.spam1@minet.dev", "spam_bot_01", "Locked Spam Account 1"),
+                ("locked.spam2@minet.dev", "spam_bot_02", "Locked Spam Account 2")
+            };
+            foreach (var (email, userName, name) in lockedSamples)
+            {
+                var existing = await userManager.FindByEmailAsync(email);
+                if (existing == null)
+                {
+                    var u = new User
+                    {
+                        UserName = userName,
+                        Email = email,
+                        Name = name,
+                        Bio = "Temporarily locked for automated spam behavior.",
+                        ProfilePictureUrl = "/images/avatar/user.png",
+                        EmailConfirmed = true,
+                        IsDeleted = false,
+                        LockoutEnabled = true,
+                        LockoutEnd = DateTimeOffset.UtcNow.AddYears(10),
+                        DateCreated = now.AddDays(-40)
+                    };
+                    var res = await userManager.CreateAsync(u, BulkSeedPassword);
+                    if (res.Succeeded)
+                        await userManager.AddToRoleAsync(u, AppRoles.User);
+                }
+            }
+
+            var deletedSamples = new[]
+            {
+                ("deleted.legacy1@minet.dev", "former_dev_01"),
+                ("deleted.legacy2@minet.dev", "former_dev_02")
+            };
+            foreach (var (email, userName) in deletedSamples)
+            {
+                var existing = await userManager.FindByEmailAsync(email);
+                if (existing == null)
+                {
+                    var u = new User
+                    {
+                        UserName = userName,
+                        Email = email,
+                        Name = "User unavailable",
+                        Bio = "This account has been deleted.",
+                        ProfilePictureUrl = null,
+                        EmailConfirmed = true,
+                        IsDeleted = true,
+                        DateCreated = now.AddDays(-85)
+                    };
+                    var res = await userManager.CreateAsync(u, BulkSeedPassword);
+                    if (res.Succeeded)
+                        await userManager.AddToRoleAsync(u, AppRoles.User);
+                }
+            }
+        }
+
+        private static string BuildUniqueDeveloperName(int index, HashSet<string> usedNames)
+        {
+            var firsts = BulkDatasetCatalog.FirstNames;
+            var middles = BulkDatasetCatalog.MiddleNames;
+            var lasts = BulkDatasetCatalog.LastNames;
+
+            int zero = index - 1;
+            for (int attempt = 0; attempt < 200; attempt++)
+            {
+                var first = firsts[(zero + attempt * 7) % firsts.Length];
+                var last = lasts[(zero * 3 + (zero / firsts.Length) * 5 + attempt * 11) % lasts.Length];
+                string candidate;
+                if (zero < 45 && attempt == 0)
+                {
+                    candidate = $"{first} {last}";
+                }
+                else
+                {
+                    var middle = middles[(zero + (zero / firsts.Length) * 3 + attempt * 5) % middles.Length];
+                    candidate = $"{first} {middle} {last}";
+                }
+                if (usedNames.Add(candidate))
+                    return candidate;
+            }
+            var fallback = $"Dev {firsts[zero % firsts.Length]} {lasts[zero % lasts.Length]} {index}";
+            usedNames.Add(fallback);
+            return fallback;
+        }
+
+        private static string BuildUniqueDeveloperBio(int index)
+        {
+            var roles = BulkDatasetCatalog.RoleTracks;
+            var focus = BulkDatasetCatalog.BioFocusAreas;
+            var quirks = BulkDatasetCatalog.BioQuirks;
+
+            int z = index - 1;
+            var r = roles[z % roles.Length];
+            var f = focus[(z * 3 + z / roles.Length) % focus.Length];
+            var q = quirks[(z * 5 + z / focus.Length) % quirks.Length];
+            return $"{r}, tập trung {f}. {q}";
+        }
+
+        /// <summary>
+        /// Spreads user registration dates across the past 6 months with a realistic upward growth curve.
+        /// </summary>
+        private static DateTime SampleRegistrationDate(int index, int total, DateTime now, Random rng)
+        {
+            // Map index monotonically across 6 months (heavier density in recent months)
+            double t = (double)(index - 1) / Math.Max(1, total - 1);
+            // Skew so more users joined recently (power 0.68 -> realistic SaaS growth curve)
+            double daysAgo = Math.Pow(1.0 - t, 1.45) * 168.0;
+            int wholeDays = Math.Clamp((int)Math.Round(daysAgo), 0, 170);
+            var dt = now.AddDays(-wholeDays).AddHours(-rng.Next(0, 23)).AddMinutes(-rng.Next(0, 59));
+            return dt > now ? now.AddMinutes(-rng.Next(5, 60)) : dt;
+        }
+
+        /// <summary>
+        /// Spreads post dates organically across the past 6 months with heavier activity in the last 30 days.
+        /// </summary>
+        private static DateTime SamplePostDate(int index, int total, DateTime now, Random rng)
+        {
+            int bucket = rng.Next(0, 100);
+            int daysAgo = bucket switch
+            {
+                < 45 => rng.Next(0, 18),
+                < 70 => rng.Next(18, 45),
+                < 85 => rng.Next(45, 90),
+                _ => rng.Next(90, 165)
+            };
+            // Keep first few posts very fresh so feed top looks active right now
+            if (index < 12)
+                daysAgo = rng.Next(0, 4);
+
+            var dt = now.AddDays(-daysAgo).AddHours(-rng.Next(0, 22)).AddMinutes(-rng.Next(1, 59));
+            return dt > now ? now.AddMinutes(-rng.Next(2, 45)) : dt;
+        }
+
+        private static string EnsureUniqueContent(string candidate, HashSet<string> usedBodies, int userIdx, int slot, Random rng)
+        {
+            if (usedBodies.Add(candidate))
+                return candidate;
+
+            // Append a natural engineering note/metric so no two posts are ever verbatim clones
+            var suffixes = new[]
+            {
+                $" (đo lại lúc {rng.Next(8, 23):D2}:{rng.Next(10, 59):D2} trên nhánh thử nghiệm)",
+                $" — tiết kiệm thêm ~{rng.Next(14, 48)}% thời gian xử lý so với bản cũ.",
+                $" (áp dụng thực tế cho sprint #{rng.Next(14, 52)} của team mình).",
+                $" — độ trễ p95 giữ ổn định khoảng {rng.Next(32, 118)}ms.",
+                $" (ghi chú nhanh sau buổi review cùng {rng.Next(3, 8)} thành viên trong nhóm)."
+            };
+            for (int attempt = 0; attempt < 20; attempt++)
+            {
+                var variant = candidate + suffixes[(userIdx + slot + attempt) % suffixes.Length];
+                if (usedBodies.Add(variant))
+                    return variant;
+            }
+            var unique = $"{candidate} (ref #{userIdx + 1}-{slot + 1})";
+            usedBodies.Add(unique);
+            return unique;
         }
 
         private static string PairKey(int a, int b) => a < b ? $"{a}:{b}" : $"{b}:{a}";
